@@ -1,0 +1,28 @@
+{% extends "portal/base.html" %}
+
+{% block sidebar %}{% if user.role == "educator" %}{% include "portal/_sidebar_educator.html" %}{% else %}{% include "portal/_sidebar_admin.html" %}{% endif %}{% endblock %}
+
+{% block header %}
+<header class="flex h-14 shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-6 z-20">
+    <div class="flex items-center gap-2 text-xs font-medium text-neutral-500">
+        <span>Espacio de trabajo</span>
+        <i class="fa-solid fa-chevron-right text-[8px]"></i>
+        <span class="font-semibold text-neutral-900">{% block breadcrumb %}Panel de control{% endblock %}</span>
+    </div>
+    <div class="flex items-center gap-5">
+        <div class="border-l border-neutral-200 pl-4 text-right">
+            <p class="text-sm font-semibold text-neutral-900">{{ user.get_full_name|default:user.email }}</p>
+            <p class="text-xs text-neutral-500">{% block role_label %}{% if user.role == "educator" %}Portal Docente{% else %}Administración{% endif %}{% endblock %}</p>
+        </div>
+        <div class="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-900 text-xs font-semibold text-white">
+            {{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}
+        </div>
+        <form method="post" action="{% url 'assessments:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="text-xs font-medium text-neutral-500 transition hover:text-loyola" title="Cerrar sesión">
+                <i class="fa-solid fa-arrow-right-from-bracket mr-1"></i> Salir
+            </button>
+        </form>
+    </div>
+</header>
+{% endblock %}

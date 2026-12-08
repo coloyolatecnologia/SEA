@@ -1,0 +1,1118 @@
+(function () {
+    "use strict";
+
+    var VIEWS = ["home", "creator", "evaluations", "stats"];
+    var LABELS = {
+        home: "Inicio",
+        creator: "Creador de Exámenes",
+        evaluations: "Evaluaciones",
+        stats: "Estadísticas"
+    };
+    var SUBTABS = ["list", "monitor", "grading", "sections"];
+    var gradingState = { subPage: 1, selected: -1, qPage: 1, perPage: 15 };
+    var activeSummaryFilter = null;
+    var modalRosterGrade = "";
+    var modalRosterSection = "";
+    var rosterOriginalHtml = null;
+
+    function byId(id) {
+        return id ? document.getElementById(id) : null;
+    }
+
+    function readJson(id) {
+        var el = byId(id);
+        if (!el) return null;
+        try {
+            return JSON.parse(el.textContent || "null");
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function textNode(tag, className, text) {
+        var el = document.createElement(tag);
+        if (className) el.className = className;
+        if (text !== undefined && text !== null) el.textContent = String(text);
+        return el;
+    }
+
+    function switchTopView(name) {
+        var view = VIEWS.indexOf(name) >= 0 ? name : "home";
+        document.body.classList.remove("student-mode");
+        document.querySelectorAll(".view-section").forEach(function (section) {
+            section.classList.toggle("active", section.id === "view-" + view);
+        });
+        document.querySelectorAll('aside nav [id^="nav-"]').forEach(function (item) {
+            var id = item.id || "";
+            if (VIEWS.indexOf(id.slice(4)) < 0) return;
+            var isActive = id === "nav-" + view;
+            item.classList.toggle("bg-neutral-800", isActive);
+            item.classList.toggle("text-white", isActive);
+            item.classList.toggle("border-loyola", isActive);
+            item.classList.toggle("border-transparent", !isActive);
+            var icon = item.querySelector("i");
+            if (icon) {
+                icon.classList.toggle("text-loyola", isActive);
+                icon.classList.toggle("text-neutral-500", !isActive);
+            }
+        });
+        var breadcrumb = byId("breadcrumb-current");
+        if (breadcrumb) breadcrumb.textContent = LABELS[view];
+    }
+
+    function toggleElement(panelId, chevronId) {
+        var panel = byId(panelId);
+        if (!panel) return;
+        panel.classList.toggle("hidden");
+        var chevron = byId(chevronId);
+        if (chevron) chevron.classList.toggle("rotate-180");
+    }
+
+    function setAccordionOpenState(panelId, chevronId, isOpen) {
+        var panel = byId(panelId);
+        if (!panel) return;
+        panel.classList.toggle("hidden", !isOpen);
+        var chevron = byId(chevronId);
+        if (chevron) chevron.classList.toggle("rotate-180", isOpen);
+    }
+
+    function toggleAcademicYearAccordion(elementId) {
+        var panel = byId("year-" + elementId + "-panel");
+        var chevron = byId("year-" + elementId + "-chevron");
+        if (!panel || !chevron) return;
+        var shouldOpen = panel.classList.contains("hidden");
+        document.querySelectorAll('[id^="year-"][id$="-panel"]').forEach(function (otherPanel) {
+            setAccordionOpenState(
+                otherPanel.id,
+                otherPanel.id.replace(/-panel$/, "-chevron"),
+                false
+            );
+        });
+        setAccordionOpenState(panel.id, chevron.id, shouldOpen);
+    }
+
+    function setAllSectionsCollapsed(shouldCollapse) {
+        document.querySelectorAll(".section-collapsible-body").forEach(function (body) {
+            body.classList.toggle("hidden", shouldCollapse);
+        });
+        document.querySelectorAll(".section-collapse-chevron").forEach(function (chevron) {
+            chevron.classList.toggle("rotate-180", !shouldCollapse);
+        });
+    }
+
+    function openEducatorModal(id) {
+        var modal = byId(id);
+        if (!modal || !modal.classList.contains("educator-modal")) return;
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+    }
+
+    function closeEducatorModal(element) {
+        var modal = element && element.closest ? element.closest(".educator-modal") : null;
+        if (!modal) return;
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+        if (window.location.hash === "#" + modal.id) {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        }
+    }
+
+    function closeModalById(id) {
+        closeEducatorModal(byId(id));
+    }
+
+    function setSummaryBadgeVisual(selected) {
+        ["active", "drafts", "grading"].forEach(function (key) {
+            var badge = byId("badge-" + key);
+            if (!badge) return;
+            if (key === selected) {
+                badge.className = "px-3 py-1.5 bg-charcoal text-white rounded-lg text-xs font-bold transition-colors cursor-pointer ring-2 ring-neutral-900";
+            } else {
+                badge.className = "px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-lg text-xs font-bold transition-colors cursor-pointer";
+            }
+        });
+    }
+
+    function handleSummaryBadgeClick(filterType) {
+        switchTopView("home");
+        closeModalById("summary-badge-modal");
+        if (activeSummaryFilter === filterType) activeSummaryFilter = null;
+        else activeSummaryFilter = filterType || null;
+        var content = byId("home-inline-summary-content");
+        if (content) {
+            content.querySelectorAll("[data-summary-filter]").forEach(function (block) {
+                block.classList.toggle("hidden", block.getAttribute("data-summary-filter") !== (activeSummaryFilter || "none"));
+            });
+        }
+        setSummaryBadgeVisual(activeSummaryFilter);
+        var panel = byId("home-inline-summary-panel");
+        if (panel && activeSummaryFilter) panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function openSectionStudents(grade, section) {
+        modalRosterGrade = grade || "";
+        modalRosterSection = section || "";
+        var title = byId("students-modal-title");
+        if (title) title.textContent = "Estudiantes · " + grade + " - Sección " + section;
+        var tbody = byId("students-modal-tbody");
+        if (!tbody) {
+            openEducatorModal("students-modal");
+            return;
+        }
+        if (rosterOriginalHtml === null) rosterOriginalHtml = tbody.innerHTML;
+        var rows = Array.prototype.slice.call(tbody.querySelectorAll("tr[data-grade]"));
+        if (!rows.length) {
+            var directory = readJson("directory-data") || [];
+            tbody.innerHTML = "";
+            var index = 0;
+            directory.forEach(function (entry) {
+                (entry.students || []).forEach(function (student) {
+                    index += 1;
+                    var tr = textNode("tr");
+                    tr.setAttribute("data-grade", entry.grade || "");
+                    tr.setAttribute("data-section", entry.section || "");
+                    tr.appendChild(textNode("td", "px-4 py-2.5 text-neutral-400 font-bold", String(index).padStart(2, "0")));
+                    tr.appendChild(textNode("td", "px-4 py-2.5 font-bold text-neutral-900", student.name));
+                    tr.appendChild(textNode("td", "px-4 py-2.5 text-neutral-500", student.id_number));
+                    tr.appendChild(textNode("td", "px-4 py-2.5 text-neutral-600", (entry.grade || "") + " · Sección " + (entry.section || "")));
+                    tbody.appendChild(tr);
+                });
+            });
+            rows = Array.prototype.slice.call(tbody.querySelectorAll("tr[data-grade]"));
+        } else {
+            tbody.innerHTML = rosterOriginalHtml;
+            rows = Array.prototype.slice.call(tbody.querySelectorAll("tr[data-grade]"));
+        }
+        var shown = 0;
+        rows.forEach(function (row) {
+            var matches = (!grade || row.getAttribute("data-grade") === grade) &&
+                (!section || row.getAttribute("data-section") === section);
+            row.classList.toggle("hidden", !matches);
+            if (matches) shown += 1;
+        });
+        if (!shown && rows.length) {
+            tbody.appendChild(textNode("tr", null));
+            var emptyRow = tbody.lastChild;
+            var cell = textNode("td", "px-4 py-6 text-center text-neutral-500", "No hay estudiantes registrados en esta sección.");
+            cell.setAttribute("colspan", "4");
+            emptyRow.appendChild(cell);
+        }
+        openEducatorModal("students-modal");
+    }
+
+    function goFromStudentsToEvaluations() {
+        closeModalById("students-modal");
+        openSectionEvaluations(modalRosterGrade, modalRosterSection, "list");
+    }
+
+    function setFilterValue(id, value) {
+        var select = byId(id);
+        if (!select) return;
+        var options = Array.prototype.slice.call(select.options || []);
+        if (options.some(function (option) { return option.value === value; })) select.value = value;
+    }
+
+    function initHomeGreeting() {
+        var el = byId("home-greeting-text");
+        if (!el) return;
+        var rawName = (el.getAttribute("data-educator-first-name") || el.getAttribute("data-educator-name") || "").trim();
+        var firstName = rawName.split(/\s+/)[0] || rawName;
+        var hour = new Date().getHours();
+        var prefix = hour >= 5 && hour < 12 ? "Buenos días" : hour >= 12 && hour < 19 ? "Buenas tardes" : "Buenas noches";
+        el.textContent = prefix + ", profesor " + firstName + ". ¿Cómo estás?";
+    }
+
+    function openCreatorWithContext(ctx) {
+        var context = ctx || window._creatorContext || {};
+        if (typeof switchTopView === "function") {
+            switchTopView("creator");
+        }
+        var gradeEl = byId("creator-grade");
+        var sectionEl = byId("creator-section");
+        var dateEl = byId("creator-date");
+        if (gradeEl && context.grade) {
+            gradeEl.value = context.grade;
+            refreshCreatorSections(false);
+        }
+        if (sectionEl && context.section) {
+            sectionEl.value = context.section;
+        }
+        if (dateEl && context.date) {
+            dateEl.value = context.date;
+        }
+    }
+
+    function openSectionEvaluations(grade, section, initialSubtab) {
+        window._creatorContext = { grade: grade || "", section: section || "", date: "" };
+        var heading = byId("eval-section-heading");
+        if (heading) heading.textContent = "Evaluaciones · " + (grade || "General") + " - Sección " + (section || "—");
+        setFilterValue("grading-year-filter", grade || "ALL");
+        handleGradingYearChange();
+        setFilterValue("grading-section-filter", section || "ALL");
+        switchTopView("evaluations");
+        switchEvalSubtab(initialSubtab || "list");
+        handleGradingFilterChange();
+    }
+
+    function switchEvalSubtab(subtab) {
+        var active = SUBTABS.indexOf(subtab) >= 0 ? subtab : "list";
+        SUBTABS.forEach(function (tab) {
+            var view = byId("eval-subview-" + tab);
+            if (view) view.classList.toggle("hidden", tab !== active);
+            var btn = byId("subtab-btn-" + tab);
+            if (!btn) return;
+            var isActive = tab === active;
+            btn.classList.toggle("bg-charcoal", isActive);
+            btn.classList.toggle("text-white", isActive);
+            btn.classList.toggle("bg-white", !isActive);
+            btn.classList.toggle("border", !isActive);
+            btn.classList.toggle("border-neutral-300", !isActive);
+            btn.classList.toggle("text-neutral-800", !isActive);
+        });
+        if (active === "grading") renderGradingRows();
+        if (active === "sections") renderSectionTiles();
+    }
+
+    function openCalendarDayModal(button) {
+        if (!button) return;
+        var day = button.getAttribute("data-day") || "";
+        var grid = byId("calendar-days-grid");
+        var month = (grid && grid.getAttribute("data-month")) || "";
+        var selectedDate = month && day ? (month.slice(0, 7) + "-" + String(day).padStart(2, "0")) : "";
+        window._creatorContext = { grade: "", section: "", date: selectedDate };
+        var title = byId("cal-modal-title");
+        if (title) title.textContent = day + " de " + month;
+        var subtitle = byId("cal-modal-subtitle");
+        var list = byId("cal-modal-list");
+        var data = readJson("calendar-evaluations-data") || {};
+        var suffix = "-" + String(day).padStart(2, "0");
+        var items = [];
+        Object.keys(data).forEach(function (key) {
+            if (key.endsWith(suffix) && Array.isArray(data[key])) items = items.concat(data[key]);
+        });
+        if (subtitle) {
+            subtitle.textContent = items.length
+                ? items.length + " evaluación(es) programada(s) en este día"
+                : "No hay evaluaciones registradas para este día";
+        }
+        if (list) {
+            list.innerHTML = "";
+            if (!items.length) {
+                list.appendChild(textNode("p", "text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl p-4 text-center", "Día sin evaluaciones programadas."));
+            } else {
+                var allCalExams = readCalendarExamsData();
+                items.forEach(function (item) {
+                    var label = typeof item === "string" ? item : (item.title || "");
+                    var examObj = (item && typeof item === "object" && item.id) ? item : null;
+                    if (!examObj && Array.isArray(allCalExams)) {
+                        examObj = allCalExams.find(function (e) {
+                            return e && e.title === label && (!selectedDate || e.date === selectedDate);
+                        }) || allCalExams.find(function (e) { return e && e.title === label; }) || null;
+                    }
+                    var card = textNode("div", "w-full text-left p-3 rounded-xl bg-neutral-50 border border-neutral-200 flex items-center justify-between gap-2");
+                    card.appendChild(textNode("span", "font-bold text-neutral-900 block truncate", label));
+                    if (examObj && examObj.id) {
+                        var isDraft = examObj.state === "draft";
+                        var actionLink = document.createElement("a");
+                        actionLink.href = isDraft ? ("?view=creator&exam=" + examObj.id) : (examObj.detail_url || ("/educator/exams/" + examObj.id + "/"));
+                        actionLink.className = isDraft
+                            ? "shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-neutral-900 text-white hover:bg-neutral-800"
+                            : "shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-loyola text-white hover:bg-red-800";
+                        actionLink.textContent = isDraft ? "Editar" : "Ver";
+                        card.appendChild(actionLink);
+                    }
+                    list.appendChild(card);
+                });
+            }
+        }
+        openEducatorModal("calendar-modal");
+    }
+
+    // ============ Calendar Interactive Features ============
+    var calendarExams = [];
+    var draggedExamEvent = null;
+    var dragOverDay = null;
+
+    function readCalendarExamsData() {
+        var el = byId("calendar-exams-data");
+        if (!el) return [];
+        try {
+            return JSON.parse(el.textContent || "[]");
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function initCalendarInteractions() {
+        calendarExams = readCalendarExamsData();
+        bindExamEventClicks();
+        initDragAndDrop();
+    }
+
+    function bindExamEventClicks() {
+        document.querySelectorAll(".calendar-exam-event").forEach(function (eventEl) {
+            eventEl.addEventListener("click", function (e) {
+                e.stopPropagation();
+                var examId = parseInt(eventEl.getAttribute("data-exam-id"), 10);
+                openExamDetailModal(examId);
+            });
+            // Make draggable
+            eventEl.setAttribute("draggable", "true");
+            eventEl.addEventListener("dragstart", handleDragStart);
+            eventEl.addEventListener("dragend", handleDragEnd);
+        });
+
+        // Bind drop zones (calendar day events containers)
+        document.querySelectorAll(".calendar-day-events").forEach(function (dropZone) {
+            dropZone.addEventListener("dragover", handleDragOver);
+            dropZone.addEventListener("dragleave", handleDragLeave);
+            dropZone.addEventListener("drop", handleDrop);
+        });
+    }
+
+    function openExamDetailModal(examId) {
+        var exam = calendarExams.find(function (e) { return e.id === examId; });
+        if (!exam) return;
+
+        var modal = byId("exam-detail-modal");
+        if (!modal) return;
+
+        // Populate modal
+        byId("exam-detail-title").textContent = exam.title;
+        byId("exam-detail-subject").textContent = exam.subject || "General";
+        byId("exam-detail-grade-section").textContent = (exam.grade ? exam.grade + " - Sección " + exam.section : "General");
+        byId("exam-detail-date").textContent = formatDateDisplay(exam.date);
+        byId("exam-detail-time").textContent = exam.start_time + " - " + exam.end_time;
+        byId("exam-detail-duration").textContent = exam.duration_minutes + " min";
+        
+        var stateEl = byId("exam-detail-state");
+        var stateLabels = { draft: "Borrador", deployed: "Publicada", closed: "Cerrada" };
+        stateEl.textContent = stateLabels[exam.state] || exam.state;
+        
+        var stateDot = byId("exam-detail-status-dot");
+        stateDot.className = "w-3 h-3 rounded-full " + 
+            (exam.state === "deployed" && exam.is_active ? "bg-red-500" : 
+             exam.state === "deployed" ? "bg-amber-500" : "bg-emerald-500");
+
+        byId("exam-detail-submissions").textContent = 
+            exam.submission_count + " enviadas, " + exam.graded_count + " calificadas, " + exam.in_progress_count + " en curso";
+
+        // Set links
+        byId("exam-detail-edit-link").href = exam.detail_url;
+        modal.dataset.examId = examId;
+        modal.dataset.scheduleUpdateUrl = exam.schedule_update_url;
+
+        // Hide inline edit if open
+        closeExamEditInline();
+
+        openEducatorModal("exam-detail-modal");
+    }
+
+    function formatDateDisplay(dateStr) {
+        if (!dateStr) return "—";
+        var parts = dateStr.split("-");
+        if (parts.length !== 3) return dateStr;
+        var months = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+        var day = parseInt(parts[2], 10);
+        var month = parseInt(parts[1], 10) - 1;
+        var year = parts[0];
+        return day + " de " + months[month] + " de " + year;
+    }
+
+    function openExamEditFromDetail() {
+        var modal = byId("exam-detail-modal");
+        if (!modal) return;
+        var examId = parseInt(modal.dataset.examId, 10);
+        var exam = calendarExams.find(function (e) { return e.id === examId; });
+        if (!exam) return;
+
+        byId("edit-exam-date").value = exam.date;
+        byId("edit-exam-start-time").value = exam.start_time;
+        byId("edit-exam-end-time").value = exam.end_time;
+        byId("edit-exam-duration").value = exam.duration_minutes;
+
+        byId("exam-edit-inline").classList.remove("hidden");
+    }
+
+    function closeExamEditInline() {
+        byId("exam-edit-inline").classList.add("hidden");
+    }
+
+    async function saveExamScheduleFromDetail(event) {
+        var modal = byId("exam-detail-modal");
+        if (!modal) return;
+        var examId = parseInt(modal.dataset.examId, 10);
+        var url = modal.dataset.scheduleUpdateUrl;
+
+        var date = byId("edit-exam-date").value;
+        var startTime = byId("edit-exam-start-time").value;
+        var endTime = byId("edit-exam-end-time").value;
+        var duration = parseInt(byId("edit-exam-duration").value, 10);
+
+        if (!date || !startTime || !endTime || !duration) {
+            alert("Complete todos los campos.");
+            return;
+        }
+
+        var startWindow = date + "T" + startTime;
+        var endWindow = date + "T" + endTime;
+
+        var saveBtn = event.target.closest("button");
+        var originalHtml = saveBtn.innerHTML;
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
+
+        try {
+            var csrfToken = getCookie("csrftoken");
+            var response = await fetch(url, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": csrfToken,
+                },
+                body: JSON.stringify({
+                    start_window: startWindow,
+                    end_window: endWindow,
+                    duration_minutes: duration,
+                }),
+            });
+
+            var result = await response.json();
+            if (!response.ok || !result.ok) {
+                throw new Error(result.error || "Error al guardar");
+            }
+
+            // Update local data
+            var examIndex = calendarExams.findIndex(function (e) { return e.id === examId; });
+            if (examIndex >= 0) {
+                calendarExams[examIndex] = result.exam;
+            }
+
+            // Refresh calendar UI
+            refreshCalendarUI();
+
+            closeExamEditInline();
+            openExamDetailModal(examId); // Re-open with updated data
+        } catch (error) {
+            alert("Error: " + error.message);
+        } finally {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = originalHtml;
+        }
+    }
+
+    function refreshCalendarUI() {
+        // Re-render exam events in calendar
+        document.querySelectorAll(".calendar-day-events").forEach(function (container) {
+            var date = container.getAttribute("data-date");
+            container.innerHTML = "";
+            calendarExams.forEach(function (exam) {
+                if (exam.date === date) {
+                    var eventEl = createExamEventElement(exam);
+                    container.appendChild(eventEl);
+                }
+            });
+        });
+        bindExamEventClicks();
+    }
+
+    function createExamEventElement(exam) {
+        var el = document.createElement("div");
+        el.className = "calendar-exam-event p-1.5 rounded-lg text-[10px] font-medium cursor-pointer hover:shadow-md transition-all";
+        el.setAttribute("draggable", "true");
+        el.dataset.examId = exam.id;
+        el.dataset.examTitle = exam.title;
+        el.dataset.examSubject = exam.subject || "General";
+        el.dataset.examGrade = exam.grade || "";
+        el.dataset.examSection = exam.section || "";
+        el.dataset.examDate = exam.date;
+        el.dataset.examTime = exam.start_time;
+        el.dataset.examEndTime = exam.end_time;
+        el.dataset.examDuration = exam.duration_minutes;
+        el.dataset.examState = exam.state;
+        el.dataset.examSubmissions = exam.submission_count;
+        el.dataset.examGraded = exam.graded_count;
+
+        var bgColor, borderColor, textColor;
+        if (exam.state === "deployed" && exam.is_active) {
+            bgColor = "#fef2f2"; borderColor = "#fecaca"; textColor = "#b91c1c";
+        } else if (exam.state === "deployed") {
+            bgColor = "#fffbeb"; borderColor = "#fde68a"; textColor = "#b45309";
+        } else {
+            bgColor = "#f0fdf4"; borderColor = "#bbf7d0"; textColor = "#166534";
+        }
+        el.style.background = bgColor;
+        el.style.border = "1px solid " + borderColor;
+        el.style.color = textColor;
+
+        el.innerHTML = '<div class="font-bold truncate">' + escapeHtml(exam.title) + '</div>' +
+            '<div class="flex items-center justify-between"><span>' + exam.start_time + '</span><span>' + exam.duration_minutes + ' min</span></div>';
+
+        el.addEventListener("click", function (e) {
+            e.stopPropagation();
+            openExamDetailModal(exam.id);
+        });
+        el.addEventListener("dragstart", handleDragStart);
+        el.addEventListener("dragend", handleDragEnd);
+
+        return el;
+    }
+
+    function escapeHtml(text) {
+        var div = document.createElement("div");
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    function getCookie(name) {
+        var prefix = name + "=";
+        var parts = document.cookie ? document.cookie.split(";") : [];
+        for (var i = 0; i < parts.length; i++) {
+            var part = parts[i].trim();
+            if (part.indexOf(prefix) === 0) return decodeURIComponent(part.slice(prefix.length));
+        }
+        return "";
+    }
+
+    // Drag and drop handlers
+    function handleDragStart(e) {
+        draggedExamEvent = e.target.closest(".calendar-exam-event");
+        if (!draggedExamEvent) return;
+        draggedExamEvent.classList.add("opacity-50", "rotate-2");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", draggedExamEvent.dataset.examId);
+    }
+
+    function handleDragEnd(e) {
+        if (draggedExamEvent) {
+            draggedExamEvent.classList.remove("opacity-50", "rotate-2");
+        }
+        document.querySelectorAll(".calendar-day-events").forEach(function (zone) {
+            zone.classList.remove("bg-loyola/10", "border-2", "border-loyola");
+        });
+        draggedExamEvent = null;
+        dragOverDay = null;
+    }
+
+    function handleDragOver(e) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        var dropZone = e.target.closest(".calendar-day-events");
+        if (!dropZone) return;
+        if (dragOverDay !== dropZone) {
+            document.querySelectorAll(".calendar-day-events").forEach(function (zone) {
+                zone.classList.remove("bg-loyola/10", "border-2", "border-loyola");
+            });
+            dropZone.classList.add("bg-loyola/10", "border-2", "border-loyola");
+            dragOverDay = dropZone;
+        }
+    }
+
+    function handleDragLeave(e) {
+        var dropZone = e.target.closest(".calendar-day-events");
+        if (!dropZone) return;
+        // Only remove highlight if actually leaving the element
+        if (!dropZone.contains(e.relatedTarget)) {
+            dropZone.classList.remove("bg-loyola/10", "border-2", "border-loyola");
+            if (dragOverDay === dropZone) dragOverDay = null;
+        }
+    }
+
+    async function handleDrop(e) {
+        e.preventDefault();
+        var dropZone = e.target.closest(".calendar-day-events");
+        if (!dropZone || !draggedExamEvent) return;
+
+        dropZone.classList.remove("bg-loyola/10", "border-2", "border-loyola");
+        dragOverDay = null;
+
+        var examId = parseInt(draggedExamEvent.dataset.examId, 10);
+        var newDate = dropZone.getAttribute("data-date");
+        var exam = calendarExams.find(function (e) { return e.id === examId; });
+        if (!exam || exam.date === newDate) return;
+
+        // Check if exam has submissions
+        if (exam.submission_count > 0 || exam.in_progress_count > 0) {
+            var confirmMsg = "Esta evaluación tiene " + exam.submission_count + " entrega(s) enviada(s) y " + exam.in_progress_count + " en curso. ¿Está seguro de querer moverla?";
+            if (!confirm(confirmMsg)) return;
+        }
+
+        // Preserve time of day, just change date
+        var startTime = exam.start_time;
+        var endTime = exam.end_time;
+        var duration = exam.duration_minutes;
+
+        var url = exam.schedule_update_url || ("/educator/api/exams/" + examId + "/schedule/");
+        var startWindow = newDate + "T" + startTime;
+        var endWindow = newDate + "T" + endTime;
+
+        var originalHtml = draggedExamEvent.innerHTML;
+        draggedExamEvent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Moviendo...';
+        draggedExamEvent.style.pointerEvents = "none";
+
+        try {
+            var csrfToken = getCookie("csrftoken");
+            var response = await fetch(url, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": csrfToken,
+                },
+                body: JSON.stringify({
+                    start_window: startWindow,
+                    end_window: endWindow,
+                    duration_minutes: duration,
+                }),
+            });
+
+            var result = await response.json();
+            if (!response.ok || !result.ok) {
+                throw new Error(result.error || "Error al mover");
+            }
+
+            // Update local data
+            var examIndex = calendarExams.findIndex(function (e) { return e.id === examId; });
+            if (examIndex >= 0) {
+                calendarExams[examIndex] = result.exam;
+            }
+
+            refreshCalendarUI();
+        } catch (error) {
+            alert("Error: " + error.message);
+            // Restore original position visually
+            draggedExamEvent.innerHTML = originalHtml;
+            draggedExamEvent.style.pointerEvents = "";
+        } finally {
+            draggedExamEvent.style.pointerEvents = "";
+        }
+    }
+
+    // ============ End Calendar Interactive Features ============
+
+    function gradingRows() {
+        var list = byId("grading-submissions-list");
+        if (!list) return [];
+        return Array.prototype.slice.call(list.querySelectorAll(".grading-submission-row"));
+    }
+
+    function filteredGradingRows() {
+        var year = (byId("grading-year-filter") || {}).value || "ALL";
+        var section = (byId("grading-section-filter") || {}).value || "ALL";
+        var status = (byId("grading-status-filter") || {}).value || "ALL";
+        var rawQuery = (byId("grading-search-input") || {}).value || "";
+        var query = rawQuery.trim().toLowerCase();
+        return gradingRows().filter(function (row) {
+            if (year !== "ALL" && row.getAttribute("data-grade") !== year) return false;
+            if (section !== "ALL" && row.getAttribute("data-section") !== section) return false;
+            var rowStatus = (row.getAttribute("data-status") || "").toUpperCase();
+            if (status === "GRADED" && rowStatus !== "GRADED") return false;
+            if (status === "PENDING" && rowStatus === "GRADED") return false;
+            if (query) {
+                var name = (row.getAttribute("data-name") || "").toLowerCase();
+                var card = (row.getAttribute("data-id-card") || "").toLowerCase();
+                if (name.indexOf(query) < 0 && card.indexOf(query) < 0) return false;
+            }
+            return true;
+        });
+    }
+
+    function renderGradingRows() {
+        var rows = gradingRows();
+        var filtered = filteredGradingRows();
+        var perPage = 20;
+        var totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+        if (gradingState.subPage > totalPages) gradingState.subPage = totalPages;
+        var start = (gradingState.subPage - 1) * perPage;
+        var page = filtered.slice(start, start + perPage);
+        rows.forEach(function (row) {
+            row.classList.toggle("hidden", page.indexOf(row) < 0);
+        });
+        var count = byId("grading-filtered-count");
+        if (count) count.textContent = String(filtered.length);
+        var pageInfo = byId("grading-submissions-page-info");
+        if (pageInfo) pageInfo.textContent = "Pág. " + gradingState.subPage + " / " + totalPages;
+        var prev = byId("grading-prev-sub-btn");
+        var next = byId("grading-next-sub-btn");
+        if (prev) prev.disabled = gradingState.subPage <= 1;
+        if (next) next.disabled = gradingState.subPage >= totalPages;
+        if (!page.some(function (row) { return row.getAttribute("data-index") === String(gradingState.selected); })) {
+            gradingState.selected = page.length ? Number(page[0].getAttribute("data-index")) : -1;
+            gradingState.qPage = 1;
+        }
+        renderGradingDetail();
+        renderSectionTiles();
+    }
+
+    function selectGradingSubmissionById(index) {
+        gradingState.selected = Number(index);
+        gradingState.qPage = 1;
+        renderGradingRows();
+    }
+
+    function changeGradingSubmissionsPage(delta) {
+        gradingState.subPage = Math.max(1, gradingState.subPage + delta);
+        renderGradingRows();
+    }
+
+    function handleGradingYearChange() {
+        var yearSelect = byId("grading-year-filter");
+        var year = yearSelect ? yearSelect.value : "ALL";
+        var sectionSelect = byId("grading-section-filter");
+        if (sectionSelect) {
+            Array.prototype.slice.call(sectionSelect.options || []).forEach(function (option) {
+                var optionYear = option.getAttribute("data-year");
+                option.hidden = year !== "ALL" && Boolean(optionYear) && optionYear !== year;
+                option.disabled = option.hidden;
+            });
+            if (sectionSelect.value !== "ALL" && sectionSelect.selectedOptions.length &&
+                sectionSelect.selectedOptions[0].hidden) sectionSelect.value = "ALL";
+        }
+        handleGradingFilterChange();
+    }
+
+    function handleGradingFilterChange() {
+        gradingState.subPage = 1;
+        renderGradingRows();
+    }
+
+    function changeQuestionsPerPage(value) {
+        gradingState.perPage = Number(value) || 15;
+        gradingState.qPage = 1;
+        renderGradingDetail();
+    }
+
+    function changeQuestionsPage(delta) {
+        gradingState.qPage = Math.max(1, gradingState.qPage + delta);
+        renderGradingDetail();
+    }
+
+    function renderGradingDetail() {
+        var title = byId("grading-student-title");
+        var subtitle = byId("grading-exam-subtitle");
+        var score = byId("grading-final-score");
+        var save = byId("grading-save-btn");
+        var selected = gradingRows().filter(function (row) {
+            return row.getAttribute("data-index") === String(gradingState.selected) &&
+                !row.classList.contains("hidden");
+        })[0];
+        document.querySelectorAll(".grading-questions-set").forEach(function (set) {
+            set.classList.toggle("hidden", !selected || set.id !== selected.getAttribute("data-q-set"));
+        });
+        var cards = selected && byId(selected.getAttribute("data-q-set"))
+            ? Array.prototype.slice.call(byId(selected.getAttribute("data-q-set")).querySelectorAll(".grading-question-card"))
+            : [];
+        var totalPages = Math.max(1, Math.ceil(cards.length / gradingState.perPage));
+        if (gradingState.qPage > totalPages) gradingState.qPage = totalPages;
+        var start = (gradingState.qPage - 1) * gradingState.perPage;
+        cards.forEach(function (card, index) {
+            card.classList.toggle("hidden", index < start || index >= start + gradingState.perPage);
+        });
+        var questionInfo = byId("grading-q-page-info");
+        if (questionInfo) {
+            questionInfo.textContent = "Pág. " + gradingState.qPage + " / " + totalPages +
+                (cards.length ? " (" + (start + 1) + "–" + Math.min(start + gradingState.perPage, cards.length) + ")" : "");
+        }
+        var prevQuestion = byId("grading-prev-q-btn");
+        var nextQuestion = byId("grading-next-q-btn");
+        if (prevQuestion) prevQuestion.disabled = gradingState.qPage <= 1;
+        if (nextQuestion) nextQuestion.disabled = gradingState.qPage >= totalPages;
+
+        if (!selected) {
+            if (title) title.textContent = "Sin selección";
+            if (subtitle) subtitle.textContent = "Ajusta los filtros de año o sección";
+            if (score) score.value = "0.0";
+            if (save) save.setAttribute("href", "#");
+            return;
+        }
+        var name = selected.getAttribute("data-name") || "";
+        var idCard = selected.getAttribute("data-id-card") || "";
+        if (title) title.textContent = name + (idCard ? " (" + idCard + ")" : "");
+        if (subtitle) {
+            subtitle.textContent = (selected.getAttribute("data-exam-title") || "") + " · " +
+                (selected.getAttribute("data-grade") || "") + " - Sección " +
+                (selected.getAttribute("data-section") || "");
+        }
+        if (score) score.value = Number(selected.getAttribute("data-score") || 0).toFixed(1);
+        if (save) save.setAttribute("href", selected.getAttribute("data-detail-url") || "#");
+    }
+
+    function renderSectionTiles() {
+        var rows = gradingRows();
+        document.querySelectorAll("[data-section-tile]").forEach(function (tile) {
+            var grade = tile.getAttribute("data-grade") || "";
+            var section = tile.getAttribute("data-section") || "";
+            var matches = rows.filter(function (row) {
+                return row.getAttribute("data-grade") === grade && row.getAttribute("data-section") === section;
+            });
+            var pending = matches.filter(function (row) {
+                return (row.getAttribute("data-status") || "").toUpperCase() !== "GRADED";
+            }).length;
+            var count = tile.querySelector(".section-tile-count");
+            var pendingEl = tile.querySelector(".section-tile-pending");
+            var graded = tile.querySelector(".section-tile-graded");
+            if (count) count.textContent = String(matches.length);
+            if (pendingEl) pendingEl.textContent = String(pending);
+            if (graded) graded.textContent = String(matches.length - pending);
+        });
+        document.querySelectorAll("[data-year-count]").forEach(function (badge) {
+            var year = badge.getAttribute("data-year-count") || "";
+            var matches = rows.filter(function (row) { return row.getAttribute("data-grade") === year; });
+            var pending = matches.filter(function (row) {
+                return (row.getAttribute("data-status") || "").toUpperCase() !== "GRADED";
+            }).length;
+            badge.textContent = pending + " pendientes / " + matches.length + " entregas";
+        });
+    }
+
+    function openSectionInGrading(grade, section) {
+        setFilterValue("grading-year-filter", grade || "ALL");
+        handleGradingYearChange();
+        setFilterValue("grading-section-filter", section || "ALL");
+        var heading = byId("eval-section-heading");
+        if (heading) heading.textContent = "Evaluaciones · " + grade + " - Sección " + section;
+        switchTopView("evaluations");
+        switchEvalSubtab("grading");
+        handleGradingFilterChange();
+    }
+
+    function resetGradingFiltersToAllAndOpen() {
+        var year = byId("grading-year-filter");
+        var section = byId("grading-section-filter");
+        var status = byId("grading-status-filter");
+        var search = byId("grading-search-input");
+        if (year) year.value = "ALL";
+        if (section) section.value = "ALL";
+        if (status) status.value = "ALL";
+        if (search) search.value = "";
+        handleGradingYearChange();
+        switchEvalSubtab("grading");
+    }
+
+    function updateStatsByExam() {
+        var select = byId("stats-exam-select");
+        if (!select) return;
+        var rows = readJson("stats-rows-data") || [];
+        var row = rows.filter(function (item) {
+            return String(item.exam_id) === String(select.value);
+        })[0] || rows[0];
+        if (!row) return;
+        var reportLink = byId("stats-full-report-link");
+        if (reportLink && reportLink.dataset.reportBase) {
+            reportLink.href = reportLink.dataset.reportBase + "&exam=" + encodeURIComponent(select.value);
+        }
+        var avg = Number(row.avg || 0);
+        var planned = Number(row.planned_minutes || 0);
+        var used = Number(row.avg_minutes || 0);
+        var title = byId("stats-main-title");
+        if (title) title.textContent = row.exam_title || "Estadísticas";
+        var meta = byId("stats-exam-meta");
+        if (meta) meta.textContent = row.exam_meta || "";
+        function setHtml(id, html) {
+            var el = byId(id);
+            if (el) el.innerHTML = html;
+        }
+        setHtml("stats-kpi-avg", avg.toFixed(1) + ' <span class="text-xs font-semibold text-neutral-400">/ 20</span>');
+        var avgSub = byId("stats-kpi-avg-sub");
+        if (avgSub) avgSub.textContent = "Nota mínima aprobatoria: 10.0 pts";
+        var submitted = byId("stats-kpi-submitted");
+        if (submitted) submitted.textContent = (row.submitted || 0) + " entregas";
+        var submittedSub = byId("stats-kpi-submitted-sub");
+        if (submittedSub) submittedSub.textContent = "Participación en el examen";
+        var passing = byId("stats-kpi-pass");
+        if (passing) passing.textContent = (row.passing || 0) + "%";
+        var passingSub = byId("stats-kpi-pass-sub");
+        if (passingSub) passingSub.textContent = "Porcentaje de aprobación";
+        setHtml("stats-kpi-time", used + ' min <span class="text-xs font-semibold text-neutral-400">/ ' + planned + " min</span>");
+        var compare = byId("stats-kpi-time-compare");
+        if (compare) compare.textContent = Math.max(0, planned - used) + " min antes de la duración prevista del examen";
+
+        var container = byId("stats-students-cards");
+        if (!container) return;
+        container.innerHTML = "";
+        var students = Array.isArray(row.students) ? row.students : [];
+        if (!students.length) {
+            container.appendChild(textNode("div", "bg-white border border-neutral-200 rounded-2xl p-5 text-xs text-neutral-500", "No hay resultados por estudiante para este examen."));
+            return;
+        }
+        students.forEach(function (student) {
+            var pending = Boolean(student.pending);
+            var card = textNode("div", "bg-white border border-neutral-200 rounded-2xl p-5 flex flex-col justify-between gap-4");
+            var head = textNode("div", "flex items-start justify-between gap-2");
+            var info = textNode("div");
+            info.appendChild(textNode("p", "text-sm font-black text-neutral-900", student.name));
+            info.appendChild(textNode("p", "text-[11px] text-neutral-500", (student.id || "") + " · Tiempo: " + (student.time_used || "")));
+            head.appendChild(info);
+            head.appendChild(textNode("span", "text-[10px] font-bold " + (pending ? "bg-red-50 text-loyola border border-red-200" : "bg-neutral-100 text-neutral-700 border border-neutral-200") + " px-2.5 py-0.5 rounded-full", student.status));
+            card.appendChild(head);
+            var foot = textNode("div", "flex items-end justify-between pt-3 border-t border-neutral-100");
+            var scoreWrap = textNode("div");
+            scoreWrap.appendChild(textNode("p", "text-[10px] font-bold text-neutral-400 uppercase", "Calificación"));
+            var scoreLine = textNode("p", "text-xl font-black " + (pending ? "text-neutral-500" : "text-neutral-900"));
+            scoreLine.appendChild(document.createTextNode((student.score || 0) + " "));
+            scoreLine.appendChild(textNode("span", "text-xs font-semibold text-neutral-400", "/ 20"));
+            scoreWrap.appendChild(scoreLine);
+            foot.appendChild(scoreWrap);
+            var button = textNode("button", "text-xs font-bold " + (pending ? "bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-1.5 rounded-lg" : "text-loyola hover:underline"), pending ? "Revisar Examen" : "Ver Examen");
+            button.type = "button";
+            button.addEventListener("click", openStatsInGrading);
+            foot.appendChild(button);
+            card.appendChild(foot);
+            container.appendChild(card);
+        });
+    }
+
+    function openStatsInGrading() {
+        switchTopView("evaluations");
+        switchEvalSubtab("grading");
+    }
+
+    function handleGradingSectionChange() {
+        handleGradingFilterChange();
+    }
+
+    function syncCreatorExamLinks() {
+        var gradeSelect = byId("creator-grade");
+        var sectionSelect = byId("creator-section");
+        document.querySelectorAll("[data-creator-exam-link]").forEach(function (link) {
+            var url = new URL(
+                link.getAttribute("href") || window.location.href,
+                window.location.origin
+            );
+            url.searchParams.set("classic", "1");
+            if (gradeSelect && gradeSelect.value) {
+                url.searchParams.set("grade", gradeSelect.value);
+            } else {
+                url.searchParams.delete("grade");
+            }
+            if (sectionSelect && sectionSelect.value) {
+                url.searchParams.set("section", sectionSelect.value);
+            } else {
+                url.searchParams.delete("section");
+            }
+            link.setAttribute("href", url.pathname + "?" + url.searchParams.toString());
+        });
+    }
+
+    function refreshCreatorSections(preserveLegacy) {
+        var gradeSelect = byId("creator-grade");
+        var sectionSelect = byId("creator-section");
+        var sectionsByGrade = readJson("creator-sections-by-grade");
+        if (!gradeSelect || !sectionSelect || !sectionsByGrade) {
+            return;
+        }
+        var selectedGrade = (gradeSelect.value || "").trim();
+        var current = (sectionSelect.value || "").trim();
+        sectionSelect.innerHTML = "";
+        if (!selectedGrade) {
+            sectionSelect.disabled = true;
+            var emptyOpt = document.createElement("option");
+            emptyOpt.value = "";
+            emptyOpt.textContent = "Seleccione un año primero";
+            sectionSelect.appendChild(emptyOpt);
+            sectionSelect.value = "";
+            return;
+        }
+        var allowed = Array.isArray(sectionsByGrade[selectedGrade]) ? sectionsByGrade[selectedGrade] : [];
+        sectionSelect.disabled = allowed.length === 0;
+        var placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = allowed.length ? "Seleccione una sección" : "Sin secciones registradas";
+        sectionSelect.appendChild(placeholder);
+        allowed.forEach(function (sec) {
+            var opt = document.createElement("option");
+            opt.value = sec;
+            opt.textContent = sec;
+            sectionSelect.appendChild(opt);
+        });
+        sectionSelect.value = allowed.indexOf(current) >= 0 ? current : "";
+    }
+
+    function initCreatorSelectors() {
+        var gradeSelect = byId("creator-grade");
+        var sectionSelect = byId("creator-section");
+        if (!gradeSelect || !sectionSelect) {
+            return;
+        }
+        gradeSelect.addEventListener("change", function () {
+            refreshCreatorSections(false);
+            syncCreatorExamLinks();
+        });
+        sectionSelect.addEventListener("change", syncCreatorExamLinks);
+        refreshCreatorSections(true);
+        syncCreatorExamLinks();
+    }
+
+    function init() {
+        var initEl = byId("portal-init-data");
+        var params = new URLSearchParams(window.location.search);
+        var view = params.get("view") || (initEl && initEl.getAttribute("data-active-view")) || "home";
+        switchTopView(view);
+        var subview = (initEl && initEl.getAttribute("data-active-subview")) || "list";
+        switchEvalSubtab(SUBTABS.indexOf(subview) >= 0 ? subview : "list");
+        handleSummaryBadgeClick(null);
+        activeSummaryFilter = null;
+        setSummaryBadgeVisual(null);
+        var content = byId("home-inline-summary-content");
+        if (content) {
+            content.querySelectorAll("[data-summary-filter]").forEach(function (block) {
+                block.classList.toggle("hidden", block.getAttribute("data-summary-filter") !== "none");
+            });
+        }
+        handleGradingYearChange();
+        updateStatsByExam();
+        initCreatorSelectors();
+        initCalendarInteractions();
+    }
+
+    document.addEventListener("click", function (event) {
+        if (!event.target || !event.target.closest) return;
+        var link = event.target.closest('a[href^="#"]');
+        if (!link) return;
+        var id = (link.getAttribute("href") || "").slice(1);
+        if (id && byId(id) && byId(id).classList.contains("educator-modal")) {
+            event.preventDefault();
+            openEducatorModal(id);
+        }
+    });
+    document.addEventListener("DOMContentLoaded", init);
+
+    var api = {
+        switchTopView: switchTopView,
+        toggleElement: toggleElement,
+        toggleAcademicYearAccordion: toggleAcademicYearAccordion,
+        setAllSectionsCollapsed: setAllSectionsCollapsed,
+        openEducatorModal: openEducatorModal,
+        closeEducatorModal: closeEducatorModal,
+        closeStudentsModal: function () { closeModalById("students-modal"); },
+        closeCalendarModal: function () { closeModalById("calendar-modal"); },
+        closeSummaryBadgeModal: function () { closeModalById("summary-badge-modal"); },
+        closeConfirmCreateModal: function () { closeModalById("confirm-create-modal"); },
+        handleSummaryBadgeClick: handleSummaryBadgeClick,
+        openSectionStudents: openSectionStudents,
+        goFromStudentsToEvaluations: goFromStudentsToEvaluations,
+        openSectionEvaluations: openSectionEvaluations,
+        switchEvalSubtab: switchEvalSubtab,
+        openCalendarDayModal: openCalendarDayModal,
+        handleGradingYearChange: handleGradingYearChange,
+        handleGradingSectionChange: handleGradingSectionChange,
+        handleGradingFilterChange: handleGradingFilterChange,
+        changeGradingSubmissionsPage: changeGradingSubmissionsPage,
+        selectGradingSubmissionById: selectGradingSubmissionById,
+        changeQuestionsPerPage: changeQuestionsPerPage,
+        changeQuestionsPage: changeQuestionsPage,
+        openSectionInGrading: openSectionInGrading,
+        resetGradingFiltersToAllAndOpen: resetGradingFiltersToAllAndOpen,
+        updateStatsByExam: updateStatsByExam,
+        openStatsInGrading: openStatsInGrading,
+        openExamDetailModal: openExamDetailModal,
+        openExamEditFromDetail: openExamEditFromDetail,
+        closeExamEditInline: closeExamEditInline,
+        saveExamScheduleFromDetail: saveExamScheduleFromDetail,
+        refreshCalendarUI: refreshCalendarUI
+    };
+    Object.keys(api).forEach(function (name) {
+        window[name] = api[name];
+    });
+})();

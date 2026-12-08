@@ -1,0 +1,87 @@
+{% extends "portal/base_educator.html" %}
+
+{% block title %}Evaluaciones | Portal Docente{% endblock %}
+{% block breadcrumb %}Evaluaciones{% endblock %}
+
+{% block content %}
+<section class="p-8 max-w-7xl mx-auto space-y-6">
+    <div class="flex flex-wrap items-center justify-between border-b border-neutral-200 pb-4 gap-4">
+        <div>
+            <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Gestión de Evaluaciones</p>
+            <h2 class="text-2xl font-black text-neutral-900">Evaluaciones</h2>
+            <p class="text-xs text-neutral-500 mt-0.5">{{ exam_count }} evaluaciones · {{ in_progress_count }} en curso · {{ submitted_count }} por calificar · {{ graded_count }} calificadas</p>
+        </div>
+        <a href="{% url 'assessments:exam_create' %}?classic=1" class="text-xs font-bold px-4 py-2 rounded-lg bg-loyola hover:bg-red-800 text-white">Crear Nueva Prueba</a>
+    </div>
+
+    <form method="get" class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-wrap items-end gap-3">
+        <div>
+            <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Grado</label>
+            <select name="grade" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                <option value="">Todos</option>
+                {% for level, grades in grade_options %}
+                    <optgroup label="{{ level }}">
+                        {% for value, label in grades %}<option value="{{ value }}" {% if value == grade_filter %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </optgroup>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Sección</label>
+            <select name="section" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                <option value="">Todas</option>
+                {% for section in section_options %}<option value="{{ section }}" {% if section == section_filter %}selected{% endif %}>{{ section }}</option>{% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white px-4 py-2 rounded-lg">Filtrar</button>
+        <a href="{% url 'assessments:educator_evaluations' %}" class="text-xs font-bold text-neutral-500 hover:text-neutral-900 px-2 py-2">Limpiar</a>
+    </form>
+
+    <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+        <table class="w-full text-left text-sm">
+            <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                <tr>
+                    <th class="px-5 py-3.5 font-bold">Evaluación</th>
+                    <th class="px-5 py-3.5 font-bold">Período</th>
+                    <th class="px-5 py-3.5 font-bold">Estado</th>
+                    <th class="px-5 py-3.5 font-bold text-center">Nómina</th>
+                    <th class="px-5 py-3.5 font-bold text-center">Intentos</th>
+                    <th class="px-5 py-3.5 font-bold text-right">Acciones</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-100 text-xs">
+                {% for exam in exams %}
+                    <tr>
+                        <td class="px-5 py-3.5">
+                            <strong class="text-neutral-900">{{ exam.title }}</strong>
+                            <span class="block text-[10px] text-neutral-500">{{ exam.question_count }} preguntas</span>
+                        </td>
+                        <td class="px-5 py-3.5 text-neutral-500">{{ exam.start_window|date:"d/m/Y H:i" }}<span class="block text-[10px]">{{ exam.duration_minutes }} min</span></td>
+                        <td class="px-5 py-3.5">
+                            {% if exam.is_active %}
+                                <span class="bg-loyola text-white px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap">En Curso</span>
+                            {% elif exam.is_manually_locked %}
+                                <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Bloqueada</span>
+                            {% elif exam.start_window > now %}
+                                <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Programada</span>
+                            {% else %}
+                                <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Cerrada</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-5 py-3.5 text-center font-bold text-neutral-700">{{ exam.roster_count }}</td>
+                        <td class="px-5 py-3.5 text-center font-bold text-neutral-700">{{ exam.submission_count }}</td>
+                        <td class="px-5 py-3.5 text-right">
+                            <div class="flex items-center justify-end gap-2">
+                                <a href="{% url 'assessments:exam_detail' exam.pk %}" class="bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800">Monitorear</a>
+                                <a href="{% url 'assessments:educator_stats' %}?exam={{ exam.pk }}" class="text-loyola font-bold underline">Estadísticas</a>
+                            </div>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="6" class="px-5 py-10 text-center text-neutral-500">No hay evaluaciones que coincidan con el filtro.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

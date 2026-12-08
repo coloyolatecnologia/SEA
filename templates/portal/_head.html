@@ -1,0 +1,100 @@
+{% load static %}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+    tailwind.config = {
+        theme: {
+            extend: {
+                fontFamily: {
+                    sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                },
+                colors: {
+                    loyola: '#b42318',
+                    charcoal: '#24211f',
+                    canvas: '#f6f3ee'
+                }
+            }
+        }
+    }
+</script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261203d">
+<style>
+    .view-section { display: none; animation: fadeIn 0.2s ease-out; }
+    .view-section.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes modalPop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+    .modal-animate { animation: modalPop 0.18s ease-out forwards; }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #e4e4e7; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #b91c1c; }
+    .collapsed-body { display: none !important; }
+    .token-underline-red {
+        text-decoration: underline;
+        text-decoration-color: #dc2626;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 4px;
+    }
+    .grading-scroll-box {
+        max-height: 460px;
+        min-height: 0;
+        overflow-y: auto;
+    }
+    .form-input,
+    .portal-form input,
+    .portal-form select,
+    .portal-form textarea {
+        width: 100%;
+        border: 1px solid #d4d4d4;
+        border-radius: 0.5rem;
+        padding: 0.5rem 0.75rem;
+        font-size: 0.75rem;
+        background: #fff;
+    }
+    .portal-form input[type="checkbox"],
+    .portal-form input[type="radio"] {
+        width: auto;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        flex: 0 0 auto;
+    }
+    .form-input:focus,
+    .portal-form input:focus,
+    .portal-form select:focus,
+    .portal-form textarea:focus {
+        outline: none;
+        border-color: #18181b;
+        box-shadow: 0 0 0 1px #18181b;
+    }
+    .portal-form textarea { min-height: 5rem; }
+    .portal-form label { display: block; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #404040; margin-bottom: 0.25rem; }
+    .portal-form .helptext { font-size: 0.65rem; color: #737373; margin-top: 0.25rem; }
+    .portal-form .errorlist { color: #b91c1c; font-size: 0.7rem; font-weight: 600; margin-top: 0.25rem; list-style: none; padding: 0; }
+    @media (max-width: 767px) {
+        .portal-sidebar {
+            display: flex !important;
+            position: fixed;
+            inset: 0 auto 0 0;
+            transform: translateX(-100%);
+            transition: transform 0.2s ease-out;
+            z-index: 35 !important;
+        }
+        body.portal-sidebar-open .portal-sidebar { transform: translateX(0); }
+        body.portal-sidebar-open::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.45);
+            z-index: 34;
+        }
+        .portal-sidebar-toggle { display: flex !important; }
+    }
+</style>

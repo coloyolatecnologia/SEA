@@ -1,0 +1,14 @@
+{% if media.embed_url %}
+<div class="question-media">
+    {% if media.title %}<p class="question-media-title">{{ media.title }}</p>{% endif %}
+    {% if media.media_type == "image" %}
+        <img class="question-media-image" src="{{ media.embed_url }}" alt="{{ media.title|default:'Material de apoyo' }}" loading="lazy">
+    {% elif media.media_type == "audio" %}
+        <audio class="question-media-audio" controls preload="metadata" src="{{ media.embed_url }}"></audio>
+    {% elif media.media_type == "video" %}
+        <video class="question-media-video" controls preload="metadata" src="{{ media.embed_url }}"></video>
+    {% else %}
+        <a class="question-media-link" href="{{ media.embed_url }}" target="_blank" rel="noopener">Abrir {{ media.get_media_type_display }}</a>
+    {% endif %}
+</div>
+{% endif %}

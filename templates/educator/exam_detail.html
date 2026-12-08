@@ -1,0 +1,391 @@
+{% extends "portal/base_educator.html" %}
+{% load static %}
+{% load assessments_extras %}
+
+{% block title %}{{ exam.title }} | Portal Docente{% endblock %}
+{% block breadcrumb %}Evaluaciones{% endblock %}
+
+{% block content %}
+<section class="p-8 max-w-7xl mx-auto space-y-6">
+    <div class="flex flex-wrap items-start justify-between border-b border-neutral-200 pb-4 gap-4">
+        <div>
+            <a href="{% url 'assessments:educator_evaluations' %}" class="text-xs font-bold text-loyola hover:underline mb-1 inline-flex items-center gap-1.5"><i class="fa-solid fa-arrow-left"></i> Volver a Evaluaciones</a>
+            <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-2xl font-black text-neutral-900">{{ exam.title }}</h2>
+                {% if exam.state == "draft" %}
+                    <span class="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Borrador</span>
+                {% elif exam.state == "closed" %}
+                    <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Cerrada</span>
+                {% elif exam.is_active %}
+                    <span class="bg-loyola text-white px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap">En Curso</span>
+                {% elif exam.is_manually_locked %}
+                    <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Bloqueada</span>
+                {% elif exam.start_window > now %}
+                    <span class="bg-blue-50 text-blue-800 border border-blue-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Programada</span>
+                {% else %}
+                    <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Inactiva</span>
+                {% endif %}
+                {% if exam.allow_late_submissions %}
+                    <span class="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Entrega tardía permitida</span>
+                {% endif %}
+            </div>
+            <p class="text-xs text-neutral-500 mt-1">{{ exam.start_window|date:"d/m/Y H:i" }} - {{ exam.end_window|date:"d/m/Y H:i" }} · {{ exam.duration_minutes }} min · {{ question_count }} preguntas · {{ total_points }} pts</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{% url 'assessments:exam_edit' exam.pk %}" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Editar</a>
+            <form method="post" action="{% url 'assessments:exam_delete' exam.pk %}" data-confirm="¿Eliminar esta evaluación y todas sus entregas?">
+                {% csrf_token %}
+                <button type="submit" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-red-200 text-red-700 hover:bg-red-50">Eliminar</button>
+            </form>
+            <a href="{{ stats_url }}" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Estadísticas</a>
+            {% if exam.state == "draft" %}
+                <form method="post" action="{% url 'assessments:exam_deploy' exam.pk %}" data-confirm="¿Publicar esta evaluación? El enlace quedará disponible para los estudiantes.">
+                    {% csrf_token %}
+                    <button type="submit" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-charcoal hover:bg-neutral-800 text-white">Publicar</button>
+                </form>
+            {% endif %}
+            {% if exam.state == "deployed" %}
+                <form method="post" action="{% url 'assessments:exam_deploy_sections' exam.pk %}" class="inline-flex items-center gap-1.5 bg-neutral-50 border border-neutral-200 rounded-lg px-2 py-1">
+                    {% csrf_token %}
+                    <span class="text-[11px] font-bold text-neutral-700">Desplegar a otras secciones:</span>
+                    {% for sec in "ABC" %}
+                        {% if sec != exam.section %}
+                            <label class="inline-flex items-center gap-1 text-[11px] font-semibold text-neutral-700 cursor-pointer">
+                                <input type="checkbox" name="sections" value="{{ sec }}" class="rounded border-neutral-300 text-loyola focus:ring-loyola">
+                                {{ sec }}
+                            </label>
+                        {% endif %}
+                    {% endfor %}
+                    <button type="submit" class="text-[11px] font-bold px-2.5 py-1 rounded-md bg-loyola hover:bg-red-800 text-white">Desplegar</button>
+                </form>
+                <form method="post" action="{% url 'assessments:exam_close' exam.pk %}" data-confirm="¿Cerrar esta evaluación? Se enviarán todos los intentos en curso.">
+                    {% csrf_token %}
+                    <button type="submit" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-red-200 text-red-700 hover:bg-red-50">Cerrar evaluación</button>
+                </form>
+            {% endif %}
+            <form method="post" action="{% url 'assessments:exam_toggle_lock' exam.pk %}" data-confirm="{% if exam.is_manually_locked %}¿Desbloquear esta evaluación?{% else %}Bloquear la evaluación enviará todos los intentos en curso.{% endif %}">
+                {% csrf_token %}
+                {% if exam.is_manually_locked %}
+                    <button type="submit" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Desbloquear</button>
+                {% else %}
+                    <button type="submit" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-loyola hover:bg-red-800 text-white">Bloquear ahora</button>
+                {% endif %}
+            </form>
+        </div>
+    </div>
+
+    <div class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="min-w-0">
+            <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Enlace del estudiante</span>
+            <code id="exam-link" class="block text-xs font-mono text-neutral-800 truncate">{{ public_url }}</code>
+        </div>
+        <a href="{{ public_url }}" target="_blank" rel="noopener" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-3.5 py-2 rounded-lg shrink-0">Abrir</a>
+        <button type="button" class="text-xs font-bold bg-loyola hover:bg-red-800 text-white px-3.5 py-2 rounded-lg shrink-0" data-copy-target="exam-link">Copiar enlace</button>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Nómina</p><p class="text-2xl font-black text-neutral-900 mt-1">{{ roster_count }}</p></div>
+        <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En curso</p><p class="text-2xl font-black text-loyola mt-1">{{ in_progress_count }}</p></div>
+        <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Por calificar</p><p class="text-2xl font-black text-neutral-900 mt-1">{{ submitted_count }}</p></div>
+        <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Calificados</p><p class="text-2xl font-black text-neutral-900 mt-1">{{ graded_count }}</p></div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+        <button type="button" data-eval-tab="list" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-charcoal text-white">Historial</button>
+        <button type="button" data-eval-tab="monitor" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Monitoreo</button>
+        <button type="button" data-eval-tab="grading" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Calificar Exámenes</button>
+        <button type="button" data-eval-tab="content" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Contenido</button>
+        <button type="button" data-eval-tab="roster" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Nómina</button>
+    </div>
+
+    <div id="eval-subview-list" data-eval-panel="list" class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                    <tr><th class="px-5 py-3 font-bold">Estudiante</th><th class="px-5 py-3 font-bold">Estado</th><th class="px-5 py-3 font-bold">Inicio</th><th class="px-5 py-3 font-bold">Entrega</th><th class="px-5 py-3 font-bold">Nota</th><th class="px-5 py-3 font-bold text-right">Acciones</th></tr>
+                </thead>
+                <tbody class="divide-y divide-neutral-100">
+                    {% for submission in submissions %}
+                        <tr>
+                            <td class="px-5 py-3"><strong class="text-neutral-900">{{ submission.student.full_name }}</strong><span class="block text-[10px] text-neutral-500">{{ submission.student.id_number_display }} · {{ submission.student.grade }}-{{ submission.student.section }}</span></td>
+                            <td class="px-5 py-3">
+                                <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">{{ submission.get_status_display }}</span>
+                                {% if submission.is_late %}<span class="block mt-1 text-[10px] font-bold text-amber-700">Tardío</span>{% endif %}
+                            </td>
+                            <td class="px-5 py-3 text-neutral-500">{{ submission.started_at|date:"d/m H:i" }}</td>
+                            <td class="px-5 py-3 text-neutral-500">{% if submission.submitted_at %}{{ submission.submitted_at|date:"d/m H:i" }}{% else %}—{% endif %}</td>
+                            <td class="px-5 py-3 font-bold text-neutral-800">{% if submission.final_score is not None %}{{ submission.final_score }} / {{ total_points }}{% else %}<span class="text-neutral-400">Pendiente</span>{% endif %}</td>
+                            <td class="px-5 py-3 text-right">
+                                {% if submission.status == "in_progress" %}<span class="text-neutral-400">En curso</span>
+                                {% else %}<a class="text-loyola font-bold underline" href="{% url 'assessments:submission_grade' exam.pk submission.pk %}">{% if submission.status == "graded" %}Revisar nota{% else %}Calificar{% endif %}</a>{% endif %}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="6" class="px-5 py-10 text-center text-neutral-500">Ningún estudiante ha iniciado esta evaluación.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="eval-subview-monitor" data-eval-panel="monitor" class="hidden space-y-4" data-monitor-url="{{ monitor_url }}">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En curso</p><p class="text-2xl font-black text-loyola mt-1" data-monitor-count="in_progress">{{ in_progress_count }}</p></div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregados</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="submitted">{{ submitted_count }}</p></div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Calificados</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="graded">{{ graded_count }}</p></div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Actualizado</p><p class="text-xs font-bold text-neutral-800 mt-2" data-monitor-updated>--</p><p class="text-[10px] text-neutral-500 mt-1">Actualizacion automatica cada 5 s</p></div>
+        </div>
+
+        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+            <div class="px-5 py-3 border-b border-neutral-200 flex items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-black text-neutral-900">Estudiantes en curso</h3>
+                    <p class="text-[11px] text-neutral-500">Estudiantes que estan tomando la evaluacion ahora mismo.</p>
+                </div>
+                <span class="text-[10px] font-bold bg-loyola text-white px-2.5 py-1 rounded-full whitespace-nowrap"><span data-monitor-count="in_progress">{{ in_progress_count }}</span> activos</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                        <tr>
+                            <th class="px-5 py-3 font-bold">Estudiante</th>
+                            <th class="px-5 py-3 font-bold">Cedula</th>
+                            <th class="px-5 py-3 font-bold">Inicio</th>
+                            <th class="px-5 py-3 font-bold">Tiempo transcurrido</th>
+                            <th class="px-5 py-3 font-bold">Progreso</th>
+                            <th class="px-5 py-3 font-bold">Ultima actividad</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-neutral-100" data-monitor-active-body>
+                        {% for submission in submissions %}
+                            {% if submission.status == "in_progress" %}
+                                <tr data-monitor-row="sub-{{ submission.pk }}">
+                                    <td class="px-5 py-3 font-bold text-neutral-900">{{ submission.student.full_name }}</td>
+                                    <td class="px-5 py-3 text-neutral-600">{{ submission.student.id_number_display }}</td>
+                                    <td class="px-5 py-3 text-neutral-500">{{ submission.started_at|date:"d/m H:i:s" }}</td>
+                                    <td class="px-5 py-3 text-neutral-500 font-semibold" data-monitor-elapsed data-started-at="{{ submission.started_at|date:'c' }}">--</td>
+                                    <td class="px-5 py-3 text-neutral-700 font-semibold" data-monitor-progress>--</td>
+                                    <td class="px-5 py-3 text-neutral-500" data-monitor-last-activity>{{ submission.last_activity_at|date:"d/m H:i:s"|default:"--" }}</td>
+                                </tr>
+                            {% endif %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-5 py-8 text-center text-neutral-500 text-xs {% if in_progress_count %}hidden{% endif %}" data-monitor-active-empty>Ningun estudiante esta tomando la evaluacion en este momento.</div>
+        </div>
+
+        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+            <div class="px-5 py-3 border-b border-neutral-200">
+                <h3 class="text-sm font-black text-neutral-900">Entregados / finalizados</h3>
+                <p class="text-[11px] text-neutral-500">Estudiantes que ya entregaron o fueron calificados.</p>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                        <tr>
+                            <th class="px-5 py-3 font-bold">Estudiante</th>
+                            <th class="px-5 py-3 font-bold">Cedula</th>
+                            <th class="px-5 py-3 font-bold">Estado</th>
+                            <th class="px-5 py-3 font-bold">Entrega</th>
+                            <th class="px-5 py-3 font-bold">Ultima actividad</th>
+                            <th class="px-5 py-3 font-bold">Accion</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-neutral-100" data-monitor-done-body>
+                        {% for submission in submissions %}
+                            {% if submission.status != "in_progress" %}
+                                <tr data-monitor-row="sub-{{ submission.pk }}">
+                                    <td class="px-5 py-3 font-bold text-neutral-900">{{ submission.student.full_name }}</td>
+                                    <td class="px-5 py-3 text-neutral-600">{{ submission.student.id_number_display }}</td>
+                                    <td class="px-5 py-3 text-neutral-700 font-semibold">{{ submission.get_status_display }}{% if submission.is_late %} - Tardio{% endif %}</td>
+                                    <td class="px-5 py-3 text-neutral-500">{{ submission.submitted_at|date:"d/m H:i:s"|default:"--" }}</td>
+                                    <td class="px-5 py-3 text-neutral-500">{{ submission.last_activity_at|date:"d/m H:i:s"|default:"--" }}</td>
+                                    <td class="px-5 py-3">{% if submission.status == "submitted" %}<a class="text-loyola font-bold underline" href="{% url 'assessments:submission_grade' exam.pk submission.pk %}">Calificar</a>{% else %}<span class="text-neutral-400">--</span>{% endif %}</td>
+                                </tr>
+                            {% endif %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-5 py-8 text-center text-neutral-500 text-xs {% if not submitted_count and not graded_count %}{% else %}hidden{% endif %}" data-monitor-done-empty>No hay entregas todavia.</div>
+        </div>
+    </div>
+
+    <div id="eval-subview-grading" data-eval-panel="grading" class="hidden space-y-3">
+        {% for submission in pending_submissions %}
+            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <p class="text-xs font-black text-neutral-900">{{ submission.student.full_name }} · {{ submission.student.id_number_display }}</p>
+                    <p class="text-[11px] text-neutral-600">Entregado: {{ submission.submitted_at|date:"d/m/Y H:i" }} · {{ exam.title }}{% if submission.is_late %} · Entrega tardía{% endif %}</p>
+                </div>
+                <a href="{% url 'assessments:submission_grade' exam.pk submission.pk %}" class="text-xs font-bold bg-loyola hover:bg-red-800 text-white px-3.5 py-2 rounded-lg shrink-0">Calificar</a>
+            </div>
+        {% empty %}
+            <div class="bg-white border border-neutral-200 rounded-xl p-8 text-center text-xs text-neutral-500">No hay entregas pendientes por calificar.</div>
+        {% endfor %}
+    </div>
+
+    <div id="eval-subview-content" data-eval-panel="content" class="hidden space-y-5">
+        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+            <div class="border-b border-neutral-100 pb-3">
+                <h3 class="text-sm font-black text-neutral-900">Secciones</h3>
+                <p class="text-[11px] text-neutral-500">Organiza el contenido en bloques. La sección General se crea automáticamente.</p>
+            </div>
+            <form method="post" action="{% url 'assessments:section_create' exam.pk %}" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {% csrf_token %}
+                <div><label for="{{ section_form.title.id_for_label }}">{{ section_form.title.label }}</label>{{ section_form.title }}{% for error in section_form.title.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
+                <div class="sm:col-span-2"><label for="{{ section_form.description.id_for_label }}">{{ section_form.description.label }}</label>{{ section_form.description }}{% for error in section_form.description.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
+                <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-900 hover:bg-neutral-700 text-white px-4 py-2 rounded-lg">Agregar sección</button></div>
+            </form>
+            <div class="space-y-3">
+                {% for row in section_rows %}
+                    <article class="border border-neutral-200 rounded-xl p-4 space-y-3">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div><span class="text-[10px] font-bold text-loyola uppercase tracking-wider">Sección {{ row.section.order_index }}</span><h4 class="text-sm font-black text-neutral-900">{{ row.section.title }}</h4>{% if row.section.description %}<p class="text-[11px] text-neutral-500">{{ row.section.description }}</p>{% endif %}</div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] text-neutral-500 font-semibold">{{ row.questions|length }} preguntas · {{ row.media|length }} recursos</span>
+                                <form method="post" action="{% url 'assessments:section_delete' row.section.pk %}" data-confirm="¿Eliminar la sección {{ row.section.title }}? Su contenido se moverá a otra sección.">
+                                    {% csrf_token %}
+                                    <button type="submit" class="text-[11px] font-bold text-red-700 hover:text-red-900">Eliminar</button>
+                                </form>
+                            </div>
+                        </div>
+                        <details class="border-t border-neutral-100 pt-3">
+                            <summary class="cursor-pointer text-xs font-bold text-neutral-700 hover:text-loyola">Editar sección</summary>
+                            <form method="post" action="{% url 'assessments:section_update' row.section.pk %}" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+                                {% csrf_token %}
+                                {{ row.form.section_id }}
+                                <div><label for="{{ row.form.title.id_for_label }}">{{ row.form.title.label }}</label>{{ row.form.title }}{% for error in row.form.title.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
+                                <div class="sm:col-span-2"><label for="{{ row.form.description.id_for_label }}">{{ row.form.description.label }}</label>{{ row.form.description }}{% for error in row.form.description.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
+                                <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar sección</button></div>
+                            </form>
+                        </details>
+                    </article>
+                {% empty %}
+                    <p class="text-xs text-neutral-500 text-center py-4">No hay secciones registradas.</p>
+                {% endfor %}
+            </div>
+            <form method="post" action="{% url 'assessments:section_reorder' exam.pk %}" class="flex flex-wrap items-end gap-3 border-t border-neutral-100 pt-4">
+                {% csrf_token %}
+                <div class="flex-1 min-w-[240px]"><label for="section-order" class="mb-1 block text-[11px] font-bold text-neutral-600">Orden de secciones (IDs separados por coma)</label><input type="text" id="section-order" name="order" value="{% for row in section_rows %}{{ row.section.pk }}{% if not forloop.last %},{% endif %}{% endfor %}" class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"></div>
+                <button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar orden</button>
+            </form>
+        </div>
+
+        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+            <div class="border-b border-neutral-100 pb-3">
+                <h3 class="text-sm font-black text-neutral-900">Preguntas</h3>
+                <p class="text-[11px] text-neutral-500">{{ question_count }} preguntas · {{ total_points }} puntos totales. Edición deshabilitada cuando existen entregas.</p>
+            </div>
+            <form method="post" action="{% url 'assessments:question_create' exam.pk %}" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {% csrf_token %}
+                <div><label for="{{ question_form.section.id_for_label }}">{{ question_form.section.label }}</label>{{ question_form.section }}</div>
+                <div><label for="{{ question_form.question_type.id_for_label }}">{{ question_form.question_type.label }}</label>{{ question_form.question_type }}</div>
+                <div><label for="{{ question_form.max_points.id_for_label }}">{{ question_form.max_points.label }}</label>{{ question_form.max_points }}</div>
+                <div class="sm:col-span-3"><label for="{{ question_form.prompt_content.id_for_label }}">{{ question_form.prompt_content.label }}</label>{{ question_form.prompt_content }}</div>
+                <div class="sm:col-span-3"><label for="{{ question_form.options_text.id_for_label }}">{{ question_form.options_text.label }}</label>{{ question_form.options_text }}<p class="helptext">{{ question_form.options_text.help_text }}</p></div>
+                <div class="sm:col-span-3"><label for="{{ question_form.correct_answer.id_for_label }}">{{ question_form.correct_answer.label }}</label>{{ question_form.correct_answer }}<p class="helptext">{{ question_form.correct_answer.help_text }}</p></div>
+                <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-900 hover:bg-neutral-700 text-white px-4 py-2 rounded-lg">Agregar pregunta</button></div>
+            </form>
+            <div class="space-y-3">
+                {% for row in question_rows %}
+                    <article class="border border-neutral-200 rounded-xl p-4 space-y-3">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div><span class="text-[10px] font-bold text-loyola uppercase tracking-wider">Pregunta {{ row.number }}</span><h4 class="text-xs font-bold text-neutral-900 mt-0.5">{{ row.question.prompt_content }}</h4><p class="text-[10px] text-neutral-500">Sección: {{ row.question.section.title|default:"General" }} · <i class="{{ row.question.question_type|question_type_icon }} mr-1.5 text-loyola" aria-hidden="true"></i>{{ row.question.get_question_type_display }} · {{ row.question.max_points }} pts</p></div>
+                            <form method="post" action="{% url 'assessments:question_delete' row.question.pk %}" data-confirm="¿Eliminar esta pregunta?">
+                                {% csrf_token %}
+                                <button type="submit" class="text-[11px] font-bold text-red-700 hover:text-red-900">Eliminar</button>
+                            </form>
+                        </div>
+                        {% if row.options %}<ol class="space-y-1 text-[11px] text-neutral-600">{% for option in row.options %}<li><span class="font-bold text-neutral-800">{{ option.key }}.</span> {{ option.text }}</li>{% endfor %}</ol>{% endif %}
+                        <p class="text-[11px] text-neutral-500"><span class="font-bold text-neutral-800">Respuesta:</span> {{ row.correct_answer }}</p>
+                        <details class="border-t border-neutral-100 pt-3">
+                            <summary class="cursor-pointer text-xs font-bold text-neutral-700 hover:text-loyola">Editar pregunta</summary>
+                            <form method="post" action="{% url 'assessments:question_update' row.question.pk %}" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+                                {% csrf_token %}
+                                <div><label for="{{ row.form.section.id_for_label }}">{{ row.form.section.label }}</label>{{ row.form.section }}</div>
+                                <div><label for="{{ row.form.question_type.id_for_label }}">{{ row.form.question_type.label }}</label>{{ row.form.question_type }}</div>
+                                <div><label for="{{ row.form.max_points.id_for_label }}">{{ row.form.max_points.label }}</label>{{ row.form.max_points }}</div>
+                                <div class="sm:col-span-3"><label for="{{ row.form.prompt_content.id_for_label }}">{{ row.form.prompt_content.label }}</label>{{ row.form.prompt_content }}</div>
+                                <div class="sm:col-span-3"><label for="{{ row.form.options_text.id_for_label }}">{{ row.form.options_text.label }}</label>{{ row.form.options_text }}</div>
+                                <div class="sm:col-span-3"><label for="{{ row.form.correct_answer.id_for_label }}">{{ row.form.correct_answer.label }}</label>{{ row.form.correct_answer }}</div>
+                                <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar pregunta</button></div>
+                            </form>
+                        </details>
+                    </article>
+                {% empty %}
+                    <p class="text-xs text-neutral-500 text-center py-6">No hay preguntas asociadas.</p>
+                {% endfor %}
+            </div>
+            <form method="post" action="{% url 'assessments:question_reorder' exam.pk %}" class="flex flex-wrap items-end gap-3 border-t border-neutral-100 pt-4">
+                {% csrf_token %}
+                <div class="flex-1 min-w-[240px]"><label for="question-order" class="mb-1 block text-[11px] font-bold text-neutral-600">Orden de preguntas (IDs separados por coma)</label><input type="text" id="question-order" name="order" value="{% for row in question_rows %}{{ row.question.pk }}{% if not forloop.last %},{% endif %}{% endfor %}" class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"></div>
+                <button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar orden</button>
+            </form>
+        </div>
+
+        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+            <div class="border-b border-neutral-100 pb-3">
+                <h3 class="text-sm font-black text-neutral-900">Material multimedia</h3>
+                <p class="text-[11px] text-neutral-500">Adjunta imágenes, audios, videos, documentos o enlaces de Drive por sección o pregunta.</p>
+            </div>
+            <form method="post" action="{% url 'assessments:media_create' exam.pk %}" enctype="multipart/form-data" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {% csrf_token %}
+                <div><label for="{{ media_form.media_type.id_for_label }}">{{ media_form.media_type.label }}</label>{{ media_form.media_type }}</div>
+                <div><label for="{{ media_form.section.id_for_label }}">{{ media_form.section.label }}</label>{{ media_form.section }}</div>
+                <div><label for="{{ media_form.question.id_for_label }}">{{ media_form.question.label }}</label>{{ media_form.question }}</div>
+                <div class="sm:col-span-3"><label for="{{ media_form.title.id_for_label }}">{{ media_form.title.label }}</label>{{ media_form.title }}</div>
+                <div><label for="{{ media_form.url.id_for_label }}">{{ media_form.url.label }}</label>{{ media_form.url }}</div>
+                <div class="sm:col-span-2"><label for="{{ media_form.file.id_for_label }}">{{ media_form.file.label }}</label>{{ media_form.file }}</div>
+                <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-900 hover:bg-neutral-700 text-white px-4 py-2 rounded-lg">Agregar material</button></div>
+            </form>
+            <div class="space-y-4">
+                {% for item in general_media %}
+                    {% include "educator/_media_item.html" with item=item %}
+                {% endfor %}
+                {% for row in section_rows %}
+                    {% for item in row.media %}{% include "educator/_media_item.html" with item=item %}{% endfor %}
+                {% endfor %}
+                {% for row in question_rows %}
+                    {% for item in row.media %}{% include "educator/_media_item.html" with item=item %}{% endfor %}
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div id="eval-subview-roster" data-eval-panel="roster" class="hidden space-y-4">
+        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+            <div class="border-b border-neutral-100 pb-3">
+                <h3 class="text-sm font-black text-neutral-900">Nómina de la sección</h3>
+                <p class="text-[11px] text-neutral-500">{{ roster_count }} estudiantes asignados automáticamente ({{ exam.grade|default:"General" }} - Sección {{ exam.section|default:"—" }}).</p>
+            </div>
+            <div class="divide-y divide-neutral-100">
+                {% for entry in roster_entries %}
+                    <div class="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <div><p class="text-xs font-bold text-neutral-900">{{ entry.cedula.full_name }}</p><p class="text-[10px] text-neutral-500">{{ entry.cedula.id_number_display }} · {{ entry.cedula.grade }}-{{ entry.cedula.section }}{% if entry.is_used %} · Ya utilizada{% endif %}</p></div>
+                    </div>
+                {% empty %}
+                    <p class="py-6 text-center text-xs text-neutral-500">No hay estudiantes asignados.</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {% for group in roster_groups %}
+                <div class="bg-white border border-neutral-200 rounded-xl p-4">
+                    <p class="text-xs font-black text-neutral-900">{{ group.grade }} - Sección {{ group.section }}</p>
+                    <p class="text-[11px] text-neutral-500 mb-2">{{ group.students|length }} estudiantes</p>
+                    <div class="flex flex-wrap gap-1.5">{% for student in group.students %}<span class="text-[10px] font-semibold bg-neutral-50 border border-neutral-200 rounded px-2 py-1">{{ student.full_name }}</span>{% endfor %}</div>
+                </div>
+            {% empty %}
+                <div class="bg-white border border-neutral-200 rounded-xl p-8 text-center text-xs text-neutral-500 lg:col-span-2">Sin nómina registrada.</div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/educator_evaluations.js' %}" defer></script>
+{% endblock %}

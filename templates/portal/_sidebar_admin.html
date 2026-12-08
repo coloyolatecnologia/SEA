@@ -1,0 +1,31 @@
+{% with current=request.resolver_match.url_name %}
+<aside id="portal-sidebar" class="portal-sidebar hidden h-full w-64 shrink-0 flex-col bg-white text-neutral-600 shadow-sm md:flex z-30 border-r border-neutral-200">
+    <div class="flex h-16 items-center border-b border-neutral-200 px-6">
+        <div class="mr-3 flex h-8 w-8 items-center justify-center rounded-lg bg-loyola text-lg font-bold text-white">G</div>
+        <div>
+            <h1 class="text-sm font-semibold leading-tight text-neutral-900">Loyola Gumilla</h1>
+            <p class="text-xs text-neutral-500">Administración</p>
+        </div>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto py-6">
+        <p class="mb-3 px-6 text-xs font-medium text-neutral-400">Espacio de trabajo</p>
+        <a href="{% url 'assessments:supervision' %}" class="flex items-center border-l-2 px-6 py-3 text-sm font-medium transition-colors {% if current == 'supervision' %}border-loyola bg-neutral-100 text-neutral-900{% else %}border-transparent text-neutral-600 hover:bg-neutral-50{% endif %}">
+            <i class="fa-solid fa-house w-6 text-center text-loyola"></i> Inicio
+        </a>
+        <a href="{% url 'assessments:roster' %}" class="flex items-center border-l-2 px-6 py-3 text-sm font-medium transition-colors {% if current == 'roster' or current == 'roster_section' %}border-loyola bg-neutral-100 text-neutral-900{% else %}border-transparent text-neutral-600 hover:bg-neutral-50{% endif %}">
+            <i class="fa-solid fa-users w-6 text-center text-loyola"></i> Nómina estudiantil
+        </a>
+        <a href="{% url 'assessments:supervision' %}#users" class="flex items-center border-l-2 border-transparent px-6 py-3 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-50">
+            <i class="fa-solid fa-user-tie w-6 text-center text-loyola"></i> Docentes y cargas
+        </a>
+        <a href="{% url 'assessments:supervision' %}#subjects" class="flex items-center border-l-2 border-transparent px-6 py-3 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-50">
+            <i class="fa-solid fa-book w-6 text-center text-loyola"></i> Materias evaluables
+        </a>
+    </nav>
+
+    <div class="border-t border-neutral-200 p-4">
+        <p class="px-2 text-xs text-neutral-500">Gestión de evaluaciones institucionales</p>
+    </div>
+</aside>
+{% endwith %}

@@ -1,0 +1,108 @@
+{% extends "portal/base.html" %}
+
+{% block head %}
+<style>
+    body, button, input, select, textarea {
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .view-section { display: none; animation: fadeIn 0.2s ease-out; }
+    .view-section.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes modalPop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+    .modal-animate { animation: modalPop 0.18s ease-out forwards; }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #e4e4e7; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #b91c1c; }
+
+    .collapsed-body { display: none !important; }
+    .token-underline-red {
+        text-decoration: underline;
+        text-decoration-color: #dc2626;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 4px;
+    }
+
+    /* Overflow-safe grading containers (100 exams x 100 questions) */
+    .grading-scroll-box {
+        max-height: 460px;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    /* Softened Dark / Night Mode */
+    html.dark-mode body { background-color: #18181b !important; color: #e4e4e7 !important; }
+    html.dark-mode header,
+    html.dark-mode aside,
+    html.dark-mode .bg-white { background-color: #202024 !important; color: #e4e4e7 !important; }
+    html.dark-mode .bg-neutral-50,
+    html.dark-mode .bg-neutral-100 { background-color: #27272a !important; }
+    html.dark-mode .border-neutral-200,
+    html.dark-mode .border-neutral-100,
+    html.dark-mode .border-neutral-300 { border-color: #3f3f46 !important; }
+    html.dark-mode .text-neutral-900,
+    html.dark-mode .text-neutral-800 { color: #f4f4f5 !important; }
+    html.dark-mode .text-neutral-700,
+    html.dark-mode .text-neutral-600 { color: #d4d4d8 !important; }
+    html.dark-mode .text-neutral-500,
+    html.dark-mode .text-neutral-400 { color: #a1a1aa !important; }
+    html.dark-mode input:not([type="checkbox"]):not([type="radio"]),
+    html.dark-mode select,
+    html.dark-mode textarea {
+        background-color: #27272a !important;
+        color: #f4f4f5 !important;
+        border-color: #3f3f46 !important;
+    }
+    html.dark-mode .bg-loyola { background-color: #b91c1c !important; color: #ffffff !important; }
+    html.dark-mode .creator-option-row,
+    html.dark-mode .creator-option-row.is-correct {
+        background-color: #ffffff !important;
+        color: #18181b !important;
+        border-color: transparent !important;
+    }
+    html.dark-mode .creator-option-row input[data-option-text] {
+        background-color: transparent !important;
+        color: #18181b !important;
+    }
+</style>
+<script>
+    if (localStorage.getItem("portalTheme") === "dark") {
+        document.documentElement.classList.add("dark-mode");
+    }
+</script>
+{% endblock %}
+
+{% block sidebar %}{% include "portal/_sidebar_educator.html" %}{% endblock %}
+
+{% block header %}
+<header class="h-14 bg-white border-b border-neutral-200 flex justify-between items-center px-8 shrink-0 z-20">
+    <div class="text-xs text-neutral-500 flex items-center gap-3 font-medium">
+        <div class="flex items-center gap-1 mr-1">
+            <button type="button" id="portal-nav-back" class="w-7 h-7 rounded-md bg-loyola hover:bg-red-800 text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center justify-center" aria-label="Atrás" title="Atrás">
+                <i class="fa-solid fa-chevron-left text-[10px]"></i>
+            </button>
+            <button type="button" id="portal-nav-forward" class="w-7 h-7 rounded-md bg-loyola hover:bg-red-800 text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center justify-center" aria-label="Adelante" title="Adelante">
+                <i class="fa-solid fa-chevron-right text-[10px]"></i>
+            </button>
+        </div>
+        <span>Loyola Gumilla</span>
+        <i class="fa-solid fa-chevron-right text-[8px] text-neutral-400"></i>
+        <span class="text-neutral-900 font-bold" id="breadcrumb-current">{% block breadcrumb %}Inicio{% endblock %}</span>
+    </div>
+    <div class="flex items-center gap-5">
+        <button type="button" id="portal-theme-toggle" onclick="(function(){var d=document.documentElement.classList.toggle('dark-mode');localStorage.setItem('portalTheme',d?'dark':'light');})()" class="w-8 h-8 rounded-lg border border-neutral-200 bg-white text-neutral-600 hover:text-neutral-900 flex items-center justify-center transition-colors" title="Alternar modo oscuro" aria-label="Alternar modo oscuro">
+            <i class="fa-solid fa-moon text-xs"></i>
+        </button>
+        <div class="text-right border-l border-neutral-200 pl-4">
+            <p class="text-xs font-bold text-neutral-900">{{ user.get_full_name|default:user.email }}</p>
+            <p class="text-[10px] text-neutral-500 font-medium">Portal Docente</p>
+        </div>
+        <form method="post" action="{% url 'assessments:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="text-[11px] font-bold text-neutral-500 hover:text-loyola transition-colors" title="Cerrar sesión">
+                <i class="fa-solid fa-arrow-right-from-bracket mr-1"></i> Salir
+            </button>
+        </form>
+    </div>
+</header>
+{% endblock %}

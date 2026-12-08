@@ -1,0 +1,235 @@
+{% load tz %}
+<section id="view-home" class="view-section active p-8 max-w-7xl mx-auto space-y-6">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between border-b border-neutral-200 pb-4 gap-4">
+        <div>
+            <h2 class="text-2xl font-black text-neutral-900 tracking-tight">Inicio</h2>
+            <p id="home-greeting-text" class="text-lg font-bold text-neutral-800 mt-1.5" data-educator-first-name="{{ user.first_name|default:user.get_full_name|default:user.email }}">
+                Buenos días, profesor {{ user.first_name|default:user.get_full_name|default:user.email }}. ¿Cómo estás?
+            </p>
+            <p class="text-xl font-extrabold text-neutral-900 tracking-tight mt-2">En todo amar y servir</p>
+            <p class="text-sm font-semibold text-neutral-500 mt-0.5">— San Ignacio de Loyola</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+            <div class="flex flex-wrap items-center gap-1.5 bg-white border border-neutral-200 p-1.5 rounded-xl" id="home-summary-badges">
+                <button type="button" onclick="handleSummaryBadgeClick('active')" id="badge-active" class="px-3 py-1.5 bg-loyola hover:bg-red-800 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap">En Curso</button>
+                <button type="button" onclick="handleSummaryBadgeClick('drafts')" id="badge-drafts" class="px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-lg text-xs font-bold transition-colors cursor-pointer">Borradores</button>
+                <button type="button" onclick="handleSummaryBadgeClick('grading')" id="badge-grading" class="px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-lg text-xs font-bold transition-colors cursor-pointer">Por Calificar</button>
+            </div>
+            <a href="#confirm-create-modal" class="w-full sm:w-auto bg-loyola hover:bg-red-800 text-white text-xs font-bold px-4 py-3 rounded-xl transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer">
+                <i class="fa-solid fa-plus"></i> Crear Nueva Prueba
+            </a>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div class="lg:col-span-2 space-y-6">
+            <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden shadow-2xs">
+                <button type="button" onclick="toggleElement('prog-main-panel', 'prog-main-chevron')" class="w-full p-4 bg-charcoal text-white hover:bg-neutral-900 flex items-center justify-between text-left transition-colors" title="Materias asignadas: {{ educator_subject_summary|default:'Ninguna' }}">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-9 h-9 rounded-lg bg-neutral-800 text-loyola flex items-center justify-center border border-neutral-700">
+                            <i class="fa-solid fa-code text-sm"></i>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-sm text-white">{{ educator_subject_summary|default:"Materias asignadas" }}</h3>
+                            <p class="text-[11px] text-neutral-400">{{ directory|length }} Secciones · {{ student_count|default:0 }} Estudiantes</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="text-xs font-semibold bg-neutral-800 text-neutral-300 px-2.5 py-1 rounded-full border border-neutral-700">{{ exams|length }} Evaluaciones</span>
+                        <i id="prog-main-chevron" class="fa-solid fa-chevron-down text-xs text-neutral-400 transition-transform duration-200"></i>
+                    </div>
+                </button>
+
+                <div id="prog-main-panel" class="hidden p-4 space-y-3 bg-neutral-50/70 border-t border-neutral-200">
+                    {% for group in programming_by_grade %}
+                        <div class="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+                            <button type="button" onclick="toggleAcademicYearAccordion('{{ group.element_id }}')" class="w-full px-4 py-3 bg-neutral-100/80 hover:bg-neutral-100 flex items-center justify-between text-left transition-colors" title="Año {{ group.grade }} · Secciones {{ group.section_labels }}">
+                                <div class="flex items-center gap-2.5">
+                                    <span class="text-xs font-black text-neutral-900 uppercase tracking-wide">{{ group.grade }}</span>
+                                    <span class="text-[11px] text-neutral-500 font-medium">Secciones del año</span>
+                                </div>
+                                <i id="year-{{ group.element_id }}-chevron" class="fa-solid fa-chevron-down text-xs text-neutral-500 transition-transform duration-200"></i>
+                            </button>
+                            <div id="year-{{ group.element_id }}-panel" class="hidden divide-y divide-neutral-100 bg-white">
+                                {% for entry in group.sections %}
+                                    <div class="px-4 py-3 flex items-center justify-between hover:bg-neutral-50/70 transition-colors" title="Año y sección asignados: {{ entry.grade }} - Sección {{ entry.section }}">
+                                        <div class="flex items-center gap-3">
+                                            <span class="w-8 text-center font-black text-xs {% if active_exam_grades and entry.grade in active_exam_grades and entry.section in active_exam_sections %}text-loyola{% else %}text-neutral-900{% endif %}">{{ entry.section }}</span>
+                                            <div>
+                                                <span class="text-xs font-bold text-neutral-800 block">{{ entry.grade }} - Sección {{ entry.section }}{% if active_exam_grades and entry.grade in active_exam_grades and entry.section in active_exam_sections %} · <span class="text-loyola">{{ active_exam_count|default:0 }} En Curso</span>{% endif %}</span>
+                                                <span class="text-[11px] text-neutral-500 font-medium">{{ entry.student_count|default:0 }} estudiantes inscritos</span>
+                                            </div>
+                                        </div>
+                                        <div class="flex gap-2">
+                                            <button type="button" onclick="openSectionStudents('{{ entry.grade }}', '{{ entry.section }}')" class="text-xs font-bold px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-lg transition-colors">Ver Estudiantes</button>
+                                            <button type="button" onclick="openSectionEvaluations('{{ entry.grade }}', '{{ entry.section }}')" class="text-xs font-bold px-3 py-1.5 bg-loyola hover:bg-red-800 text-white rounded-lg transition-colors">Evaluaciones</button>
+                                        </div>
+                                    </div>
+                                {% empty %}
+                                    <p class="px-4 py-3 text-xs text-neutral-500">No hay secciones registradas.</p>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    {% empty %}
+                        <p class="px-4 py-3 text-xs text-neutral-500">No hay grados registrados.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div id="home-inline-summary-panel" class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-5">
+                <div class="border-b border-neutral-100 pb-3">
+                    <h3 class="text-sm font-black text-neutral-900">Borradores y Por Calificar · Vista General</h3>
+                    <p class="text-[11px] text-neutral-500">Información completa mostrada directamente en pantalla sin recortes ni ventanas emergentes</p>
+                </div>
+                <div id="home-inline-summary-content" class="space-y-4">
+                    <div data-summary-filter="none" class="p-4 rounded-xl bg-neutral-50 border border-dashed border-neutral-300 text-xs text-neutral-600 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <span>Seleccione <strong class="text-neutral-900">En Curso</strong>, <strong class="text-neutral-900">Borradores</strong> o <strong class="text-neutral-900">Por Calificar</strong> para ver la información completa aquí abajo.</span>
+                        <span class="text-[11px] text-neutral-400">Sin selección inicial</span>
+                    </div>
+
+                    <div data-summary-filter="active" class="hidden space-y-2">
+                        <p class="text-[11px] font-black text-loyola uppercase tracking-wider">En Curso</p>
+                        {% for exam in active_exams %}
+                            <div class="p-4 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-1">
+                                    <p class="text-xs font-black text-neutral-900">{{ exam.title }} · {{ exam.grade }} - Sección {{ exam.section }}</p>
+                                    <p class="text-[11px] text-neutral-600">{{ exam.subject|default:"General" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.submitted_count|default:0 }} entregadas · {{ exam.in_progress_count|default:0 }} en evaluación · {{ exam.roster_count|default:0 }} inscritos</p>
+                                </div>
+                                <a href="{% url 'assessments:exam_detail' exam.pk %}" class="shrink-0 text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-2 rounded-lg">Monitorear</a>
+                            </div>
+                        {% empty %}
+                            <p class="p-4 text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl">No hay evaluaciones en curso.</p>
+                        {% endfor %}
+                    </div>
+
+                    <div data-summary-filter="drafts" class="hidden space-y-2">
+                        <p class="text-[11px] font-black text-neutral-900 uppercase tracking-wider">Borradores</p>
+                        {% for exam in draft_exams %}
+                            <div class="p-4 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-1">
+                                    <p class="text-xs font-black text-neutral-900">{{ exam.title }} · {{ exam.grade }} - Sección {{ exam.section }}</p>
+                                    <p class="text-[11px] text-neutral-600">Fecha programada: {{ exam.start_window|date:"d M Y H:i" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.roster_count|default:0 }} estudiantes inscritos</p>
+                                </div>
+                                <a href="{% url 'assessments:exam_detail' exam.pk %}" class="shrink-0 text-xs font-bold bg-white hover:bg-neutral-100 text-neutral-900 border border-neutral-300 px-3.5 py-2 rounded-lg">Continuar</a>
+                            </div>
+                        {% empty %}
+                            <p class="p-4 text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl">No hay borradores programados.</p>
+                        {% endfor %}
+                    </div>
+
+                    <div data-summary-filter="grading" class="hidden space-y-2">
+                        <p class="text-[11px] font-black text-neutral-900 uppercase tracking-wider">Por Calificar</p>
+                        {% for exam in grading_exams %}
+                            <div class="p-4 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-1">
+                                    <p class="text-xs font-black text-neutral-900">{{ exam.title }} · {{ exam.grade }} - Sección {{ exam.section }}</p>
+                                    <p class="text-[11px] text-neutral-600">{{ exam.submitted_count|default:0 }} entregadas · {{ exam.graded_count|default:0 }} calificadas · {{ exam.roster_count|default:0 }} estudiantes inscritos</p>
+                                </div>
+                                <a href="{% url 'assessments:exam_detail' exam.pk %}" class="shrink-0 text-xs font-bold bg-loyola hover:bg-red-800 text-white px-3.5 py-2 rounded-lg">Calificar</a>
+                            </div>
+                        {% empty %}
+                            <p class="p-4 text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl">No hay entregas por calificar.</p>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-loyola shrink-0"></span>
+                    <div>
+                        {% if active_exam %}
+                            <p class="text-xs font-bold text-neutral-900">En Curso: {{ active_exam.title }} · {{ active_exam.grade }} - Sección {{ active_exam.section }}</p>
+                            <p class="text-[11px] text-neutral-500">{{ in_progress_count|default:0 }} de {{ active_exam.roster_count|default:0 }} estudiantes activos · {{ active_exam.duration_minutes|default:0 }} min de duración</p>
+                        {% else %}
+                            <p class="text-xs font-bold text-neutral-900">No hay evaluaciones en curso</p>
+                            <p class="text-[11px] text-neutral-500">Las evaluaciones activas aparecerán aquí.</p>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="handleSummaryBadgeClick('active')" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-3 py-2 rounded-lg transition-colors">Ver Resumen</button>
+                    <button type="button" onclick="switchEvalSubtab('monitor')" class="text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-2 rounded-lg transition-colors">Monitorear</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-6">
+            <div class="bg-white border border-neutral-200 rounded-2xl p-5">
+                <div class="flex items-center justify-between mb-4 pb-3 border-b border-neutral-100">
+                    <div>
+                        <h4 class="font-black text-sm text-neutral-900">{{ calendar_month|default:"Calendario" }}</h4>
+                        <p class="text-[11px] text-neutral-500">Seleccione un día del calendario</p>
+                    </div>
+                    <a href="#calendar-modal" class="text-[11px] font-bold text-loyola hover:underline">Ver evaluaciones</a>
+                </div>
+
+                <div class="grid grid-cols-7 gap-1 text-center mb-2">
+                    <span class="text-[10px] font-bold text-neutral-400">Lu</span>
+                    <span class="text-[10px] font-bold text-neutral-400">Ma</span>
+                    <span class="text-[10px] font-bold text-neutral-400">Mi</span>
+                    <span class="text-[10px] font-bold text-neutral-400">Ju</span>
+                    <span class="text-[10px] font-bold text-neutral-400">Vi</span>
+                    <span class="text-[10px] font-bold text-neutral-400">Sá</span>
+                    <span class="text-[10px] font-bold text-neutral-400">Do</span>
+                </div>
+
+                {% if calendar_weeks %}
+                    <div class="grid grid-cols-7 gap-1" id="calendar-days-grid" data-month="{{ calendar_month|default:'' }}">
+                        {% for week in calendar_weeks %}
+                            {% for day in week %}
+                                <div class="relative min-h-[80px]" data-day="{{ day.day }}" data-in-month="{{ day.in_month|yesno:'true,false' }}" data-is-today="{{ day.is_today|yesno:'true,false' }}">
+                                    <button type="button" onclick="openCalendarDayModal(this)" data-day="{{ day.day }}" data-exam-count="{{ day.exam_count|default:0 }}" class="absolute top-1 left-1 right-1 p-1.5 rounded-xl font-semibold transition-colors {% if day.is_today %}bg-charcoal text-white font-bold hover:bg-neutral-800{% elif not day.in_month %}text-neutral-300{% else %}text-neutral-800 hover:bg-neutral-100{% endif %} z-10">
+                                        {{ day.day }}
+                                    </button>
+                                    {% if day.exam_count %}
+                                        <div class="absolute top-2 right-2 z-10">
+                                            <span class="block w-1.5 h-1.5 rounded-full bg-loyola"></span>
+                                        </div>
+                                    {% endif %}
+                                </div>
+                            {% endfor %}
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl p-4">No hay datos para el calendario.</p>
+                {% endif %}
+            </div>
+
+            <a href="{% url 'assessments:roster' %}" class="w-full bg-white border border-neutral-200 hover:bg-neutral-50 text-neutral-900 text-xs font-bold px-4 py-3 rounded-xl transition-colors flex items-center justify-center gap-2">
+                <i class="fa-solid fa-users"></i> Ver nómina ({{ student_count|default:0 }})
+            </a>
+        </div>
+    </div>
+</section>
+
+{{ calendar_evaluations|json_script:"calendar-evaluations-data" }}
+
+{% comment %} Pass full exam data for calendar interactions {% endcomment %}
+<script id="calendar-exams-data" type="application/json">[
+    {% for exam in exams %}
+        {% with local_start=exam.start_window|localtime %}
+            {% with local_end=exam.end_window|localtime %}
+{
+    "id": {{ exam.pk }},
+    "title": "{{ exam.title|escapejs }}",
+    "subject": "{{ exam.subject|default:'General'|escapejs }}",
+    "grade": "{{ exam.grade|default:''|escapejs }}",
+    "section": "{{ exam.section|default:''|escapejs }}",
+    "date": "{{ local_start|date:'Y-m-d' }}",
+    "start_time": "{{ local_start|date:'H:i' }}",
+    "end_time": "{{ local_end|date:'H:i' }}",
+    "duration_minutes": {{ exam.duration_minutes }},
+    "state": "{{ exam.state }}",
+    "is_active": {{ exam.is_active|yesno:'true,false' }},
+    "submission_count": {{ exam.submission_count|default:0 }},
+    "graded_count": {{ exam.graded_count|default:0 }},
+    "in_progress_count": {{ exam.in_progress_count|default:0 }},
+    "roster_count": {{ exam.roster_count|default:0 }},
+    "detail_url": "{% url 'assessments:exam_detail' exam.pk %}",
+    "schedule_update_url": "{% url 'assessments:exam_update_schedule_api' exam.pk %}"
+}{% if not forloop.last %},{% endif %}
+            {% endwith %}
+        {% endwith %}
+    {% endfor %}
+]</script>

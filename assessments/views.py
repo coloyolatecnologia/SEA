@@ -1,0 +1,3884 @@
+import calendar
+import json
+from datetime import datetime, time
+from decimal import Decimal, InvalidOperation
+from functools import wraps
+from urllib.parse import urlparse
+
+from django.contrib import messages
+from django.contrib.auth import logout
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import LoginView
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import DatabaseError, IntegrityError, transaction
+from django.db.models import Count, Max, Q, Sum
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
+from django.utils.text import slugify
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+
+from assessments.domain.question_payloads import (
+    build_choice_payload,
+    choice_is_multi,
+    choice_options,
+    correct_choice_key,
+    correct_answer_display,
+    option_letter,
+    response_display,
+    response_value,
+)
+from assessments.domain.student_ids import format_id_number, normalize_id_number
+from assessments.domain.subjects import (
+    is_valid_subject_name,
+    normalize_subject_text,
+    subject_slug_base,
+)
+from assessments.forms import (
+    CedulaForm,
+    academic_grade_choices,
+    academic_sections_by_grade,
+    choice_values,
+    EmailAuthenticationForm,
+    ExamMediaForm,
+    ExamSectionForm,
+    ExamForm,
+    GradeSubmissionForm,
+    QuestionForm,
+    QuestionFormSet,
+    StudentForm,
+    subject_catalog_names,
+)
+from assessments.models import (
+    AcademicGroup,
+    Exam,
+    ExamList,
+    ExamMedia,
+    ExamSection,
+    ExamState,
+    MediaType,
+    Question,
+    QuestionType,
+    Student,
+    StudentAnswer,
+    Subject,
+    Submission,
+    SubmissionStatus,
+    User,
+    UserRole,
+)
+from assessments.use_cases.content import (
+    create_media,
+    create_question,
+    create_section,
+    delete_media,
+    delete_question,
+    delete_section,
+    reorder_questions,
+    reorder_sections,
+    update_media,
+    update_question,
+    update_section,
+)
+from assessments.use_cases.attempts import (
+    close_attempt,
+    close_expired_submissions,
+    effective_deadline,
+    ensure_attempt_open_state,
+    get_session_submission,
+    save_answers,
+    seconds_remaining,
+    start_attempt,
+    submit_attempt,
+)
+from assessments.use_cases.authoring import (
+    close_exam,
+    create_exam,
+    delete_exam,
+    deploy_exam,
+    set_exam_lock,
+    update_exam,
+)
+from assessments.use_cases.students import (
+    assign_roster,
+    delete_student,
+    remove_roster,
+    save_student,
+)
+from assessments.use_cases.exceptions import (
+    AttemptClosed,
+    AttemptNotFound,
+    ExamUnavailable,
+    InvalidAnswer,
+    InvalidExam,
+    InvalidGrade,
+    OperationNotAllowed,
+    RosterAccessDenied,
+)
+from assessments.use_cases.grading import grade_submission
+
+
+def role_required(*roles):
+    def decorator(view_func):
+        @login_required
+        @wraps(view_func)
+        def wrapped(request, *args, **kwargs):
+            if request.user.role not in roles:
+                raise PermissionDenied
+            return view_func(request, *args, **kwargs)
+
+        return wrapped
+
+    return decorator
+
+
+def _educator_assigned_subject_names(user):
+    return list(
+        user.subjects.order_by("order_index", "name").values_list(
+            "name", flat=True
+        )
+    )
+
+
+def _educator_subject_names(user):
+    return _educator_assigned_subject_names(user) or subject_catalog_names()
+
+
+def _educator_assigned_groups(user):
+    return list(
+        user.academic_groups.order_by(
+            "order_index", "level", "grade", "section"
+        )
+    )
+
+
+def _format_groups_summary(groups):
+    by_grade = {}
+    for group in groups:
+        entries = by_grade.setdefault(group.grade, [])
+        if group.section and group.section not in entries:
+            entries.append(group.section)
+    parts = []
+    for grade, sections in by_grade.items():
+        if sections:
+            parts.append(f"{grade} ({', '.join(sections)})")
+        else:
+            parts.append(grade)
+    return " · ".join(parts)
+
+
+def _request_payload(request):
+    content_type = (request.content_type or "").split(";")[0].strip().lower()
+    if content_type == "application/json":
+        try:
+            data = json.loads(request.body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
+    return request.POST.dict()
+
+
+def _payload_subjects(data):
+    raw = data.get("subjects")
+    if raw is None:
+        raw = data.get("subjects[]")
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if not isinstance(raw, list):
+        return []
+    seen = set()
+    names = []
+    for value in raw:
+        normalized = normalize_subject_text(value)
+        if not normalized:
+            continue
+        key = normalized.lower()
+        if key not in seen:
+            seen.add(key)
+            names.append(normalized)
+    return names
+
+
+def _payload_subject_ids(data):
+    raw = data.get("subject_ids")
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        raw = [part.strip() for part in raw.split(",") if part.strip()]
+    if not isinstance(raw, list):
+        raise ValidationError("Formato de materias inválido.")
+    ids = []
+    seen = set()
+    for value in raw:
+        try:
+            pk = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("Identificador de materia inválido.") from exc
+        if pk <= 0:
+            raise ValidationError("Identificador de materia inválido.")
+        if pk not in seen:
+            seen.add(pk)
+            ids.append(pk)
+    return ids
+
+
+def _payload_role(value, current=None):
+    normalized = (value or "").strip().lower()
+    if normalized in UserRole.values:
+        return normalized
+    if "admin" in normalized or "administrador" in normalized:
+        return UserRole.ADMIN
+    if "docente" in normalized or "profesor" in normalized:
+        return UserRole.EDUCATOR
+    return current or UserRole.EDUCATOR
+
+
+def _payload_active(value, current=True):
+    if value is None:
+        return current
+    normalized = str(value).strip().lower()
+    if normalized in {"activo", "active", "true", "1", "yes", "si", "sí"}:
+        return True
+    if normalized in {"inactivo", "inactive", "false", "0", "no"}:
+        return False
+    return current
+
+
+def _next_subject_slug(name, exclude_pk=None):
+    base = subject_slug_base(name)
+    queryset = Subject.objects.all()
+    if exclude_pk:
+        queryset = queryset.exclude(pk=exclude_pk)
+    slug = base
+    sequence = 2
+    while queryset.filter(slug=slug).exists():
+        suffix = "-{0}".format(sequence)
+        slug = base[: 80 - len(suffix)].rstrip("-") + suffix
+        sequence += 1
+    return slug
+
+
+def _fallback_educator_name():
+    educator = (
+        User.objects.filter(role=UserRole.EDUCATOR)
+        .order_by("first_name", "last_name")
+        .values("first_name", "last_name", "email")
+        .first()
+    )
+    if not educator:
+        return "Equipo docente"
+    full_name = " ".join(
+        part for part in (educator["first_name"], educator["last_name"]) if part
+    ).strip()
+    return full_name or educator["email"] or "Equipo docente"
+
+
+def _serialize_subject(subject, teacher_by_subject=None, fallback_teacher=None):
+    educators = list(subject.educators.order_by("first_name", "last_name", "email"))
+    assigned_teacher = educators[0] if educators else None
+    fallback = fallback_teacher or "Equipo docente"
+    teacher_name = (
+        assigned_teacher.get_full_name() or assigned_teacher.email
+        if assigned_teacher
+        else (teacher_by_subject or {}).get(subject.name, fallback)
+    )
+    return {
+        "id": f"s{subject.pk}",
+        "db_id": subject.pk,
+        "name": subject.name,
+        "english_name": subject.english_name,
+        "level": subject.level or "Educación Secundaria",
+        "slug": subject.slug,
+        "order_index": subject.order_index,
+        "teacher": teacher_name,
+        "educator_count": len(educators),
+    }
+
+
+def _admin_subjects_payload(exams=None):
+    fallback_teacher = _fallback_educator_name()
+    if exams is None:
+        teacher_by_subject = {
+            exam.subject: exam.creator.get_full_name() or exam.creator.email
+            for exam in Exam.objects.select_related("creator").exclude(subject="").order_by("-created_at")
+        }
+    else:
+        teacher_by_subject = {
+            exam.subject: exam.creator.get_full_name() or exam.creator.email
+            for exam in exams
+            if exam.subject
+        }
+    return [
+        _serialize_subject(
+            subject,
+            teacher_by_subject=teacher_by_subject,
+            fallback_teacher=fallback_teacher,
+        )
+        for subject in Subject.objects.prefetch_related("educators").order_by(
+            "order_index", "name"
+        )
+    ]
+
+
+def _serialize_admin_user(staff_user):
+    assigned = list(
+        staff_user.subjects.order_by("order_index", "name").values_list(
+            "pk", "name"
+        )
+    )
+    assigned_groups = _educator_assigned_groups(staff_user)
+    grades = list(dict.fromkeys(group.grade for group in assigned_groups if group.grade))
+    return {
+        "id": f"u{staff_user.pk}",
+        "db_id": staff_user.pk,
+        "name": staff_user.get_full_name() or staff_user.email,
+        "email": staff_user.email,
+        "role": (
+            "Administrador"
+            if staff_user.role == UserRole.ADMIN
+            else "Docente"
+        ),
+        "status": "Activo" if staff_user.is_active else "Inactivo",
+        "subjects": ", ".join(name for _pk, name in assigned),
+        "subject_ids": [pk for pk, _name in assigned],
+        "academic_group_ids": [group.pk for group in assigned_groups],
+        "assigned_groups": [
+            {
+                "db_id": group.pk,
+                "level": group.level,
+                "grade": group.grade,
+                "section": group.section,
+            }
+            for group in assigned_groups
+        ],
+        "grades": grades,
+        "grades_sections_label": _format_groups_summary(assigned_groups),
+    }
+
+
+def _payload_academic_group_ids(data):
+    raw = data.get("academic_group_ids")
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        raw = [part.strip() for part in raw.split(",") if part.strip()]
+    if not isinstance(raw, list):
+        raise ValidationError("Formato de años y secciones inválido.")
+    ids = []
+    seen = set()
+    for value in raw:
+        try:
+            pk = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("Identificador de año/sección inválido.") from exc
+        if pk <= 0:
+            raise ValidationError("Identificador de año/sección inválido.")
+        if pk not in seen:
+            seen.add(pk)
+            ids.append(pk)
+    return ids
+
+
+def _payload_custom_groups(data):
+    raw = data.get("custom_groups")
+    if raw is None:
+        raw = data.get("assigned_groups")
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValidationError("Formato de años y secciones personalizados inválido.")
+    specs = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValidationError("Cada año y sección debe incluir sus datos completos.")
+        level = normalize_subject_text(item.get("level")) or "Educación Secundaria"
+        grade = normalize_subject_text(item.get("grade"))
+        raw_sections = item.get("sections") if item.get("sections") is not None else item.get("section")
+        if isinstance(raw_sections, str):
+            section_list = [normalize_subject_text(part) for part in raw_sections.split(",")]
+        elif isinstance(raw_sections, list):
+            section_list = [normalize_subject_text(part) for part in raw_sections]
+        else:
+            section_list = []
+        section_list = [sec for sec in section_list if sec]
+        if not grade or not section_list:
+            raise ValidationError("Cada año asignado debe indicar su nombre y al menos una sección.")
+        if len(level) > 40 or len(grade) > 40:
+            raise ValidationError("El nivel o año supera la longitud máxima permitida.")
+        for sec in section_list:
+            if len(sec) > 20:
+                raise ValidationError("La sección no puede superar 20 caracteres.")
+            key = (level.lower(), grade.lower(), sec.lower())
+            if key not in seen:
+                seen.add(key)
+                specs.append((level, grade, sec))
+    return specs
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def admin_user_save(request):
+    data = _request_payload(request)
+    if data is None:
+        return JsonResponse(
+            {"ok": False, "error": "Solicitud JSON inválida."}, status=400
+        )
+    user_id = data.get("user_id") or data.get("db_id")
+    user = None
+    if user_id:
+        try:
+            user = User.objects.filter(pk=int(user_id)).first()
+        except (TypeError, ValueError):
+            return JsonResponse(
+                {"ok": False, "error": "Identificador de usuario inválido."},
+                status=400,
+            )
+        if user is None:
+            return JsonResponse(
+                {"ok": False, "error": "El usuario no existe."}, status=404
+            )
+
+    email = (data.get("email") or "").strip().lower() or (
+        user.email if user else ""
+    )
+    name = (data.get("name") or "").strip()
+    first_name = (data.get("first_name") or "").strip()
+    last_name = (data.get("last_name") or "").strip()
+    if name and not first_name:
+        first_name, _, last_name = name.partition(" ")
+    if not first_name and user:
+        first_name = user.first_name
+    if not last_name and user:
+        last_name = user.last_name or ""
+    role = _payload_role(
+        data.get("role"), current=user.role if user else UserRole.EDUCATOR
+    )
+    password = data.get("password") or ""
+
+    if not email:
+        return JsonResponse(
+            {"ok": False, "error": "El correo es obligatorio."}, status=400
+        )
+    if not first_name:
+        return JsonResponse(
+            {"ok": False, "error": "El nombre es obligatorio."}, status=400
+        )
+
+    duplicate = User.objects.filter(email__iexact=email)
+    if user:
+        duplicate = duplicate.exclude(pk=user.pk)
+    if duplicate.exists():
+        return JsonResponse(
+            {"ok": False, "error": "Ese correo ya está registrado."}, status=400
+        )
+
+    if not user and not password:
+        return JsonResponse(
+            {"ok": False, "error": "La contraseña es obligatoria."},
+            status=400,
+        )
+
+    subjects_to_assign = None
+    try:
+        subject_ids = _payload_subject_ids(data)
+    except ValidationError as exc:
+        return JsonResponse({"ok": False, "error": exc.messages[0]}, status=400)
+
+    if subject_ids is not None:
+        subjects_by_id = Subject.objects.in_bulk(subject_ids)
+        if len(subjects_by_id) != len(subject_ids):
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": "Una o más materias seleccionadas no existen en la base de datos.",
+                },
+                status=400,
+            )
+        subjects_to_assign = [subjects_by_id[pk] for pk in subject_ids]
+    elif "subjects" in data or "subjects[]" in data:
+        subject_names = _payload_subjects(data)
+        subjects_by_lower = {
+            subject.name.lower(): subject
+            for subject in Subject.objects.all()
+        }
+        missing = [
+            subject_name
+            for subject_name in subject_names
+            if subject_name.lower() not in subjects_by_lower
+        ]
+        if missing:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": 'La materia "{0}" no está registrada en la base de datos.'.format(
+                        missing[0]
+                    ),
+                },
+                status=400,
+            )
+        subjects_to_assign = [
+            subjects_by_lower[subject_name.lower()]
+            for subject_name in subject_names
+        ]
+
+    groups_to_assign = None
+    custom_group_specs = None
+    try:
+        academic_group_ids = _payload_academic_group_ids(data)
+        custom_group_specs = _payload_custom_groups(data)
+    except ValidationError as exc:
+        return JsonResponse({"ok": False, "error": exc.messages[0]}, status=400)
+
+    if academic_group_ids is not None:
+        groups_by_id = AcademicGroup.objects.in_bulk(academic_group_ids)
+        if len(groups_by_id) != len(academic_group_ids):
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": "Uno o más años/secciones seleccionados no existen en la base de datos.",
+                },
+                status=400,
+            )
+        groups_to_assign = [groups_by_id[pk] for pk in academic_group_ids]
+    elif "grades" in data and custom_group_specs is None:
+        raw_grades = data.get("grades")
+        if isinstance(raw_grades, str):
+            grade_names = [normalize_subject_text(g) for g in raw_grades.split(",") if normalize_subject_text(g)]
+        elif isinstance(raw_grades, list):
+            grade_names = [normalize_subject_text(g) for g in raw_grades if normalize_subject_text(g)]
+        else:
+            grade_names = []
+        if grade_names:
+            matched = list(
+                AcademicGroup.objects.filter(grade__in=grade_names).order_by(
+                    "order_index", "level", "grade", "section"
+                )
+            )
+            if not matched:
+                return JsonResponse(
+                    {
+                        "ok": False,
+                        "error": "Los años seleccionados no tienen secciones registradas.",
+                    },
+                    status=400,
+                )
+            groups_to_assign = matched
+        else:
+            groups_to_assign = []
+
+    try:
+        with transaction.atomic():
+            if not user:
+                user = User(email=email, role=role)
+            user.email = email
+            user.first_name = first_name
+            user.last_name = last_name
+            user.role = role
+            user.is_active = _payload_active(data.get("status"), user.is_active)
+            if password:
+                user.set_password(password)
+            elif not user_id:
+                user.set_unusable_password()
+            user.save()
+
+            if subjects_to_assign is not None:
+                user.subjects.set(subjects_to_assign)
+            if custom_group_specs is not None:
+                resolved_groups = list(groups_to_assign or [])
+                seen_group_pks = {group.pk for group in resolved_groups}
+                next_order = (
+                    AcademicGroup.objects.aggregate(Max("order_index")).get(
+                        "order_index__max"
+                    )
+                    or 0
+                )
+                for level, grade, section in custom_group_specs:
+                    existing_group = AcademicGroup.objects.filter(
+                        grade__iexact=grade,
+                        section__iexact=section,
+                    ).first()
+                    if existing_group is None:
+                        next_order += 1
+                        existing_group = AcademicGroup.objects.create(
+                            level=level,
+                            grade=grade,
+                            section=section,
+                            order_index=next_order,
+                        )
+                    if existing_group.pk not in seen_group_pks:
+                        seen_group_pks.add(existing_group.pk)
+                        resolved_groups.append(existing_group)
+                groups_to_assign = resolved_groups
+            if groups_to_assign is not None:
+                user.academic_groups.set(groups_to_assign)
+    except (IntegrityError, DatabaseError):
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "No se pudo guardar el usuario en la base de datos.",
+            },
+            status=500,
+        )
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "user": _serialize_admin_user(user),
+            "academic_levels": _academic_directory_levels(),
+        }
+    )
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def admin_user_delete(request, pk):
+    user = get_object_or_404(User, pk=pk)
+    if user.pk == request.user.pk:
+        return JsonResponse(
+            {"ok": False, "error": "No puedes eliminar tu propio usuario."},
+            status=400,
+        )
+    user.delete()
+    return JsonResponse({"ok": True})
+
+
+@role_required(UserRole.ADMIN)
+@require_GET
+def admin_subjects_list(request):
+    return JsonResponse({"ok": True, "subjects": _admin_subjects_payload()})
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def admin_subject_save(request):
+    data = _request_payload(request)
+    if data is None:
+        return JsonResponse(
+            {"ok": False, "error": "Solicitud JSON inválida."}, status=400
+        )
+    subject_id = data.get("subject_id") or data.get("db_id")
+    if subject_id:
+        try:
+            subject_id = int(subject_id)
+        except (TypeError, ValueError):
+            return JsonResponse(
+                {"ok": False, "error": "Identificador de materia inválido."},
+                status=400,
+            )
+
+    name = normalize_subject_text(data.get("name"))
+    english_name = normalize_subject_text(data.get("english_name"))
+    level = normalize_subject_text(data.get("level")) or "Educación Secundaria"
+    if not name or not is_valid_subject_name(name):
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "Ingresa un nombre o código de materia válido.",
+            },
+            status=400,
+        )
+    if len(name) > 80:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "El nombre de la materia no puede superar 80 caracteres.",
+            },
+            status=400,
+        )
+    if len(english_name) > 80:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "El nombre en inglés no puede superar 80 caracteres.",
+            },
+            status=400,
+        )
+    if len(level) > 40:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "El nivel no puede superar 40 caracteres.",
+            },
+            status=400,
+        )
+
+    slug_base = subject_slug_base(name)
+    duplicate = Subject.objects.filter(Q(name__iexact=name) | Q(slug=slug_base))
+    if subject_id:
+        duplicate = duplicate.exclude(pk=subject_id)
+    existing = duplicate.first()
+    if existing is not None:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": 'Ya existe una materia registrada como "{0}".'.format(
+                    existing.name
+                ),
+            },
+            status=400,
+        )
+
+    try:
+        with transaction.atomic():
+            if subject_id:
+                subject = Subject.objects.filter(pk=subject_id).first()
+                if subject is None:
+                    return JsonResponse(
+                        {"ok": False, "error": "La materia no existe."},
+                        status=404,
+                    )
+                previous_name = subject.name
+                subject.name = name
+                if "english_name" in data:
+                    subject.english_name = english_name
+                subject.level = level
+                subject.slug = _next_subject_slug(name, subject.pk)
+                subject.full_clean()
+                subject.save()
+                if previous_name != name:
+                    Exam.objects.filter(subject=previous_name).update(
+                        subject=name
+                    )
+            else:
+                next_order = (
+                    Subject.objects.aggregate(Max("order_index")).get(
+                        "order_index__max"
+                    )
+                    or 0
+                ) + 1
+                subject = Subject(
+                    name=name,
+                    english_name=english_name,
+                    level=level,
+                    slug=_next_subject_slug(name),
+                    order_index=next_order,
+                )
+                subject.full_clean()
+                subject.save()
+    except ValidationError as exc:
+        message = (
+            exc.messages[0]
+            if getattr(exc, "messages", None)
+            else "Datos de materia inválidos."
+        )
+        return JsonResponse({"ok": False, "error": message}, status=400)
+    except IntegrityError:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": 'Ya existe una materia registrada con el nombre "{0}".'.format(
+                    name
+                ),
+            },
+            status=400,
+        )
+    except DatabaseError:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "No se pudo guardar la materia en la base de datos.",
+            },
+            status=500,
+        )
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "created": not bool(subject_id),
+            "subject": _serialize_subject(
+                subject, fallback_teacher=_fallback_educator_name()
+            ),
+        }
+    )
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def admin_subject_delete(request, pk):
+    subject = get_object_or_404(Subject, pk=pk)
+    if Exam.objects.filter(subject=subject.name).exists():
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "La materia tiene evaluaciones asociadas y no se puede eliminar.",
+            },
+            status=400,
+        )
+    subject.delete()
+    return JsonResponse({"ok": True})
+
+
+SPANISH_MONTHS = [
+    "Enero",
+    "Febrero",
+    "Marzo",
+    "Abril",
+    "Mayo",
+    "Junio",
+    "Julio",
+    "Agosto",
+    "Septiembre",
+    "Octubre",
+    "Noviembre",
+    "Diciembre",
+]
+SPANISH_WEEKDAYS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"]
+
+
+def _annotated_exams(queryset):
+    return queryset.select_related("creator").annotate(
+        question_count=Count("questions", distinct=True),
+        roster_count=Count("roster_entries", distinct=True),
+        submission_count=Count("submissions", distinct=True),
+        in_progress_count=Count(
+            "submissions",
+            filter=Q(submissions__status=SubmissionStatus.IN_PROGRESS),
+            distinct=True,
+        ),
+        submitted_count=Count(
+            "submissions",
+            filter=Q(submissions__status=SubmissionStatus.SUBMITTED),
+            distinct=True,
+        ),
+        graded_count=Count(
+            "submissions",
+            filter=Q(submissions__status=SubmissionStatus.GRADED),
+            distinct=True,
+        ),
+    )
+
+
+def _student_directory():
+    rows = (
+        Student.objects.values(
+            "grade", "section", "first_name", "last_name", "id_number"
+        )
+        .order_by("grade", "section", "last_name", "first_name")
+    )
+    directory = []
+    current_key = None
+    current_entry = None
+    for row in rows:
+        key = (row["grade"], row["section"])
+        if key != current_key:
+            current_key = key
+            current_entry = {
+                "grade": row["grade"],
+                "section": row["section"],
+                "student_count": 0,
+                "students": [],
+            }
+            directory.append(current_entry)
+        current_entry["student_count"] += 1
+        current_entry["students"].append(
+            {
+                "name": (
+                    f"{row['first_name']} {row['last_name']}"
+                ).strip(),
+                "id_number": row["id_number"],
+            }
+        )
+    return directory
+
+
+def _group_directory(directory):
+    groups = {}
+    for entry in directory:
+        groups.setdefault(entry["grade"], []).append(entry)
+    return [
+        {
+            "grade": grade,
+            "sections": sections,
+            "student_count": sum(
+                section["student_count"] for section in sections
+            ),
+        }
+        for grade, sections in groups.items()
+    ]
+
+
+def _programming_by_grade(directory, sections_by_year):
+    entries = {
+        (entry["grade"], entry["section"]): entry for entry in directory
+    }
+    return [
+        {
+            "grade": grade,
+            "element_id": GRADE_ELEMENT_IDS.get(grade, slugify(grade)),
+            "section_labels": ", ".join(sections),
+            "sections": [
+                entries.get((grade, section))
+                or {
+                    "grade": grade,
+                    "section": section,
+                    "student_count": 0,
+                    "students": [],
+                }
+                for section in sections
+            ],
+        }
+        for grade, sections in sections_by_year.items()
+    ]
+
+
+LEVEL_ELEMENT_IDS = {
+    "Educación Inicial": "inicial",
+    "Educación Primaria": "primaria",
+    "Educación Secundaria": "secundaria",
+}
+
+
+GRADE_ELEMENT_IDS = {
+    "Maternal": "maternal",
+    "Kinder 1": "kinder-1",
+    "Kinder 2": "kinder-2",
+    "Preescolar": "preescolar",
+    "1er Grado": "1g",
+    "2do Grado": "2g",
+    "3er Grado": "3g",
+    "4to Grado": "4g",
+    "5to Grado": "5g",
+    "6to Grado": "6g",
+    "1er Año": "1a",
+    "2do Año": "2a",
+    "3er Año": "3a",
+    "4to Año": "4a",
+    "5to Año": "5a",
+}
+
+
+def _academic_directory_levels(groups=None):
+    levels = {}
+    if groups is None:
+        groups = AcademicGroup.objects.order_by(
+            "order_index", "level", "grade", "section"
+        )
+    for group in groups:
+        level = levels.setdefault(
+            group.level,
+            {
+                "level": group.level,
+                "element_id": LEVEL_ELEMENT_IDS.get(
+                    group.level, slugify(group.level)
+                ),
+                "is_default_open": False,
+                "grades": {},
+            },
+        )
+        grade = level["grades"].setdefault(
+            group.grade,
+            {
+                "grade": group.grade,
+                "element_id": GRADE_ELEMENT_IDS.get(
+                    group.grade, slugify(group.grade)
+                ),
+                "is_default_open": False,
+                "sections": [],
+            },
+        )
+        grade["sections"].append(
+            {
+                "db_id": group.pk,
+                "section": group.section,
+                "subjects": group.subjects,
+                "student_count": Student.objects.filter(
+                    grade=group.grade,
+                    section=group.section,
+                ).count(),
+                "exam_count": Exam.objects.filter(
+                    grade=group.grade,
+                    section__contains=group.section,
+                ).count(),
+            }
+        )
+    return [
+        {
+            **level,
+            "grades": list(level["grades"].values()),
+        }
+        for level in levels.values()
+    ]
+
+
+def _sections_by_year(groups=None):
+    sections = {}
+    if groups is None:
+        groups = AcademicGroup.objects.order_by(
+            "order_index", "level", "grade", "section"
+        )
+    for group in groups:
+        if not group.section:
+            continue
+        entries = sections.setdefault(group.grade, [])
+        if group.section not in entries:
+            entries.append(group.section)
+    if sections or groups is not None:
+        return sections
+    for student in Student.objects.exclude(grade="").exclude(
+        section=""
+    ).order_by("grade", "section"):
+        entries = sections.setdefault(student.grade, [])
+        if student.section not in entries:
+            entries.append(student.section)
+    return sections
+
+
+def _submission_minutes(submission):
+    if not submission.submitted_at:
+        return 0
+    return max(
+        0,
+        int((submission.submitted_at - submission.started_at).total_seconds() // 60),
+    )
+
+
+def _grading_submissions(exams):
+    rows = []
+    submissions = (
+        Submission.objects.filter(
+            exam__in=exams,
+            status__in=(SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED),
+        )
+        .select_related("student", "exam")
+        .prefetch_related("answers__question")
+        .order_by("exam__start_window", "student__last_name", "student__first_name")
+    )
+    for submission in submissions:
+        student = submission.student
+        questions = []
+        for answer in submission.answers.all():
+            question = answer.question
+            answer_text = response_display(
+                question.question_type,
+                question.correct_answer_payload,
+                answer.student_response_payload,
+            ) or response_value(answer.student_response_payload)
+            questions.append(
+                {
+                    "prompt": question.prompt_content,
+                    "answer": answer_text or "Sin respuesta registrada",
+                    "max_score": float(question.max_points),
+                    "score": 0,
+                }
+            )
+        rows.append(
+            {
+                "name": f"{student.first_name} {student.last_name}".strip(),
+                "id_card": format_id_number(student.id_number),
+                "grade": student.grade,
+                "section": student.section,
+                "exam_title": submission.exam.title,
+                "status": (
+                    "GRADED"
+                    if submission.status == SubmissionStatus.GRADED
+                    else "PENDING"
+                ),
+                "score": float(submission.final_score or 0),
+                "detail_url": reverse(
+                    "assessments:submission_grade",
+                    args=[submission.exam_id, submission.pk],
+                ),
+                "questions": questions,
+            }
+        )
+    return rows
+
+
+def _stats_rows(exams):
+    rows = []
+    exams = list(exams)
+    grouped = {exam.pk: [] for exam in exams}
+    if grouped:
+        for submission in (
+            Submission.objects.filter(
+                exam_id__in=grouped.keys(),
+                status__in=(SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED),
+            )
+            .select_related("student")
+        ):
+            grouped.setdefault(submission.exam_id, []).append(submission)
+    for exam in exams:
+        submissions = grouped.get(exam.pk, [])
+        graded_scores = [
+            float(submission.final_score)
+            for submission in submissions
+            if submission.status == SubmissionStatus.GRADED
+            and submission.final_score is not None
+        ]
+        avg = (
+            sum(graded_scores) / len(graded_scores)
+            if graded_scores
+            else 0
+        )
+        passing = (
+            int(
+                round(
+                    sum(1 for score in graded_scores if score >= 10)
+                    / len(graded_scores)
+                    * 100
+                )
+            )
+            if graded_scores
+            else 0
+        )
+        minutes = [
+            _submission_minutes(submission)
+            for submission in submissions
+            if submission.submitted_at
+        ]
+        avg_minutes = int(round(sum(minutes) / len(minutes))) if minutes else 0
+        exam_meta = " · ".join(
+            part
+            for part in (
+                exam.subject or "General",
+                exam.grade or "Todos los años",
+                f"Secciones {exam.section}" if exam.section else "",
+            )
+            if part
+        )
+        students = []
+        for submission in submissions:
+            pending = submission.status != SubmissionStatus.GRADED
+            students.append(
+                {
+                    "name": (
+                        f"{submission.student.first_name} "
+                        f"{submission.student.last_name}"
+                    ).strip(),
+                    "id": format_id_number(submission.student.id_number),
+                    "time_used": f"{_submission_minutes(submission)} min",
+                    "status": "Pendiente" if pending else "Calificado",
+                    "score": float(submission.final_score or 0),
+                    "pending": pending,
+                }
+            )
+        rows.append(
+            {
+                "exam_id": exam.pk,
+                "exam_title": exam.title,
+                "exam_meta": exam_meta,
+                "avg": avg,
+                "submitted": len(submissions),
+                "passing": passing,
+                "avg_minutes": avg_minutes,
+                "planned_minutes": exam.duration_minutes,
+                "students": students,
+            }
+        )
+    return rows
+
+
+def _roster_groups(exam):
+    groups = {}
+    for entry in exam.roster_entries.select_related("cedula"):
+        student = entry.cedula
+        key = (student.grade, student.section)
+        groups.setdefault(key, []).append(student)
+    return [
+        {
+            "grade": grade,
+            "section": section,
+            "students": sorted(
+                students,
+                key=lambda student: (
+                    student.last_name,
+                    student.first_name,
+                ),
+            ),
+        }
+        for (grade, section), students in sorted(groups.items())
+    ]
+
+
+def _month_calendar(exams, today):
+    exam_days = {}
+    for exam in exams:
+        local_start = timezone.localtime(exam.start_window)
+        if (
+            local_start.year == today.year
+            and local_start.month == today.month
+        ):
+            exam_days[local_start.day] = exam_days.get(local_start.day, 0) + 1
+
+    weeks = []
+    week = []
+    month_calendar = calendar.Calendar(firstweekday=0)
+    for day in month_calendar.itermonthdates(today.year, today.month):
+        week.append(
+            {
+                "day": day.day,
+                "in_month": day.month == today.month,
+                "is_today": day == today,
+                "exam_count": (
+                    exam_days.get(day.day, 0)
+                    if day.month == today.month
+                    else 0
+                ),
+            }
+        )
+        if len(week) == 7:
+            weeks.append(week)
+            week = []
+    if week:
+        weeks.append(week)
+    return weeks
+
+
+def _duration_minutes(start, end):
+    if start is None or end is None:
+        return None
+    return round((end - start).total_seconds() / 60)
+
+
+def _section_choices(exam=None):
+    choices = [("", "General (automática)")]
+    if exam is not None:
+        choices.extend(
+            (str(section.pk), section.title)
+            for section in exam.sections.order_by("order_index", "pk")
+        )
+    return choices
+
+
+def _question_initial(question):
+    payload = question.correct_answer_payload or {}
+    options_text = "\n".join(
+        option["text"] for option in choice_options(payload)
+    )
+    answer = ""
+    if question.question_type == QuestionType.MULTIPLE_CHOICE:
+        answer = correct_choice_key(payload)
+    elif question.question_type == QuestionType.TRUE_FALSE:
+        raw = payload.get("answer") if isinstance(payload, dict) else ""
+        answer = "Verdadero" if raw == "true" else "Falso" if raw == "false" else ""
+    elif question.question_type == QuestionType.SHORT_ANSWER:
+        raw = payload.get("answer") if isinstance(payload, dict) else ""
+        answer = str(raw or "")
+    return {
+        "section": str(question.section_id) if question.section_id else "",
+        "question_type": question.question_type,
+        "prompt_content": question.prompt_content,
+        "max_points": question.max_points,
+        "options_text": options_text,
+        "correct_answer": answer,
+    }
+
+
+def _questions_from_formset(formset):
+    deleted_forms = formset.deleted_forms
+    return [
+        form.question_data()
+        for form in formset.forms
+        if form not in deleted_forms
+        and (form.has_changed() or form.initial)
+        and form.cleaned_data
+    ]
+
+
+def _monitor_payload(exam):
+    now = timezone.now()
+    total_questions = exam.questions.count()
+    submissions = (
+        Submission.objects.filter(exam=exam)
+        .select_related("student")
+        .annotate(answered_count=Count("answers", distinct=True))
+        .order_by("-last_activity_at", "-started_at")
+    )
+    rows = []
+    for submission in submissions:
+        started_at = submission.started_at
+        reference_end = submission.submitted_at or now
+        elapsed_seconds = max(0, int((reference_end - started_at).total_seconds())) if started_at else 0
+        rows.append(
+            {
+                "id": submission.pk,
+                "student": submission.student.full_name,
+                "id_number": submission.student.id_number_display,
+                "status": submission.status,
+                "status_label": submission.get_status_display(),
+                "is_late": submission.is_late,
+                "ready_to_grade": submission.status == SubmissionStatus.SUBMITTED,
+                "started_at": started_at.isoformat() if started_at else None,
+                "submitted_at": submission.submitted_at.isoformat() if submission.submitted_at else None,
+                "elapsed_seconds": elapsed_seconds,
+                "answered_count": int(submission.answered_count or 0),
+                "total_questions": total_questions,
+                "last_activity_at": (
+                    submission.last_activity_at.isoformat()
+                    if submission.last_activity_at
+                    else None
+                ),
+                "grade_url": reverse(
+                    "assessments:submission_grade",
+                    args=[exam.pk, submission.pk],
+                ),
+            }
+        )
+    return {
+        "ok": True,
+        "updated_at": now.isoformat(),
+        "total_questions": total_questions,
+        "counts": {
+            "in_progress": sum(1 for row in rows if row["status"] == SubmissionStatus.IN_PROGRESS),
+            "submitted": sum(1 for row in rows if row["status"] == SubmissionStatus.SUBMITTED),
+            "graded": sum(1 for row in rows if row["status"] == SubmissionStatus.GRADED),
+        },
+        "submissions": rows,
+    }
+
+
+def redirect_allowed_for_role(redirect_to, role):
+    if not redirect_to:
+        return True
+    path = urlparse(redirect_to).path
+    if path == reverse("assessments:home"):
+        return True
+    if role == UserRole.ADMIN:
+        allowed_prefixes = (
+            reverse("assessments:supervision"),
+            reverse("assessments:roster"),
+        )
+        return any(path.startswith(prefix) for prefix in allowed_prefixes)
+    if role == UserRole.EDUCATOR:
+        return path.startswith(reverse("assessments:educator_dashboard"))
+    return False
+
+
+class RoleLoginView(LoginView):
+    template_name = "staff/login.html"
+    authentication_form = EmailAuthenticationForm
+    redirect_authenticated_user = True
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if self.request.POST.get("keep_session"):
+            self.request.session.set_expiry(60 * 60 * 24 * 30)
+        else:
+            self.request.session.set_expiry(0)
+        return response
+
+    def get_success_url(self):
+        redirect_to = self.get_redirect_url()
+        if redirect_to and redirect_allowed_for_role(
+            redirect_to, self.request.user.role
+        ):
+            return redirect_to
+        if self.request.user.role == UserRole.ADMIN:
+            return reverse("assessments:supervision")
+        return reverse("assessments:educator_dashboard")
+
+
+def home(request):
+    if not request.user.is_authenticated:
+        return redirect("assessments:login")
+    if request.user.role == UserRole.ADMIN:
+        return redirect("assessments:supervision")
+    if request.user.role == UserRole.EDUCATOR:
+        return redirect("assessments:educator_dashboard")
+    raise PermissionDenied
+
+
+@require_POST
+@login_required
+def logout_view(request):
+    logout(request)
+    messages.info(request, "Has cerrado sesión.")
+    return redirect("assessments:login")
+
+
+@role_required(UserRole.ADMIN)
+def supervision_dashboard(request):
+    exams = list(
+        _annotated_exams(Exam.objects.all()).order_by("-created_at")
+    )
+    directory_groups = list(
+        Student.objects.values("grade", "section")
+        .annotate(student_count=Count("id"))
+        .order_by("grade", "section")
+    )
+    today = timezone.localdate()
+    now = timezone.now()
+
+    subject_rows = _admin_subjects_payload(exams=exams)
+
+    admin_users = [
+        _serialize_admin_user(staff_user)
+        for staff_user in (
+            User.objects.filter(role__in=[UserRole.ADMIN, UserRole.EDUCATOR])
+            .prefetch_related("subjects", "academic_groups")
+            .order_by("first_name", "last_name", "email")
+        )
+    ]
+    exam_rows = []
+    calendar_events = {}
+    for exam in exams:
+        if exam.is_manually_locked or exam.end_window <= now:
+            status = "Finalizada"
+        elif exam.is_active:
+            status = "Activa"
+        else:
+            status = "Programada"
+        local_start = timezone.localtime(exam.start_window)
+        exam_date = local_start.date().isoformat()
+        exam_rows.append(
+            {
+                "id": f"e{exam.pk}",
+                "title": exam.title,
+                "subject": exam.subject or "Evaluación",
+                "grade": exam.grade or "General",
+                "sections": exam.section or "General",
+                "date": exam_date,
+                "status": status,
+                "token": exam.link_token,
+                "teacher": exam.creator.get_full_name() or exam.creator.email,
+                "submission_count": exam.submission_count,
+                "graded_count": exam.graded_count,
+            }
+        )
+        calendar_events.setdefault(exam_date, []).append(
+            {
+                "title": exam.title,
+                "subject": exam.subject or "Evaluación",
+                "grade": exam.grade or "General",
+                "sections": exam.section or "General",
+                "time": local_start.strftime("%H:%M"),
+                "status": status,
+                "teacher": exam.creator.get_full_name() or exam.creator.email,
+                "submission_count": exam.submission_count,
+                "graded_count": exam.graded_count,
+            }
+        )
+    for events in calendar_events.values():
+        events.sort(key=lambda event: event["time"])
+
+    admin_portal_data = {
+        "users": admin_users,
+        "subjects": subject_rows,
+        "evaluations": exam_rows,
+    }
+
+    context = {
+        "exams": exams,
+        "directory_groups": directory_groups,
+        "academic_levels": _academic_directory_levels(),
+        "calendar_weeks": _month_calendar(exams, today),
+        "calendar_month": (
+            f"{SPANISH_MONTHS[today.month - 1]} {today.year}"
+        ),
+        "calendar_weekdays": SPANISH_WEEKDAYS,
+        "admin_calendar_events": calendar_events,
+        "admin_calendar_today": today.isoformat(),
+        "upcoming_exams": sorted(
+            [exam for exam in exams if exam.end_window >= now],
+            key=lambda exam: exam.start_window,
+        )[:3],
+        "admin_portal_data": admin_portal_data,
+        "student_count": Student.objects.count(),
+        "exam_count": len(exams),
+        "submission_count": Submission.objects.count(),
+        "graded_count": Submission.objects.filter(
+            status=SubmissionStatus.GRADED
+        ).count(),
+    }
+    return render(request, "staff/supervision.html", context)
+
+
+@role_required(UserRole.EDUCATOR)
+def educator_dashboard(request):
+    exams = list(
+        _annotated_exams(
+            Exam.objects.filter(creator=request.user)
+        ).order_by("-created_at")
+    )
+    now = timezone.now()
+    today = timezone.localdate()
+    active_exams = [exam for exam in exams if exam.is_active]
+    active_exam_grades = sorted(
+        {exam.grade for exam in active_exams if exam.grade}
+    )
+    active_exam_sections = sorted(
+        {
+            section.strip()
+            for exam in active_exams
+            for section in (exam.section or "").split(",")
+            if section.strip()
+        }
+    )
+    draft_exams = [exam for exam in exams if exam.state == ExamState.DRAFT]
+    scheduled_exams = [
+        exam
+        for exam in exams
+        if exam.state == ExamState.DEPLOYED and not exam.is_active and exam.start_window > now
+    ]
+    grading_exams = [exam for exam in exams if exam.submitted_count > 0]
+    calendar_evaluations = {}
+    for exam in exams:
+        local_start = timezone.localtime(exam.start_window)
+        key = local_start.strftime("%Y-%m-%d")
+        calendar_evaluations.setdefault(key, []).append(exam.title)
+
+    assigned_subjects = _educator_assigned_subject_names(request.user)
+    available_subjects = _educator_subject_names(request.user)
+    assigned_groups = _educator_assigned_groups(request.user)
+    all_directory = _student_directory()
+    if assigned_groups:
+        allowed_pairs = {(group.grade, group.section) for group in assigned_groups}
+        directory = [
+            entry
+            for entry in all_directory
+            if (entry["grade"], entry["section"]) in allowed_pairs
+        ]
+        sections_by_year = _sections_by_year(groups=assigned_groups)
+        academic_levels = _academic_directory_levels(groups=assigned_groups)
+        scoped_student_count = sum(entry["student_count"] for entry in directory)
+    else:
+        directory = all_directory
+        sections_by_year = _sections_by_year()
+        academic_levels = _academic_directory_levels()
+        scoped_student_count = sum(entry["student_count"] for entry in directory)
+    educator_subject_summary = ", ".join(assigned_subjects)
+    educator_grades_summary = _format_groups_summary(assigned_groups)
+    active_view = request.GET.get("view", "home")
+    active_subview = request.GET.get("subview", "history")
+    context = {
+        "active_view": active_view,
+        "active_subview": active_subview,
+        "exams": exams,
+        "active_exams": active_exams,
+        "active_exam": active_exams[0] if active_exams else None,
+        "active_exam_grades": active_exam_grades,
+        "active_exam_sections": active_exam_sections,
+        "scheduled_exams": scheduled_exams,
+        "draft_exams": draft_exams,
+        "grading_exams": grading_exams,
+        "directory": directory,
+        "directory_groups": _group_directory(directory),
+        "directory_json": directory,
+        "academic_levels": academic_levels,
+        "sections_by_year": sections_by_year,
+        "programming_by_grade": _programming_by_grade(
+            directory, sections_by_year
+        ),
+        "section_count": sum(
+            len(sections) for sections in sections_by_year.values()
+        ),
+        "grading_submissions": _grading_submissions(exams),
+        "available_subjects": available_subjects,
+        "educator_subjects": assigned_subjects,
+        "educator_subject_summary": educator_subject_summary,
+        "educator_grades_summary": educator_grades_summary,
+        "educator_has_assigned_groups": bool(assigned_groups),
+        "educator_assigned_groups": assigned_groups,
+        "stats_rows": _stats_rows(exams),
+        "calendar_evaluations": calendar_evaluations,
+        "calendar_weeks": _month_calendar(exams, today),
+        "calendar_month": (
+            f"{SPANISH_MONTHS[today.month - 1]} {today.year}"
+        ),
+        "calendar_weekdays": SPANISH_WEEKDAYS,
+        "exam_count": len(exams),
+        "active_exam_count": len(active_exams),
+        "scheduled_exam_count": len(scheduled_exams),
+        "draft_exam_count": len(draft_exams),
+        "grading_exam_count": len(grading_exams),
+        "in_progress_count": sum(
+            exam.in_progress_count for exam in exams
+        ),
+        "submitted_count": sum(exam.submission_count for exam in exams),
+        "graded_count": sum(exam.graded_count for exam in exams),
+        "submission_count": sum(exam.submission_count for exam in exams),
+        "student_count": scoped_student_count,
+        "total_student_count": Student.objects.count(),
+        "today": today,
+    }
+    return render(request, "educator/dashboard.html", context)
+
+
+@role_required(UserRole.EDUCATOR)
+def educator_evaluations(request):
+    if not request.GET.get("classic"):
+        subview = request.GET.get("subview", "history")
+        return redirect(f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview={subview}")
+    grade_filter = request.GET.get("grade", "").strip()
+    section_filter = request.GET.get("section", "").strip()
+    exams_query = _annotated_exams(
+        Exam.objects.filter(creator=request.user)
+    )
+    if grade_filter or section_filter:
+        roster_filter = {}
+        if grade_filter:
+            roster_filter["roster_entries__cedula__grade"] = grade_filter
+        if section_filter:
+            roster_filter["roster_entries__cedula__section"] = (
+                section_filter
+            )
+        exams_query = exams_query.filter(**roster_filter).distinct()
+
+    exams = list(exams_query.order_by("-created_at"))
+    sections_by_year = _sections_by_year()
+    grade_options = academic_grade_choices()
+    section_options = sorted(
+        {
+            section
+            for sections in sections_by_year.values()
+            for section in sections
+        }
+    )
+    context = {
+        "exams": exams,
+        "exam_count": len(exams),
+        "now": timezone.now(),
+        "grade_filter": grade_filter,
+        "section_filter": section_filter,
+        "grade_options": grade_options,
+        "section_options": section_options,
+        "in_progress_count": sum(
+            exam.in_progress_count for exam in exams
+        ),
+        "submitted_count": sum(exam.submitted_count for exam in exams),
+        "graded_count": sum(exam.graded_count for exam in exams),
+    }
+    return render(request, "educator/evaluations.html", context)
+
+
+@role_required(UserRole.EDUCATOR)
+def educator_stats(request):
+    if not request.GET.get("classic"):
+        exam_id = request.GET.get("exam", "").strip()
+        query = f"?view=stats&exam={exam_id}" if exam_id else "?view=stats"
+        return redirect(f"{reverse('assessments:educator_dashboard')}{query}")
+
+    exams = list(
+        _annotated_exams(
+            Exam.objects.filter(creator=request.user)
+        ).order_by("-created_at")
+    )
+    selected_exam = None
+    exam_id = request.GET.get("exam", "").strip()
+    if exam_id:
+        selected_exam = next(
+            (exam for exam in exams if str(exam.pk) == exam_id),
+            None,
+        )
+    if selected_exam is None and exams:
+        selected_exam = exams[0]
+
+    stats = None
+    if selected_exam is not None:
+        total_points = (
+            selected_exam.questions.aggregate(total=Sum("max_points"))[
+                "total"
+            ]
+            or Decimal("0")
+        )
+        submissions = list(
+            selected_exam.submissions.select_related("student").order_by(
+                "-started_at"
+            )
+        )
+        graded = [
+            submission
+            for submission in submissions
+            if submission.status == SubmissionStatus.GRADED
+            and submission.final_score is not None
+        ]
+        roster_count = selected_exam.roster_entries.count()
+        average_score = None
+        average_percent = None
+        average_out_of_20 = None
+        if graded and total_points > 0:
+            average_score = sum(
+                (submission.final_score for submission in graded),
+                Decimal("0"),
+            ) / len(graded)
+            average_percent = average_score / total_points * 100
+            average_out_of_20 = average_score / total_points * 20
+
+        pass_count = 0
+        if total_points > 0:
+            pass_count = sum(
+                1
+                for submission in graded
+                if submission.final_score >= total_points / 2
+            )
+        fail_count = len(graded) - pass_count
+        pass_percent = (
+            pass_count / len(graded) * 100 if graded else None
+        )
+        participation_percent = (
+            len(submissions) / roster_count * 100 if roster_count else None
+        )
+
+        durations = []
+        for submission in submissions:
+            minutes = _duration_minutes(
+                submission.started_at,
+                submission.submitted_at,
+            )
+            if minutes is not None:
+                durations.append(minutes)
+        average_minutes = (
+            round(sum(durations) / len(durations)) if durations else None
+        )
+        time_compare = (
+            selected_exam.duration_minutes - average_minutes
+            if average_minutes is not None
+            else None
+        )
+
+        student_rows = []
+        for submission in submissions:
+            minutes = _duration_minutes(
+                submission.started_at,
+                submission.submitted_at,
+            )
+            student_rows.append(
+                {
+                    "submission": submission,
+                    "name": (
+                        f"{submission.student.first_name} "
+                        f"{submission.student.last_name}"
+                    ).strip(),
+                    "id_number": submission.student.id_number,
+                    "status": submission.get_status_display(),
+                    "score": submission.final_score,
+                    "time_used": minutes,
+                    "pending": (
+                        submission.status != SubmissionStatus.GRADED
+                    ),
+                    "grade_url": (
+                        reverse(
+                            "assessments:submission_grade",
+                            args=[selected_exam.pk, submission.pk],
+                        )
+                        if submission.status != SubmissionStatus.IN_PROGRESS
+                        else None
+                    ),
+                }
+            )
+
+        stats = {
+            "total_points": total_points,
+            "average_score": average_score,
+            "average_percent": average_percent,
+            "average_out_of_20": average_out_of_20,
+            "roster_count": roster_count,
+            "submission_count": len(submissions),
+            "graded_count": len(graded),
+            "participation_percent": participation_percent,
+            "pass_count": pass_count,
+            "fail_count": fail_count,
+            "pass_percent": pass_percent,
+            "average_minutes": average_minutes,
+            "time_compare": time_compare,
+            "student_rows": student_rows,
+        }
+
+    context = {
+        "exams": exams,
+        "selected_exam": selected_exam,
+        "stats": stats,
+    }
+    return render(request, "educator/stats.html", context)
+
+
+@role_required(UserRole.EDUCATOR)
+def exam_create(request):
+    section_choices = _section_choices()
+    assigned_groups = _educator_assigned_groups(request.user)
+    assigned_subjects = _educator_subject_names(request.user)
+    allowed_groups = (
+        [(g.level, g.grade, g.section) for g in assigned_groups]
+        if assigned_groups
+        else None
+    )
+    sections_by_grade = (
+        _sections_by_year(groups=assigned_groups)
+        if assigned_groups
+        else _sections_by_year()
+    )
+    initial = {
+        field: request.GET.get(field)
+        for field in ("grade", "section")
+        if request.GET.get(field)
+    }
+    exam_form = ExamForm(
+        request.POST or None,
+        initial=initial,
+        allowed_subjects=assigned_subjects,
+        allowed_groups=allowed_groups,
+    )
+    question_formset = QuestionFormSet(
+        request.POST or None,
+        prefix="questions",
+        section_choices=section_choices,
+    )
+    question_error = ""
+
+    if request.method == "POST":
+        exam_is_valid = exam_form.is_valid()
+        formset_is_valid = question_formset.is_valid()
+
+        if exam_is_valid and formset_is_valid:
+            questions = _questions_from_formset(question_formset)
+
+            if not questions:
+                question_error = "Agrega al menos una pregunta completa."
+            else:
+                try:
+                    exam = create_exam(
+                        creator=request.user,
+                        title=exam_form.cleaned_data["title"],
+                        subject=exam_form.cleaned_data["subject"],
+                        grade=exam_form.cleaned_data["grade"],
+                        section=exam_form.cleaned_data["section"],
+                        start_window=exam_form.cleaned_data["start_window"],
+                        end_window=exam_form.cleaned_data["end_window"],
+                        duration_minutes=exam_form.cleaned_data[
+                            "duration_minutes"
+                        ],
+                        allow_late_submissions=exam_form.cleaned_data.get(
+                            "allow_late_submissions", False
+                        ),
+                        questions=questions,
+                    )
+                except InvalidExam as exc:
+                    question_error = str(exc)
+                else:
+                    messages.success(request, "Evaluación creada.")
+                    return redirect("assessments:exam_detail", pk=exam.pk)
+
+    if not request.GET.get("classic"):
+        return redirect(f"{reverse('assessments:educator_dashboard')}?view=creator")
+
+    context = {
+        "exam": None,
+        "exam_form": exam_form,
+        "question_formset": question_formset,
+        "question_error": question_error,
+        "sections_by_grade": sections_by_grade,
+    }
+    return render(request, "educator/exam_form.html", context)
+
+
+@role_required(UserRole.EDUCATOR)
+def exam_edit(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.select_related("creator"),
+        pk=pk,
+        creator=request.user,
+    )
+    section_choices = _section_choices(exam)
+    assigned_groups = _educator_assigned_groups(request.user)
+    assigned_subjects = _educator_assigned_subject_names(request.user)
+    allowed_groups = (
+        [(g.level, g.grade, g.section) for g in assigned_groups]
+        if assigned_groups
+        else None
+    )
+    sections_by_grade = (
+        _sections_by_year(groups=assigned_groups)
+        if assigned_groups
+        else {}
+    )
+    initial = [
+        _question_initial(question)
+        for question in exam.questions.order_by("order_index", "pk")
+    ]
+    exam_form = ExamForm(
+        request.POST or None,
+        instance=exam,
+        allowed_subjects=assigned_subjects,
+        allowed_groups=allowed_groups,
+    )
+    question_formset = QuestionFormSet(
+        request.POST or None,
+        prefix="questions",
+        initial=initial,
+        section_choices=section_choices,
+    )
+    question_error = ""
+
+    if request.method == "POST":
+        exam_is_valid = exam_form.is_valid()
+        formset_is_valid = question_formset.is_valid()
+        if exam_is_valid and formset_is_valid:
+            has_submissions = exam.submissions.exists()
+            questions = (
+                None
+                if has_submissions
+                else _questions_from_formset(question_formset)
+            )
+            try:
+                update_exam(
+                    exam=exam,
+                    educator=request.user,
+                    title=exam_form.cleaned_data["title"],
+                    subject=exam_form.cleaned_data["subject"],
+                    grade=exam_form.cleaned_data["grade"],
+                    section=exam_form.cleaned_data["section"],
+                    start_window=exam_form.cleaned_data["start_window"],
+                    end_window=exam_form.cleaned_data["end_window"],
+                    duration_minutes=exam_form.cleaned_data["duration_minutes"],
+                    allow_late_submissions=exam_form.cleaned_data.get(
+                        "allow_late_submissions", False
+                    ),
+                    questions=questions,
+                )
+            except (InvalidExam, OperationNotAllowed) as exc:
+                question_error = str(exc)
+            else:
+                if has_submissions and any(
+                    form.has_changed() for form in question_formset.forms
+                ):
+                    messages.warning(
+                        request,
+                        "Las preguntas no se modificaron porque la evaluación "
+                        "ya tiene entregas.",
+                    )
+                messages.success(request, "Evaluación actualizada.")
+                return redirect("assessments:exam_detail", pk=exam.pk)
+
+    context = {
+        "exam": exam,
+        "exam_form": exam_form,
+        "question_formset": question_formset,
+        "question_error": question_error,
+        "sections_by_grade": sections_by_grade,
+    }
+    return render(request, "educator/exam_form.html", context)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_delete(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    try:
+        delete_exam(exam=exam, educator=request.user)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Evaluación eliminada.")
+    return redirect("assessments:educator_dashboard")
+
+
+def _api_moment(value):
+    if value in (None, ""):
+        return None
+    text = str(value).strip()
+    parsed = parse_datetime(text)
+    if parsed is not None:
+        if timezone.is_naive(parsed):
+            parsed = timezone.make_aware(
+                parsed, timezone.get_current_timezone()
+            )
+        return parsed
+    parsed_date = parse_date(text)
+    if parsed_date is not None:
+        return timezone.make_aware(
+            datetime.combine(parsed_date, time.min),
+            timezone.get_current_timezone(),
+        )
+    return None
+
+
+def _api_exam_window(data):
+    start_raw = (
+        data.get("start_window") or data.get("start") or data.get("date")
+    )
+    end_raw = data.get("end_window") or data.get("end")
+    start = _api_moment(start_raw) or timezone.now()
+    end = _api_moment(end_raw)
+    date_only = (
+        isinstance(start_raw, str)
+        and parse_date(start_raw.strip()) is not None
+        and parse_datetime(start_raw.strip()) is None
+    )
+    if end is None:
+        end = start + timezone.timedelta(days=1 if date_only else 7)
+    if end <= start:
+        end = start + timezone.timedelta(days=1)
+    return start, end
+
+
+def _api_choice_payload(question):
+    raw_options = question.get("options") or question.get("choices") or []
+    options = []
+    flagged_index = None
+    for raw_option in raw_options:
+        if isinstance(raw_option, dict):
+            text = (
+                raw_option.get("text")
+                or raw_option.get("label")
+                or raw_option.get("value")
+                or ""
+            )
+            if (
+                raw_option.get("correct")
+                or raw_option.get("is_correct")
+                or raw_option.get("isCorrect")
+            ):
+                flagged_index = len(options)
+        else:
+            text = raw_option
+        options.append(str(text).strip())
+
+    if len(options) < 2:
+        options = [option for option in options if option] or [
+            "Opción A",
+            "Opción B",
+        ]
+    if len(options) < 2:
+        options = ["Opción A", "Opción B"]
+
+    correct = question.get(
+        "correct_index",
+        question.get("correctIndex"),
+    )
+    if correct is None:
+        correct = question.get(
+            "correct",
+            question.get("correct_answer", question.get("answer")),
+        )
+    if isinstance(correct, list):
+        correct = correct[0] if correct else None
+
+    key = None
+    if flagged_index is not None and 0 <= flagged_index < len(options):
+        key = option_letter(flagged_index)
+    if key is None and correct is not None:
+        if isinstance(correct, bool):
+            key = option_letter(0)
+        elif isinstance(correct, (int, float)):
+            index = int(correct)
+            if 0 <= index < len(options):
+                key = option_letter(index)
+        else:
+            text = str(correct).strip()
+            if text.isdigit():
+                index = int(text)
+                if 0 <= index < len(options):
+                    key = option_letter(index)
+            elif len(text) == 1 and text.upper().isalpha():
+                index = ord(text.upper()) - ord("A")
+                if 0 <= index < len(options):
+                    key = text.upper()
+            else:
+                for index, option in enumerate(options):
+                    if option.lower() == text.lower():
+                        key = option_letter(index)
+                        break
+    if key is None:
+        key = "A"
+    return build_choice_payload(options, key)
+
+
+def _api_truth_value(question):
+    raw_value = question.get(
+        "is_true",
+        question.get("answer", question.get("correct", True)),
+    )
+    if isinstance(raw_value, str):
+        return (
+            "true"
+            if raw_value.strip().lower()
+            in {"true", "verdadero", "v", "1", "si", "sí"}
+            else "false"
+        )
+    return "true" if raw_value else "false"
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_deploy_sections(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    sections = request.POST.getlist("sections")
+    try:
+        created = authoring_use_cases.deploy_exam_to_sections(
+            exam=exam,
+            educator=request.user,
+            sections=sections,
+        )
+        sec_list = ", ".join(e.section for e in created)
+        messages.success(request, f"Evaluación desplegada a las secciones: {sec_list}.")
+    except (InvalidExam, OperationNotAllowed) as exc:
+        messages.error(request, str(exc))
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_deploy(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    try:
+        exam = deploy_exam(exam=exam, educator=request.user)
+    except InvalidExam as exc:
+        messages.warning(
+            request,
+            f"La evaluación se guardó como borrador y no se publicó: {exc}",
+        )
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(
+            request,
+            "Evaluación publicada. El enlace ya está disponible para los "
+            "estudiantes.",
+        )
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_close(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    try:
+        exam, closed_count = close_exam(exam=exam, educator=request.user)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(
+            request,
+            f"Evaluación cerrada. {closed_count} intento"
+            f"{'s' if closed_count != 1 else ''} en curso enviado"
+            f"{'s' if closed_count != 1 else ''}.",
+        )
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+_API_QUESTION_TYPES = {
+    "simple": QuestionType.MULTIPLE_CHOICE,
+    "multiple": QuestionType.MULTIPLE_CHOICE,
+    "truefalse": QuestionType.TRUE_FALSE,
+    "short": QuestionType.SHORT_ANSWER,
+    "fill": QuestionType.SHORT_ANSWER,
+    "dragdrop": QuestionType.ESSAY,
+    "matching": QuestionType.ESSAY,
+    "multimedia": QuestionType.ESSAY,
+}
+
+_API_MEDIA_TYPES = {
+    "imagen": MediaType.IMAGE,
+    "image": MediaType.IMAGE,
+    "audio": MediaType.AUDIO,
+    "video": MediaType.VIDEO,
+    "links": MediaType.DOCUMENT,
+    "link": MediaType.DOCUMENT,
+    "document": MediaType.DOCUMENT,
+    "drive": MediaType.DRIVE,
+}
+
+
+def _api_option_rows(raw_options):
+    rows = []
+    for raw_option in raw_options or []:
+        if isinstance(raw_option, dict):
+            text = (
+                raw_option.get("text")
+                or raw_option.get("label")
+                or raw_option.get("value")
+                or ""
+            )
+            correct = bool(
+                raw_option.get("correct")
+                or raw_option.get("is_correct")
+                or raw_option.get("isCorrect")
+            )
+        else:
+            text = raw_option
+            correct = False
+        text = str(text).strip()
+        if text:
+            rows.append({"text": text, "correct": correct})
+    return rows
+
+
+def _api_pair_rows(raw_pairs):
+    pairs = []
+    for raw_pair in raw_pairs or []:
+        if not isinstance(raw_pair, dict):
+            continue
+        left = str(raw_pair.get("left") or raw_pair.get("prompt") or "").strip()
+        right = str(raw_pair.get("right") or raw_pair.get("answer") or "").strip()
+        if left or right:
+            pairs.append({"left": left, "right": right})
+    return pairs
+
+
+def _api_media_spec(raw_media):
+    if not isinstance(raw_media, dict):
+        return None
+    kind = str(
+        raw_media.get("kind") or raw_media.get("type") or ""
+    ).strip().lower()
+    url = str(raw_media.get("url") or raw_media.get("link") or "").strip()
+    title = str(raw_media.get("title") or raw_media.get("name") or "").strip()
+    if not url:
+        return None
+    return {
+        "media_type": _API_MEDIA_TYPES.get(kind, MediaType.DOCUMENT),
+        "title": title[:200],
+        "url": url[:1000],
+    }
+
+
+def _api_question_payload(question):
+    ui_type = str(question.get("type") or "short").strip().lower()
+    question_type = _API_QUESTION_TYPES.get(ui_type, QuestionType.SHORT_ANSWER)
+    prompt = (
+        question.get("prompt") or question.get("title") or "Pregunta"
+    ).strip()
+    try:
+        points = Decimal(str(question.get("points", 4)))
+    except (InvalidOperation, TypeError, ValueError):
+        points = Decimal("4.00")
+    if points <= 0:
+        points = Decimal("4.00")
+
+    if question_type == QuestionType.MULTIPLE_CHOICE:
+        payload = _api_choice_payload(question)
+        if ui_type == "multiple":
+            correct_keys = [
+                option_letter(index)
+                for index, option in enumerate(
+                    _api_option_rows(
+                        question.get("options") or question.get("choices")
+                    )
+                )
+                if option["correct"]
+            ]
+            if correct_keys:
+                payload["correct_keys"] = correct_keys
+                payload["answer"] = correct_keys[0]
+    elif question_type == QuestionType.TRUE_FALSE:
+        payload = {"answer": _api_truth_value(question)}
+    else:
+        answer = question.get(
+            "correct_answer", question.get("answer", "")
+        )
+        if isinstance(answer, list):
+            answer = answer[0] if answer else ""
+        payload = {
+            "answer": "" if answer is None else str(answer),
+            "ui_type": ui_type,
+        }
+        options = _api_option_rows(
+            question.get("options") or question.get("choices")
+        )
+        if options:
+            payload["options"] = options
+        pairs = _api_pair_rows(question.get("pairs"))
+        if pairs:
+            payload["pairs"] = pairs
+
+    payload["ui_type"] = ui_type
+
+    return {
+        "question_type": question_type,
+        "prompt_content": prompt,
+        "max_points": points,
+        "correct_answer_payload": payload,
+    }
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_save_api(request):
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except Exception:
+        return JsonResponse({"ok": False, "error": "JSON inválido"}, status=400)
+
+    title = (data.get("title") or "").strip()
+    subject = (data.get("subject") or "").strip()
+    grade = (data.get("grade") or "").strip()
+    section = (data.get("section") or "").strip()
+    if not title:
+        return JsonResponse(
+            {"ok": False, "error": "El título es obligatorio."},
+            status=400,
+        )
+    if not subject:
+        return JsonResponse(
+            {"ok": False, "error": "Selecciona una materia."},
+            status=400,
+        )
+    if (
+        grade not in choice_values(academic_grade_choices())
+        or section not in academic_sections_by_grade().get(grade, [])
+    ):
+        return JsonResponse(
+            {"ok": False, "error": "Grado o sección fuera del catálogo."},
+            status=400,
+        )
+    assigned_groups = _educator_assigned_groups(request.user)
+    if assigned_groups:
+        allowed_sections = {
+            group.section
+            for group in assigned_groups
+            if group.grade == grade
+        }
+        if section not in allowed_sections:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": "El año o la sección seleccionados no están asignados a tu perfil.",
+                },
+                status=400,
+            )
+    try:
+        duration = int(data.get("duration", 45))
+    except (TypeError, ValueError):
+        duration = 45
+    if duration <= 0:
+        return JsonResponse(
+            {"ok": False, "error": "La duración debe ser mayor que cero."},
+            status=400,
+        )
+
+    start_window, end_window = _api_exam_window(data)
+
+    raw_sections = data.get("sections")
+    section_specs = []
+    flat_questions = []
+    nested_sections = isinstance(raw_sections, list) and any(
+        isinstance(item, dict) and isinstance(item.get("questions"), list)
+        for item in raw_sections
+    )
+
+    if nested_sections:
+        for section_index, raw_section in enumerate(raw_sections):
+            if not isinstance(raw_section, dict):
+                raw_section = {"title": str(raw_section)}
+            section_title = (
+                str(raw_section.get("title") or "").strip()
+                or f"Sección {section_index + 1}"
+            )
+            raw_media = raw_section.get("media")
+            if not isinstance(raw_media, list):
+                raw_media = []
+            section_specs.append(
+                {"title": section_title, "media": raw_media}
+            )
+            for raw_question in raw_section.get("questions") or []:
+                if isinstance(raw_question, dict):
+                    flat_questions.append((section_index, raw_question))
+    else:
+        if isinstance(raw_sections, list):
+            for section_index, raw_section in enumerate(raw_sections):
+                if isinstance(raw_section, dict):
+                    section_title = (
+                        str(raw_section.get("title") or "").strip()
+                        or f"Sección {section_index + 1}"
+                    )
+                else:
+                    section_title = str(raw_section).strip()
+                if section_title:
+                    section_specs.append(
+                        {"title": section_title, "media": []}
+                    )
+        if not section_specs:
+            section_specs.append({"title": "General", "media": []})
+
+        for raw_question in data.get("questions", []):
+            if not isinstance(raw_question, dict):
+                continue
+            try:
+                section_index = int(raw_question.get("section_index", 0))
+            except (TypeError, ValueError):
+                section_index = 0
+            section_index = max(
+                0, min(section_index, len(section_specs) - 1)
+            )
+            flat_questions.append((section_index, raw_question))
+
+    questions_payload = [
+        _api_question_payload(raw_question)
+        for _section_index, raw_question in flat_questions
+    ]
+    question_sections = [
+        section_index for section_index, _raw in flat_questions
+    ]
+    try:
+        exam = create_exam(
+            creator=request.user,
+            title=title,
+            subject=subject,
+            grade=grade,
+            section=section,
+            start_window=start_window,
+            end_window=end_window,
+            duration_minutes=duration,
+            allow_late_submissions=bool(data.get("allow_late", False)),
+            questions=questions_payload,
+            allow_empty_questions=True,
+        )
+
+        created_sections = list(
+            exam.sections.order_by("order_index", "pk")
+        )
+        base_section = created_sections[0]
+        section_objects = []
+        for section_index, spec in enumerate(section_specs):
+            if section_index == 0:
+                target = base_section
+                if spec["title"] and target.title != spec["title"]:
+                    target.title = spec["title"]
+                    target.save(update_fields=["title"])
+            else:
+                target = ExamSection.objects.create(
+                    exam=exam,
+                    title=spec["title"],
+                    order_index=section_index + 1,
+                )
+            section_objects.append(target)
+
+        question_objects = list(
+            Question.objects.filter(exam=exam).order_by("order_index", "pk")
+        )
+        for question_object, section_index in zip(
+            question_objects, question_sections
+        ):
+            if 0 <= section_index < len(section_objects):
+                target_section = section_objects[section_index]
+                if question_object.section_id != target_section.pk:
+                    question_object.section = target_section
+                    question_object.save(update_fields=["section"])
+
+        for spec, target_section in zip(section_specs, section_objects):
+            for raw_media in spec["media"]:
+                media_spec = _api_media_spec(raw_media)
+                if media_spec is None:
+                    continue
+                try:
+                    create_media(
+                        exam=exam,
+                        educator=request.user,
+                        section_id=target_section.pk,
+                        media_type=media_spec["media_type"],
+                        title=media_spec["title"],
+                        url=media_spec["url"],
+                    )
+                except InvalidExam:
+                    continue
+
+        for question_object, (_section_index, raw_question) in zip(
+            question_objects, flat_questions
+        ):
+            raw_media = raw_question.get("media")
+            media_items = raw_media if isinstance(raw_media, list) else [raw_media]
+            for raw_item in media_items:
+                media_spec = _api_media_spec(raw_item)
+                if media_spec is None:
+                    continue
+                try:
+                    create_media(
+                        exam=exam,
+                        educator=request.user,
+                        question_id=question_object.pk,
+                        media_type=media_spec["media_type"],
+                        title=media_spec["title"],
+                        url=media_spec["url"],
+                    )
+                except InvalidExam:
+                    continue
+    except (InvalidExam, OperationNotAllowed) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "exam_id": exam.pk,
+            "title": exam.title,
+            "link_token": exam.link_token,
+            "detail_url": reverse(
+                "assessments:exam_detail", args=[exam.pk]
+            ),
+            "sections": list(
+                exam.sections.order_by("order_index").values_list(
+                    "title", flat=True
+                )
+            ),
+        }
+    )
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_update_schedule_api(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except Exception:
+        return JsonResponse({"ok": False, "error": "JSON inválido"}, status=400)
+
+    start_raw = data.get("start_window") or data.get("start")
+    end_raw = data.get("end_window") or data.get("end")
+    duration_raw = data.get("duration_minutes") or data.get("duration")
+
+    if not start_raw:
+        return JsonResponse({"ok": False, "error": "Fecha de inicio requerida"}, status=400)
+
+    try:
+        start = parse_datetime(start_raw)
+        if start is None:
+            return JsonResponse({"ok": False, "error": "Formato de fecha de inicio inválido"}, status=400)
+        if timezone.is_naive(start):
+            start = timezone.make_aware(start, timezone.get_current_timezone())
+    except Exception:
+        return JsonResponse({"ok": False, "error": "Fecha de inicio inválida"}, status=400)
+
+    if end_raw:
+        try:
+            end = parse_datetime(end_raw)
+            if end is None:
+                return JsonResponse({"ok": False, "error": "Formato de fecha de fin inválido"}, status=400)
+            if timezone.is_naive(end):
+                end = timezone.make_aware(end, timezone.get_current_timezone())
+        except Exception:
+            return JsonResponse({"ok": False, "error": "Fecha de fin inválida"}, status=400)
+    else:
+        end = start + timezone.timedelta(hours=1)
+
+    if end <= start:
+        return JsonResponse({"ok": False, "error": "La fecha de fin debe ser posterior a la de inicio"}, status=400)
+
+    if duration_raw is not None:
+        try:
+            duration = int(duration_raw)
+            if duration <= 0:
+                return JsonResponse({"ok": False, "error": "La duración debe ser mayor que cero"}, status=400)
+        except (TypeError, ValueError):
+            return JsonResponse({"ok": False, "error": "Duración inválida"}, status=400)
+    else:
+        duration = exam.duration_minutes
+
+    if exam.submissions.filter(status__in=[SubmissionStatus.IN_PROGRESS, SubmissionStatus.SUBMITTED]).exists():
+        return JsonResponse({
+            "ok": False,
+            "error": "No se puede cambiar la fecha de un examen con entregas en curso o enviadas",
+            "code": "HAS_SUBMISSIONS"
+        }, status=400)
+
+    try:
+        with transaction.atomic():
+            locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+            locked_exam.start_window = start
+            locked_exam.end_window = end
+            locked_exam.duration_minutes = duration
+            locked_exam.save(update_fields=["start_window", "end_window", "duration_minutes"])
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+    local_start = timezone.localtime(locked_exam.start_window)
+    local_end = timezone.localtime(locked_exam.end_window)
+    return JsonResponse({
+        "ok": True,
+        "exam": {
+            "id": locked_exam.pk,
+            "title": locked_exam.title,
+            "subject": locked_exam.subject,
+            "grade": locked_exam.grade,
+            "section": locked_exam.section,
+            "start_window": locked_exam.start_window.isoformat(),
+            "end_window": locked_exam.end_window.isoformat(),
+            "duration_minutes": locked_exam.duration_minutes,
+            "date": local_start.date().isoformat(),
+            "time": local_start.strftime("%H:%M"),
+            "end_time": local_end.strftime("%H:%M"),
+            "state": locked_exam.state,
+        }
+    })
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def submission_grade_api(request, submission_id):
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except Exception:
+        return JsonResponse({"ok": False, "error": "JSON inválido"}, status=400)
+
+    submission = get_object_or_404(
+        Submission.objects.select_related("exam"),
+        pk=submission_id,
+        exam__creator=request.user,
+    )
+    score_val = data.get("score")
+    if score_val is not None:
+        try:
+            score = Decimal(str(score_val))
+            submission = grade_submission(
+                submission=submission,
+                educator=request.user,
+                score=score,
+                feedback=data.get("feedback", ""),
+            )
+            return JsonResponse({"ok": True, "score": str(submission.final_score)})
+        except Exception as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+
+    return JsonResponse({"ok": False, "error": "Falta la calificación"}, status=400)
+
+
+@role_required(UserRole.EDUCATOR)
+def exam_detail(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.select_related("creator"),
+        pk=pk,
+        creator=request.user,
+    )
+    closed_count = close_expired_submissions(exam=exam)
+    if closed_count:
+        messages.info(
+            request,
+            f"{closed_count} intento"
+            f"{'s' if closed_count != 1 else ''} vencido"
+            f"{'s' if closed_count != 1 else ''} enviado"
+            f"{'s' if closed_count != 1 else ''} automáticamente.",
+        )
+    questions = list(exam.questions.all())
+    section_choices = _section_choices(exam)
+    submissions = list(
+        exam.submissions.select_related("student").order_by("-started_at")
+    )
+    question_rows = []
+    for index, question in enumerate(questions, start=1):
+        question_rows.append(
+            {
+                "number": index,
+                "question": question,
+                "form": QuestionForm(
+                    prefix=f"question-{question.pk}",
+                    initial=_question_initial(question),
+                    section_choices=section_choices,
+                ),
+                "options": choice_options(question.correct_answer_payload)
+                if question.question_type == QuestionType.MULTIPLE_CHOICE
+                else [],
+                "correct_answer": correct_answer_display(
+                    question.question_type,
+                    question.correct_answer_payload,
+                ),
+            }
+        )
+
+    total_points = (
+        exam.questions.aggregate(total=Sum("max_points"))["total"]
+        or Decimal("0")
+    )
+    public_url = request.build_absolute_uri(
+        reverse(
+            "assessments:student_entry",
+            args=[exam.link_token],
+        )
+    )
+    sections = list(exam.sections.order_by("order_index", "pk"))
+    section_rows = [
+        {
+            "section": section,
+            "form": ExamSectionForm(
+                prefix=f"section-{section.pk}",
+                initial={
+                    "section_id": section.pk,
+                    "title": section.title,
+                    "description": section.description,
+                }
+            ),
+            "questions": [
+                question for question in questions if question.section_id == section.pk
+            ],
+            "media": [
+                media for media in exam.media.all() if media.section_id == section.pk
+            ],
+        }
+        for section in sections
+    ]
+    question_choices = [
+        (str(question.pk), f"{question.order_index}. {question.prompt_content[:60]}")
+        for question in questions
+    ]
+    question_choices = [("", "Ninguna")] + question_choices
+
+    def media_form(media):
+        return ExamMediaForm(
+            prefix=f"media-{media.pk}",
+            initial={
+                "media_id": media.pk,
+                "section": str(media.section_id) if media.section_id else "",
+                "question": str(media.question_id) if media.question_id else "",
+                "media_type": media.media_type,
+                "title": media.title,
+                "url": media.url,
+            },
+            section_choices=section_choices,
+            question_choices=question_choices,
+        )
+
+    media_rows = list(
+        exam.media.select_related("section", "question").order_by("order_index", "pk")
+    )
+    for row in section_rows:
+        row["media"] = [
+            {"media": media, "form": media_form(media)}
+            for media in media_rows
+            if media.section_id == row["section"].pk
+        ]
+    for row in question_rows:
+        row["media"] = [
+            {"media": media, "form": media_form(media)}
+            for media in media_rows
+            if media.question_id == row["question"].pk
+        ]
+    general_media = [
+        {"media": media, "form": media_form(media)}
+        for media in media_rows
+        if media.section_id is None and media.question_id is None
+    ]
+    rostered_ids = set(
+        exam.roster_entries.values_list("cedula_id", flat=True)
+    )
+    available_students = [
+        student
+        for student in Student.objects.exclude(id_number__isnull=True)
+        if student.id_number not in rostered_ids
+    ]
+    roster_entries = list(
+        exam.roster_entries.select_related("cedula").order_by("cedula__last_name", "cedula__first_name")
+    )
+
+    context = {
+        "exam": exam,
+        "now": timezone.now(),
+        "question_rows": question_rows,
+        "question_count": len(questions),
+        "submissions": submissions,
+        "sections": sections,
+        "section_rows": section_rows,
+        "section_form": ExamSectionForm(),
+        "question_form": QuestionForm(section_choices=section_choices),
+        "media_form": ExamMediaForm(
+            section_choices=section_choices,
+            question_choices=question_choices,
+        ),
+        "general_media": general_media,
+        "available_students": available_students,
+        "roster_entries": roster_entries,
+        "monitor_url": reverse("assessments:exam_monitor_api", args=[exam.pk]),
+        "stats_url": (
+            f"{reverse('assessments:educator_stats')}?classic=1&exam={exam.pk}"
+        ),
+        "pending_submissions": [
+            submission
+            for submission in submissions
+            if submission.status == SubmissionStatus.SUBMITTED
+        ],
+        "roster_groups": _roster_groups(exam),
+        "total_points": total_points,
+        "public_url": public_url,
+        "roster_count": exam.roster_entries.count(),
+        "submission_count": len(submissions),
+        "submitted_count": sum(
+            1
+            for submission in submissions
+            if submission.status == SubmissionStatus.SUBMITTED
+        ),
+        "in_progress_count": sum(
+            1
+            for submission in submissions
+            if submission.status == SubmissionStatus.IN_PROGRESS
+        ),
+        "graded_count": sum(
+            1
+            for submission in submissions
+            if submission.status == SubmissionStatus.GRADED
+        ),
+    }
+    return render(request, "educator/exam_detail.html", context)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_toggle_lock(request, pk):
+    exam = get_object_or_404(
+        Exam,
+        pk=pk,
+        creator=request.user,
+    )
+    should_lock = not exam.is_manually_locked
+    try:
+        exam, closed_count = set_exam_lock(
+            exam=exam,
+            actor=request.user,
+            locked=should_lock,
+        )
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        if should_lock:
+            messages.success(
+                request,
+                f"Evaluación bloqueada. {closed_count} intento"
+                f"{'s' if closed_count != 1 else ''} en curso enviado"
+                f"{'s' if closed_count != 1 else ''}.",
+            )
+        else:
+            messages.success(
+                request,
+                "Evaluación desbloqueada. Los intentos iniciados siguen enviados.",
+            )
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def section_create(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    form = ExamSectionForm(request.POST)
+    if form.is_valid():
+        try:
+            create_section(
+                exam=exam,
+                educator=request.user,
+                title=form.cleaned_data["title"],
+                description=form.cleaned_data["description"],
+            )
+        except (InvalidExam, OperationNotAllowed) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Sección agregada.")
+    else:
+        messages.error(request, "Revisa los datos de la sección.")
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def section_update(request, pk):
+    section = get_object_or_404(
+        ExamSection,
+        pk=pk,
+        exam__creator=request.user,
+    )
+    form = ExamSectionForm(request.POST, prefix=f"section-{pk}")
+    if form.is_valid():
+        try:
+            update_section(
+                section=section,
+                educator=request.user,
+                title=form.cleaned_data["title"],
+                description=form.cleaned_data["description"],
+            )
+        except (InvalidExam, OperationNotAllowed) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Sección actualizada.")
+    else:
+        messages.error(request, "Revisa los datos de la sección.")
+    return redirect("assessments:exam_detail", pk=section.exam_id)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def section_delete(request, pk):
+    section = get_object_or_404(
+        ExamSection,
+        pk=pk,
+        exam__creator=request.user,
+    )
+    try:
+        delete_section(section=section, educator=request.user)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Sección eliminada; su contenido se movió a General.")
+    return redirect("assessments:exam_detail", pk=section.exam_id)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def section_reorder(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    ordered_ids = [value for value in request.POST.get("order", "").split(",") if value]
+    try:
+        reorder_sections(exam=exam, educator=request.user, ordered_ids=ordered_ids)
+    except (InvalidExam, OperationNotAllowed) as exc:
+        messages.error(request, str(exc))
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def question_create(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    form = QuestionForm(
+        request.POST,
+        section_choices=_section_choices(exam),
+    )
+    if form.is_valid():
+        payload = form.question_data()
+        payload["section_id"] = request.POST.get("section") or None
+        try:
+            create_question(
+                exam=exam,
+                educator=request.user,
+                section=payload["section_id"],
+                question_data=payload,
+            )
+        except (InvalidExam, OperationNotAllowed) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Pregunta agregada.")
+    else:
+        messages.error(request, "Revisa los datos de la pregunta.")
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def question_update(request, pk):
+    question = get_object_or_404(
+        Question,
+        pk=pk,
+        exam__creator=request.user,
+    )
+    form = QuestionForm(
+        request.POST,
+        prefix=f"question-{pk}",
+        section_choices=_section_choices(question.exam),
+    )
+    if form.is_valid():
+        payload = form.question_data()
+        payload["section_id"] = request.POST.get(f"question-{pk}-section") or None
+        try:
+            update_question(
+                question=question,
+                educator=request.user,
+                section=payload["section_id"],
+                question_data=payload,
+            )
+        except (InvalidExam, OperationNotAllowed) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Pregunta actualizada.")
+    else:
+        messages.error(request, "Revisa los datos de la pregunta.")
+    return redirect("assessments:exam_detail", pk=question.exam_id)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def question_delete(request, pk):
+    question = get_object_or_404(
+        Question,
+        pk=pk,
+        exam__creator=request.user,
+    )
+    try:
+        delete_question(question=question, educator=request.user)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Pregunta eliminada.")
+    return redirect("assessments:exam_detail", pk=question.exam_id)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def question_reorder(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    ordered_ids = [value for value in request.POST.get("order", "").split(",") if value]
+    try:
+        reorder_questions(exam=exam, educator=request.user, ordered_ids=ordered_ids)
+    except (InvalidExam, OperationNotAllowed) as exc:
+        messages.error(request, str(exc))
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def media_create(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    form = ExamMediaForm(
+        request.POST,
+        request.FILES,
+        section_choices=_section_choices(exam),
+        question_choices=[
+            (str(question.pk), f"{question.order_index}. {question.prompt_content[:60]}")
+            for question in exam.questions.all()
+        ],
+    )
+    if form.is_valid():
+        try:
+            create_media(
+                exam=exam,
+                educator=request.user,
+                section_id=form.cleaned_data["section"] or None,
+                question_id=form.cleaned_data["question"] or None,
+                media_type=form.cleaned_data["media_type"],
+                title=form.cleaned_data["title"],
+                url=form.cleaned_data["url"],
+                uploaded_file=form.cleaned_data.get("file"),
+            )
+        except (InvalidExam, OperationNotAllowed) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Material multimedia agregado.")
+    else:
+        messages.error(request, "Revisa los datos del material multimedia.")
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def media_update(request, pk):
+    media = get_object_or_404(
+        ExamMedia,
+        pk=pk,
+        exam__creator=request.user,
+    )
+    form = ExamMediaForm(
+        request.POST,
+        request.FILES,
+        prefix=f"media-{pk}",
+        section_choices=_section_choices(media.exam),
+        question_choices=[
+            (str(question.pk), f"{question.order_index}. {question.prompt_content[:60]}")
+            for question in media.exam.questions.all()
+        ],
+    )
+    if form.is_valid():
+        try:
+            update_media(
+                media=media,
+                educator=request.user,
+                title=form.cleaned_data["title"],
+                url=form.cleaned_data["url"],
+                uploaded_file=form.cleaned_data.get("file"),
+            )
+        except OperationNotAllowed as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Material multimedia actualizado.")
+    else:
+        messages.error(request, "Revisa los datos del material multimedia.")
+    return redirect("assessments:exam_detail", pk=media.exam_id)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def media_delete(request, pk):
+    media = get_object_or_404(
+        ExamMedia,
+        pk=pk,
+        exam__creator=request.user,
+    )
+    try:
+        delete_media(media=media, educator=request.user)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Material multimedia eliminado.")
+    return redirect("assessments:exam_detail", pk=media.exam_id)
+
+
+@role_required(UserRole.EDUCATOR)
+def exam_monitor_api(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    response = JsonResponse(_monitor_payload(exam))
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def roster_assign(request, pk):
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    student = get_object_or_404(Student, pk=request.POST.get("student_id"))
+    try:
+        _, created = assign_roster(actor=request.user, exam=exam, student=student)
+    except (InvalidExam, OperationNotAllowed) as exc:
+        messages.error(request, str(exc))
+    else:
+        message = "Estudiante agregado al examen." if created else "El estudiante ya estaba en el examen."
+        messages.success(request, message)
+    return redirect("assessments:exam_detail", pk=exam.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def roster_remove(request, pk):
+    entry = get_object_or_404(
+        ExamList,
+        pk=pk,
+        exam__creator=request.user,
+    )
+    try:
+        remove_roster(actor=request.user, entry=entry)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Estudiante retirado del examen.")
+    return redirect("assessments:exam_detail", pk=entry.exam_id)
+
+
+@role_required(UserRole.ADMIN, UserRole.EDUCATOR)
+@require_POST
+def student_save(request):
+    raw_id = request.POST.get("student_id")
+    if not raw_id:
+        for key in request.POST:
+            if key.startswith("student-") and key.endswith("-student_id"):
+                raw_id = request.POST.get(key)
+                break
+    prefix = f"student-{raw_id}" if raw_id else None
+    form = StudentForm(request.POST, prefix=prefix)
+    student = None
+    if raw_id:
+        student = Student.objects.filter(pk=raw_id).first()
+    if form.is_valid():
+        try:
+            save_student(
+                actor=request.user,
+                student=student,
+                id_number=form.cleaned_data["id_number"],
+                first_name=form.cleaned_data["first_name"],
+                last_name=form.cleaned_data["last_name"],
+                grade=form.cleaned_data["grade"],
+                section=form.cleaned_data["section"],
+            )
+        except (InvalidExam, OperationNotAllowed) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Estudiante guardado.")
+    else:
+        messages.error(request, "Revisa los datos del estudiante.")
+
+    grade = (form.cleaned_data.get("grade") or "").strip() if form.is_valid() else ""
+    section = (form.cleaned_data.get("section") or "").strip() if form.is_valid() else ""
+    return redirect(f"{reverse('assessments:roster')}?grade={grade}&section={section}")
+
+
+@role_required(UserRole.ADMIN, UserRole.EDUCATOR)
+@require_POST
+def student_delete(request, pk):
+    student = get_object_or_404(Student, pk=pk)
+    grade = student.grade
+    section = student.section
+    try:
+        delete_student(actor=request.user, student=student)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Estudiante eliminado.")
+    return redirect(f"{reverse('assessments:roster')}?grade={grade}&section={section}")
+
+
+@role_required(UserRole.EDUCATOR)
+def submission_grade(request, pk, submission_id):
+    exam = get_object_or_404(
+        Exam,
+        pk=pk,
+        creator=request.user,
+    )
+    close_expired_submissions(exam=exam)
+    submission = get_object_or_404(
+        Submission.objects.select_related("student", "exam"),
+        pk=submission_id,
+        exam=exam,
+    )
+    if submission.status == SubmissionStatus.IN_PROGRESS:
+        messages.error(request, "Esta entrega aún está en curso.")
+        return redirect("assessments:exam_detail", pk=exam.pk)
+
+    total_points = (
+        exam.questions.aggregate(total=Sum("max_points"))["total"]
+        or Decimal("0")
+    )
+    answers = {
+        answer.question_id: answer
+        for answer in submission.answers.all()
+    }
+    answer_rows = []
+    for index, question in enumerate(exam.questions.all(), start=1):
+        answer = answers.get(question.pk)
+        response_payload = (
+            answer.student_response_payload if answer is not None else {}
+        )
+        answer_rows.append(
+            {
+                "number": index,
+                "question": question,
+                "response": response_display(
+                    question.question_type,
+                    question.correct_answer_payload,
+                    response_payload,
+                ),
+                "has_response": bool(response_value(response_payload)),
+                "correct_answer": correct_answer_display(
+                    question.question_type,
+                    question.correct_answer_payload,
+                ),
+            }
+        )
+
+    form = GradeSubmissionForm(
+        request.POST or None,
+        initial={
+            "final_score": submission.final_score,
+            "feedback": submission.feedback,
+        },
+        max_score=total_points,
+    )
+
+    if request.method == "POST" and form.is_valid():
+        try:
+            grade_submission(
+                submission=submission,
+                educator=request.user,
+                score=form.cleaned_data["final_score"],
+                feedback=form.cleaned_data["feedback"],
+            )
+        except (InvalidGrade, OperationNotAllowed) as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "Calificación guardada.")
+            return redirect("assessments:exam_detail", pk=exam.pk)
+
+    context = {
+        "exam": exam,
+        "submission": submission,
+        "answer_rows": answer_rows,
+        "form": form,
+        "total_points": total_points,
+    }
+    return render(request, "educator/submission_grade.html", context)
+
+
+def _find_exam(link_token):
+    return Exam.objects.filter(link_token=link_token).first()
+
+
+def _render_unavailable(request, message, exam=None, status=410):
+    return render(
+        request,
+        "student/unavailable.html",
+        {"message": message, "exam": exam},
+        status=status,
+    )
+
+
+def _complete_url(exam):
+    return reverse(
+        "assessments:student_complete",
+        args=[exam.link_token],
+    )
+
+
+def _answers_from_request(request):
+    try:
+        data = json.loads(request.body.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise InvalidAnswer("El contenido JSON no es válido.") from exc
+
+    if not isinstance(data, dict):
+        raise InvalidAnswer("El contenido JSON no es válido.")
+
+    answers = data.get("answers", {})
+    if not isinstance(answers, dict):
+        raise InvalidAnswer("Las respuestas deben enviarse como un objeto.")
+    return answers
+
+
+def _unavailable_reason(exam):
+    if exam.state == ExamState.DRAFT:
+        return "Esta evaluación todavía no ha sido publicada."
+    if exam.state == ExamState.CLOSED:
+        return "Esta evaluación ha finalizado."
+    if exam.is_manually_locked:
+        return "El docente ha bloqueado esta evaluación."
+    if timezone.now() < exam.start_window:
+        return "Esta evaluación todavía no ha comenzado."
+    return "Esta evaluación ha finalizado."
+
+
+@never_cache
+def student_entry(request, link_token):
+    exam = _find_exam(link_token)
+    if exam is None:
+        return _render_unavailable(
+            request,
+            "Este enlace de evaluación no es válido.",
+            status=404,
+        )
+
+    existing_submission = get_session_submission(request.session, exam)
+    if existing_submission is not None:
+        if existing_submission.status != SubmissionStatus.IN_PROGRESS:
+            return redirect("assessments:student_complete", link_token=exam.link_token)
+        if not ensure_attempt_open_state(existing_submission):
+            messages.info(
+                request,
+                "Tu intento fue enviado. La evaluación ya no está disponible.",
+            )
+            return redirect("assessments:student_complete", link_token=exam.link_token)
+        return redirect("assessments:student_take", link_token=exam.link_token)
+
+    if not exam.is_active:
+        return _render_unavailable(
+            request,
+            _unavailable_reason(exam),
+            exam=exam,
+        )
+
+    if not exam.questions.exists():
+        return _render_unavailable(
+            request,
+            "Esta evaluación todavía no tiene preguntas.",
+            exam=exam,
+        )
+
+    form = CedulaForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            start_attempt(
+                exam=exam,
+                cedula=form.cleaned_data["cedula"],
+                session=request.session,
+            )
+        except ExamUnavailable as exc:
+            form.add_error(None, str(exc))
+        except RosterAccessDenied as exc:
+            form.add_error("cedula", str(exc))
+        else:
+            messages.success(
+                request,
+                "Tu intento ha comenzado. El cronómetro está en marcha.",
+            )
+            return redirect("assessments:student_take", link_token=exam.link_token)
+
+    return render(
+        request,
+        "student/entry.html",
+        {"exam": exam, "form": form},
+    )
+
+
+@never_cache
+def student_take(request, link_token):
+    exam = _find_exam(link_token)
+    if exam is None:
+        return _render_unavailable(
+            request,
+            "Este enlace de evaluación no es válido.",
+            status=404,
+        )
+
+    submission = get_session_submission(request.session, exam)
+    if submission is None:
+        return redirect("assessments:student_entry", link_token=exam.link_token)
+
+    if submission.status != SubmissionStatus.IN_PROGRESS:
+        return redirect("assessments:student_complete", link_token=exam.link_token)
+
+    if not ensure_attempt_open_state(submission):
+        messages.info(
+            request,
+            "Se agotó el tiempo. Tus respuestas guardadas fueron enviadas.",
+        )
+        return redirect("assessments:student_complete", link_token=exam.link_token)
+
+    questions = list(exam.questions.all())
+    if not questions:
+        close_attempt(submission)
+        messages.info(request, "Esta evaluación no tiene preguntas y fue cerrada.")
+        return redirect("assessments:student_complete", link_token=exam.link_token)
+
+    answer_map = {
+        answer.question_id: answer
+        for answer in submission.answers.all()
+    }
+    media_rows = list(exam.media.select_related("section", "question"))
+    question_rows = []
+    for index, question in enumerate(questions, start=1):
+        answer = answer_map.get(question.pk)
+        payload = question.correct_answer_payload or {}
+        ui_type = str(payload.get("ui_type") or "").strip().lower()
+        type_display = question.get_question_type_display()
+        if question.question_type == QuestionType.MULTIPLE_CHOICE:
+            if choice_is_multi(payload):
+                ui_type = ui_type or "multiple"
+                type_display = "Selección múltiple"
+            else:
+                ui_type = ui_type or "simple"
+                type_display = "Selección simple"
+        elif question.question_type == QuestionType.SHORT_ANSWER and ui_type == "fill":
+            type_display = "Rellenar espacios"
+        elif question.question_type == QuestionType.ESSAY and ui_type == "dragdrop":
+            type_display = "Arrastrar y soltar"
+        elif question.question_type == QuestionType.ESSAY and ui_type == "matching":
+            type_display = "Emparejamiento"
+
+        row_data = {
+            "id": question.pk,
+            "number": index,
+            "type": question.question_type,
+            "ui_type": ui_type,
+            "type_display": type_display,
+            "prompt": question.prompt_content,
+            "max_points": question.max_points,
+            "section_id": question.section_id,
+            "section_title": question.section.title if question.section_id else "General",
+            "media": [
+                media for media in media_rows if media.question_id == question.pk
+            ],
+            "options": choice_options(question.correct_answer_payload)
+            if question.question_type == QuestionType.MULTIPLE_CHOICE
+            else [],
+            "value": response_value(
+                answer.student_response_payload if answer is not None else {}
+            ),
+        }
+        
+        # Pass ui_type for essay/short variants so the student template renders the right control
+            
+        # Add dragdrop data
+        if ui_type == "dragdrop":
+            items = payload.get("items", [])
+            targets = payload.get("targets", [])
+            saved_mapping = {}
+            if answer and answer.student_response_payload:
+                try:
+                    saved_mapping = answer.student_response_payload.get("value", {})
+                    if isinstance(saved_mapping, str):
+                        saved_mapping = json.loads(saved_mapping)
+                except (json.JSONDecodeError, AttributeError):
+                    saved_mapping = {}
+            if not isinstance(saved_mapping, dict):
+                saved_mapping = {}
+
+            if not items or not targets:
+                # Creator stores dragdrop as pairs {left,right}; normalize for the student UI.
+                pairs = _api_pair_rows(payload.get("pairs"))
+                items = [
+                    {"id": f"i{idx}", "text": pair["left"]}
+                    for idx, pair in enumerate(pairs, start=1)
+                    if pair.get("left")
+                ]
+                targets = [
+                    {"id": f"t{idx}", "label": pair["right"]}
+                    for idx, pair in enumerate(pairs, start=1)
+                    if pair.get("right")
+                ]
+                # Map saved legacy shape (item->target text/label) to normalized ids.
+                normalized_mapping = {}
+                text_to_target = {str(t["label"]).strip(): t["id"] for t in targets}
+                text_to_item = {str(i["text"]).strip(): i["id"] for i in items}
+                for k, v in saved_mapping.items():
+                    target_id = text_to_target.get(str(k).strip(), str(k).strip())
+                    item_id = text_to_item.get(str(v).strip(), str(v).strip())
+                    if target_id and item_id:
+                        normalized_mapping[target_id] = item_id
+                saved_mapping = normalized_mapping
+
+            filled_items = {}
+            for target_id, item_id in saved_mapping.items():
+                for item in items:
+                    if item.get("id") == item_id:
+                        filled_items[target_id] = item
+                        break
+
+            row_data["dragdrop_items"] = items
+            row_data["dragdrop_targets"] = [
+                {**target, "filled_item": filled_items.get(target.get("id"))}
+                for target in targets
+            ]
+
+        # Add matching data
+        elif ui_type == "matching":
+            pairs = _api_pair_rows(payload.get("pairs"))
+            items_a = [
+                {"id": f"a{idx}", "text": pair["left"]}
+                for idx, pair in enumerate(pairs, start=1)
+                if pair.get("left")
+            ]
+            items_b = [
+                {"id": f"b{idx}", "text": pair["right"]}
+                for idx, pair in enumerate(pairs, start=1)
+                if pair.get("right")
+            ]
+
+            row_data["matching_items_a"] = items_a
+            row_data["matching_items_b"] = items_b
+
+        # Add fill-in-the-blank data
+        elif question.question_type == QuestionType.SHORT_ANSWER and ui_type == "fill":
+            raw_options = payload.get("options") or []
+            options = []
+            for index, raw_option in enumerate(raw_options):
+                if isinstance(raw_option, dict):
+                    text = str(raw_option.get("text") or "").strip()
+                else:
+                    text = str(raw_option).strip()
+                if text:
+                    options.append({"key": option_letter(index), "text": text})
+            row_data["options"] = options
+        
+        question_rows.append(row_data)
+    section_rows = [
+        {
+            "section": section,
+            "media": [media for media in media_rows if media.section_id == section.pk],
+        }
+        for section in exam.sections.order_by("order_index", "pk")
+    ]
+
+    now = timezone.now()
+    deadline = effective_deadline(submission)
+    total_points = (
+        exam.questions.aggregate(total=Sum("max_points"))["total"]
+        or Decimal("0")
+    )
+    context = {
+        "exam": exam,
+        "submission": submission,
+        "question_rows": question_rows,
+        "section_rows": section_rows,
+        "general_media": [
+            media
+            for media in media_rows
+            if media.section_id is None and media.question_id is None
+        ],
+        "question_count": len(question_rows),
+        "answered_count": sum(1 for row in question_rows if row["value"]),
+        "total_points": total_points,
+        "deadline": deadline,
+        "remaining_seconds": seconds_remaining(submission, now),
+        "heartbeat_url": reverse(
+            "assessments:student_heartbeat",
+            args=[exam.link_token],
+        ),
+        "submit_url": reverse(
+            "assessments:student_submit",
+            args=[exam.link_token],
+        ),
+        "complete_url": _complete_url(exam),
+        "local_storage_key": f"examDraft:{submission.pk}",
+        "server_saved_at": submission.last_activity_at.isoformat() if submission.last_activity_at else "",
+    }
+    return render(request, "student/take.html", context)
+
+
+@require_POST
+def student_heartbeat(request, link_token):
+    exam = _find_exam(link_token)
+    if exam is None:
+        return JsonResponse({"error": "Este enlace de evaluación no es válido."}, status=404)
+
+    submission = get_session_submission(request.session, exam)
+    if submission is None:
+        return JsonResponse(
+            {"error": "Inicia la evaluación antes de guardar respuestas."},
+            status=403,
+        )
+
+    if submission.status != SubmissionStatus.IN_PROGRESS:
+        return JsonResponse(
+            {
+                "status": submission.status,
+                "redirect": _complete_url(exam),
+            }
+        )
+
+    try:
+        answers = _answers_from_request(request)
+        saved_count, submission = save_answers(
+            submission_id=submission.pk,
+            answers=answers,
+        )
+    except AttemptClosed:
+        submission.refresh_from_db()
+        return JsonResponse(
+            {
+                "status": submission.status,
+                "closed": True,
+                "redirect": _complete_url(exam),
+            },
+            status=409,
+        )
+    except AttemptNotFound:
+        return JsonResponse(
+            {"error": "No se pudo encontrar este intento."},
+            status=410,
+        )
+    except InvalidAnswer as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    now = timezone.now()
+    return JsonResponse(
+        {
+            "status": submission.status,
+            "saved": saved_count,
+            "remaining_seconds": seconds_remaining(submission, now),
+            "deadline": effective_deadline(submission).isoformat(),
+            "server_time": now.isoformat(),
+        }
+    )
+
+
+@require_POST
+def student_submit(request, link_token):
+    exam = _find_exam(link_token)
+    if exam is None:
+        return JsonResponse({"error": "Este enlace de evaluación no es válido."}, status=404)
+
+    submission = get_session_submission(request.session, exam)
+    if submission is None:
+        return JsonResponse(
+            {"error": "Inicia la evaluación antes de enviarla."},
+            status=403,
+        )
+
+    if submission.status != SubmissionStatus.IN_PROGRESS:
+        return JsonResponse(
+            {
+                "status": submission.status,
+                "redirect": _complete_url(exam),
+            }
+        )
+
+    try:
+        answers = _answers_from_request(request)
+        submission = submit_attempt(
+            submission_id=submission.pk,
+            answers=answers,
+        )
+    except AttemptNotFound:
+        return JsonResponse(
+            {"error": "No se pudo encontrar este intento."},
+            status=410,
+        )
+    except InvalidAnswer as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    return JsonResponse(
+        {
+            "status": submission.status,
+            "redirect": _complete_url(exam),
+        }
+    )
+
+
+@never_cache
+def student_complete(request, link_token):
+    exam = _find_exam(link_token)
+    if exam is None:
+        return _render_unavailable(
+            request,
+            "Este enlace de evaluación no es válido.",
+            status=404,
+        )
+
+    submission = get_session_submission(request.session, exam)
+    if submission is None:
+        return redirect("assessments:student_entry", link_token=exam.link_token)
+
+    if submission.status == SubmissionStatus.IN_PROGRESS:
+        if ensure_attempt_open_state(submission):
+            return redirect("assessments:student_take", link_token=exam.link_token)
+
+    total_points = (
+        exam.questions.aggregate(total=Sum("max_points"))["total"]
+        or Decimal("0")
+    )
+    context = {
+        "exam": exam,
+        "submission": submission,
+        "total_points": total_points,
+    }
+    return render(request, "student/complete.html", context)
+
+
+@role_required(UserRole.ADMIN, UserRole.EDUCATOR)
+def roster_view(request, grade=None, section=None):
+    assigned_groups = _educator_assigned_groups(request.user) if request.user.role == UserRole.EDUCATOR else None
+    allowed_pairs = (
+        {(g.grade, g.section) for g in assigned_groups}
+        if assigned_groups
+        else None
+    )
+    allowed_groups_list = (
+        [(g.level, g.grade, g.section) for g in assigned_groups]
+        if assigned_groups
+        else None
+    )
+
+    first_student = Student.objects.order_by("grade", "section").first()
+    if assigned_groups and first_student:
+        first_student = (
+            Student.objects.filter(
+                grade__in=[g.grade for g in assigned_groups],
+                section__in=[g.section for g in assigned_groups],
+            )
+            .order_by("grade", "section")
+            .first()
+        )
+    selected_grade = (
+        grade
+        or request.GET.get("grade", "").strip()
+        or (first_student.grade if first_student else "")
+    )
+    selected_section = (
+        section
+        or request.GET.get("section", "").strip()
+        or (first_student.section if first_student else "")
+    )
+
+    if allowed_pairs and (selected_grade, selected_section) not in allowed_pairs:
+        if assigned_groups:
+            first_assigned = assigned_groups[0]
+            selected_grade = first_assigned.grade
+            selected_section = first_assigned.section
+        else:
+            selected_grade = ""
+            selected_section = ""
+
+    db_students = list(
+        Student.objects.filter(
+            grade__iexact=selected_grade, section__iexact=selected_section
+        )
+    )
+    students_data = [
+        {
+            "index_str": f"{idx:02d}",
+            "student": st,
+            "name": st.full_name,
+            "id_number": st.id_number_display,
+            "status_key": "active" if st.id_number else "pending",
+            "form": StudentForm(
+                prefix=f"student-{st.pk}",
+                allowed_groups=allowed_groups_list,
+                initial={
+                    "student_id": st.pk,
+                    "id_number": st.id_number_display,
+                    "first_name": st.first_name,
+                    "last_name": st.last_name,
+                    "grade": st.grade,
+                    "section": st.section,
+                }
+            ),
+        }
+        for idx, st in enumerate(db_students, start=1)
+    ]
+    total_count = len(students_data)
+    active_count = sum(1 for row in students_data if row["status_key"] == "active")
+    pending_count = total_count - active_count
+
+    if assigned_groups:
+        sections_by_year = _sections_by_year(groups=assigned_groups)
+        grade_options = []
+        for level, grades in academic_grade_choices():
+            filtered_grades = [(g, g) for g in dict(grades).keys() if any(g == ag.grade for ag in assigned_groups)]
+            if filtered_grades:
+                grade_options.append((level, filtered_grades))
+        section_options = sorted(
+            {
+                section
+                for sections in sections_by_year.values()
+                for section in sections
+            }
+        )
+    else:
+        sections_by_year = _sections_by_year()
+        grade_options = academic_grade_choices()
+        section_options = sorted(
+            {
+                section
+                for sections in sections_by_year.values()
+                for section in sections
+            }
+        )
+
+    context = {
+        "selected_grade": selected_grade,
+        "selected_section": selected_section,
+        "students": students_data,
+        "student_form": StudentForm(
+            allowed_groups=allowed_groups_list,
+            initial={"grade": selected_grade, "section": selected_section}
+        ),
+        "grade_options": grade_options,
+        "section_options": section_options,
+        "total_count": total_count,
+        "active_count": active_count,
+        "pending_count": pending_count,
+        "educator_has_assigned_groups": bool(assigned_groups),
+    }
+    return render(request, "staff/roster.html", context)
+
+
+@role_required(UserRole.ADMIN, UserRole.EDUCATOR)
+@require_POST
+def roster_add(request):
+    assigned_groups = _educator_assigned_groups(request.user) if request.user.role == UserRole.EDUCATOR else None
+    allowed_pairs = (
+        {(g.grade, g.section) for g in assigned_groups}
+        if assigned_groups
+        else None
+    )
+
+    first_student = Student.objects.order_by("grade", "section").first()
+    if assigned_groups and first_student:
+        first_student = (
+            Student.objects.filter(
+                grade__in=[g.grade for g in assigned_groups],
+                section__in=[g.section for g in assigned_groups],
+            )
+            .order_by("grade", "section")
+            .first()
+        )
+    grade = request.POST.get("grade", "").strip()
+    section = request.POST.get("section", "").strip()
+    if not grade and first_student:
+        grade = first_student.grade
+    if not section and first_student:
+        section = first_student.section
+
+    if allowed_pairs and (grade, section) not in allowed_pairs:
+        messages.error(request, "No tienes permiso para agregar estudiantes a ese año y sección.")
+        return redirect(
+            f"{reverse('assessments:roster')}?grade={grade}&section={section}"
+        )
+
+    first_name = request.POST.get("first_name", "").strip()
+    last_name = request.POST.get("last_name", "").strip()
+    if not first_name:
+        name = request.POST.get("name", "").strip()
+        parts = name.split(" ", 1)
+        first_name = parts[0] if parts else ""
+        last_name = parts[1] if len(parts) > 1 else ""
+
+    try:
+        save_student(
+            actor=request.user,
+            id_number=request.POST.get("id_number", ""),
+            first_name=first_name,
+            last_name=last_name,
+            grade=grade,
+            section=section,
+        )
+    except (InvalidExam, OperationNotAllowed) as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Estudiante guardado.")
+    return redirect(
+        f"{reverse('assessments:roster')}?grade={grade}&section={section}"
+    )

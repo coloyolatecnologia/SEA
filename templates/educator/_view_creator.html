@@ -1,0 +1,251 @@
+<section id="view-creator" class="view-section bg-white min-h-full p-6 lg:p-8 pb-20"
+         data-save-url="{% url 'assessments:exam_save_api' %}"
+         data-deploy-url="{% url 'assessments:exam_deploy' 0 %}"
+         data-detail-url="{% url 'assessments:exam_detail' 0 %}"
+         data-today="{% now 'Y-m-d' %}">
+    {{ sections_by_year|json_script:"creator-sections-by-grade" }}
+    <style>
+        body:not(.student-mode) .student-only { display: none !important; }
+        .student-mode .teacher-only,
+        .student-mode .answer-key-indicator { display: none !important; }
+        .student-mode .teacher-editable-field {
+            pointer-events: none;
+            background-color: #fafafa;
+        }
+        .student-mode .student-answer-field {
+            pointer-events: auto !important;
+            background-color: #fff !important;
+        }
+        .student-mode .creator-header-title { display: none; }
+        .student-mode .creator-student-banner { display: flex !important; }
+        .creator-student-banner { display: none; }
+        .creator-question-card { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+        .creator-question-card:focus-within { border-color: #a1a1aa; }
+        .creator-option-row {
+            border: 0 !important;
+            border-color: transparent !important;
+            background-color: #f4f4f5 !important;
+        }
+        .creator-option-row:focus-within {
+            background-color: #ffffff !important;
+            box-shadow: 0 0 0 2px #d4d4d8 !important;
+        }
+        .creator-question-card [data-prompt],
+        .creator-question-card [data-media-kind],
+        .creator-question-card [data-media-url],
+        .creator-question-card [data-media-caption] {
+            border-color: transparent !important;
+            background-color: #f4f4f5 !important;
+        }
+        .creator-question-card [data-prompt]:focus,
+        .creator-question-card [data-media-kind]:focus,
+        .creator-question-card [data-media-url]:focus,
+        .creator-question-card [data-media-caption]:focus {
+            background-color: #ffffff !important;
+            box-shadow: 0 0 0 2px #d4d4d8 !important;
+            border-color: transparent !important;
+        }
+        .creator-option-row.is-correct { border-color: #16a34a !important; background-color: #f0fdf4 !important; }
+        .creator-option-correct-badge { display: none; }
+        .creator-option-row.is-correct .creator-option-correct-badge { display: inline-flex; }
+        .student-mode .creator-option-row.is-correct { border-color: #e5e5e5; background-color: #fff; }
+    </style>
+
+    <div class="max-w-7xl mx-auto space-y-5">
+        <div class="flex flex-wrap justify-between items-start gap-4 border-b border-neutral-200 pb-4">
+            <div class="min-w-0">
+                <h2 class="creator-header-title text-2xl font-black text-neutral-900 tracking-tight">Creador de Exámenes</h2>
+                <p class="creator-header-title text-xs text-neutral-500 mt-0.5">Diseña la evaluación por secciones, con ocho tipos de pregunta y simulación del estudiante.</p>
+                <div class="creator-student-banner items-center gap-2 mt-1">
+                    <span class="bg-amber-100 text-amber-800 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full">Modo Estudiante</span>
+                    <span class="text-xs text-neutral-500">La vista se actualiza en tiempo real con lo que configuraste.</span>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+                <button type="button" data-action="toggle-simulation" class="student-only bg-neutral-900 text-white text-xs font-bold px-3.5 py-2 rounded-lg hover:bg-neutral-800 transition-colors flex items-center gap-2">
+                    <i class="fa-solid fa-arrow-left"></i> Volver al docente
+                </button>
+            </div>
+        </div>
+
+        <div id="creator-feedback" class="hidden text-xs font-bold px-3.5 py-2.5 rounded-lg border" role="status"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+            <div class="lg:col-span-8 space-y-5 min-w-0">
+                <div id="creator-sections" class="space-y-5"></div>
+
+                <div class="teacher-only relative">
+                    <button type="button" data-action="toggle-add-menu" class="w-full py-4 border-2 border-dashed border-neutral-300 hover:border-neutral-900 bg-white rounded-xl text-xs font-bold text-neutral-900 transition-colors flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-plus"></i> Añadir sección o bloque de preguntas
+                    </button>
+                    <div id="creator-add-menu" class="hidden absolute left-0 right-0 bottom-full mb-2 z-30 bg-white border border-neutral-200 rounded-2xl shadow-2xl p-3">
+                        <div class="flex items-center justify-between px-1 pb-2">
+                            <p class="text-[10px] font-black uppercase tracking-widest text-neutral-500">Tipo de bloque</p>
+                            <button type="button" data-action="toggle-add-menu" class="w-6 h-6 rounded-md hover:bg-neutral-100 text-neutral-500" title="Cerrar"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <button type="button" data-action="add-section" data-type="simple" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left">
+                                <i class="fa-solid fa-list-check text-loyola mb-1.5"></i>
+                                <p class="text-[11px] font-bold text-neutral-900 leading-tight">Selección simple</p>
+                            </button>
+                            <button type="button" data-action="add-section" data-type="multiple" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left">
+                                <i class="fa-solid fa-square-check text-loyola mb-1.5"></i>
+                                <p class="text-[11px] font-bold text-neutral-900 leading-tight">Selección múltiple</p>
+                            </button>
+                            <button type="button" data-action="add-section" data-type="truefalse" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left">
+                                <i class="fa-solid fa-toggle-on text-loyola mb-1.5"></i>
+                                <p class="text-[11px] font-bold text-neutral-900 leading-tight">Verdadero / Falso</p>
+                            </button>
+                            <button type="button" data-action="add-section" data-type="short" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left">
+                                <i class="fa-solid fa-pen-clip text-loyola mb-1.5"></i>
+                                <p class="text-[11px] font-bold text-neutral-900 leading-tight">Respuesta corta</p>
+                            </button>
+                            <button type="button" data-action="add-section" data-type="fill" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left">
+                                <i class="fa-solid fa-pen-to-square text-loyola mb-1.5"></i>
+                                <p class="text-[11px] font-bold text-neutral-900 leading-tight">Rellenar espacios</p>
+                            </button>
+                            <button type="button" data-action="add-section" data-type="dragdrop" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left">
+                                <i class="fa-solid fa-arrows-up-down-left-right text-loyola mb-1.5"></i>
+                                <p class="text-[11px] font-bold text-neutral-900 leading-tight">Arrastrar y soltar</p>
+                            </button>
+                            <button type="button" data-action="add-section" data-type="matching" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left">
+                                <i class="fa-solid fa-link text-loyola mb-1.5"></i>
+                                <p class="text-[11px] font-bold text-neutral-900 leading-tight">Emparejamiento</p>
+                            </button>
+                            <button type="button" data-action="add-section" data-type="multimedia" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left">
+                                <i class="fa-solid fa-photo-film text-loyola mb-1.5"></i>
+                                <p class="text-[11px] font-bold text-neutral-900 leading-tight">Multimedia</p>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-4 lg:sticky lg:top-4 space-y-4 min-w-0">
+                <div class="teacher-only bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
+                        <div>
+                            <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Formulario Principal</p>
+                            <h3 class="text-sm font-black text-neutral-900">Configuración de Evaluación</h3>
+                        </div>
+                        <span id="creator-lock-badge" class="hidden text-[10px] font-bold text-neutral-800 bg-neutral-100 border border-neutral-200 px-2 py-0.5 rounded">Fijada</span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5">
+                            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Preguntas</p>
+                            <p class="text-lg font-black text-neutral-900 leading-tight"><span id="creator-total-questions" class="tabular-nums">0</span></p>
+                        </div>
+                        <div class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5">
+                            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Puntos</p>
+                            <p class="text-lg font-black text-neutral-900 leading-tight"><span id="creator-total-points" class="tabular-nums">0</span> <span class="text-xs font-bold text-neutral-500">pts</span></p>
+                        </div>
+                    </div>
+
+                    <div class="space-y-3">
+                        <div>
+                            <label for="creator-subject" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Materia</label>
+                            <select id="creator-subject" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium">
+                                {% for subject in available_subjects %}
+                                    <option value="{{ subject }}">{{ subject }}</option>
+                                {% empty %}
+                                    <option value="">Sin materias asignadas</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label for="creator-title" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Título del Examen</label>
+                            <input type="text" id="creator-title" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 font-semibold focus:outline-none focus:border-neutral-900 bg-white">
+                        </div>
+
+                        <div id="creator-level-container" class="hidden">
+                            <label for="creator-level" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Nivel</label>
+                            <select id="creator-level" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium">
+                                {% for level in academic_levels %}
+                                    <option value="{{ level.level }}">{{ level.level }}</option>
+                                {% empty %}
+                                    <option value="">Sin niveles registrados</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="creator-grade" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Año</label>
+                                <select id="creator-grade" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium">
+                                    <option value="">Seleccione un año</option>
+                                    {% for level in academic_levels %}
+                                        {% for grade in level.grades %}
+                                            <option value="{{ grade.grade }}">{{ grade.grade }}</option>
+                                        {% endfor %}
+                                    {% empty %}
+                                        <option value="">Sin años registrados</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div>
+                                <label for="creator-section" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Sección</label>
+                                <select id="creator-section" disabled class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium disabled:bg-neutral-100 disabled:text-neutral-400 disabled:cursor-not-allowed">
+                                    <option value="">Seleccione un año primero</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="creator-date" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Fecha</label>
+                                <input type="date" id="creator-date" min="{% now 'Y-m-d' %}" value="{% now 'Y-m-d' %}" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium">
+                            </div>
+                            <div>
+                                <label for="creator-duration" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Duración (min)</label>
+                                <input type="number" id="creator-duration" value="45" min="1" step="1" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="creator-token" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Token</label>
+                            <input type="text" id="creator-token" value="Se genera al guardar" readonly class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-neutral-100 font-mono font-bold text-center tracking-widest text-neutral-900 token-underline-red cursor-not-allowed select-all">
+                        </div>
+
+                        <label class="flex items-center gap-2 text-[11px] font-bold text-neutral-700">
+                            <input type="checkbox" id="creator-allow-late" class="rounded border-neutral-300 text-loyola focus:ring-loyola">
+                            Permitir entregas después de la fecha
+                        </label>
+                    </div>
+
+                    <div class="flex items-center gap-2 pt-1">
+                        <button type="button" onclick="creatorSetAllCollapsed(true)" class="flex-1 text-[11px] font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 py-1.5 rounded-lg transition-colors">Colapsar Todo</button>
+                        <button type="button" onclick="creatorSetAllCollapsed(false)" class="flex-1 text-[11px] font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 py-1.5 rounded-lg transition-colors">Expandir Todo</button>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" data-action="save-draft" class="bg-white border border-neutral-300 text-neutral-900 text-xs font-bold py-3 rounded-xl transition-colors flex items-center justify-center gap-2 hover:bg-neutral-50">
+                            <i class="fa-solid fa-floppy-disk"></i> Guardar borrador
+                        </button>
+                        <button type="button" data-action="save-publish" class="bg-loyola hover:bg-red-800 text-white text-xs font-bold py-3 rounded-xl transition-colors flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-paper-plane"></i> Guardar y publicar
+                        </button>
+                    </div>
+                </div>
+
+                <div id="creator-student-panel" class="student-only bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+                    <div class="border-b border-neutral-100 pb-3">
+                        <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Vista del Estudiante</p>
+                        <h3 id="student-exam-title" class="text-sm font-black text-neutral-900">Evaluación sin título</h3>
+                        <p id="student-exam-meta" class="text-[11px] text-neutral-500 mt-0.5">Configura año, sección y fecha.</p>
+                    </div>
+                    <div class="bg-neutral-50 border border-neutral-200 rounded-xl p-3 text-xs font-bold text-neutral-700 flex items-center justify-between">
+                        <span>Respondidas</span>
+                        <span id="student-answer-progress" class="tabular-nums">0 / 0</span>
+                    </div>
+                    <button type="button" data-action="student-submit" class="w-full bg-loyola hover:bg-red-800 text-white text-xs font-bold py-3 rounded-xl transition-colors">
+                        Entregar simulación
+                    </button>
+                    <div id="student-simulation-result" class="hidden bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold p-3 rounded-xl"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>

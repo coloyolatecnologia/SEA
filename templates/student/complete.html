@@ -1,0 +1,42 @@
+{% extends "student/base.html" %}
+{% load static %}
+
+{% block title %}Intento enviado | Loyola Gumilla{% endblock %}
+{% block body_class %}exam-page{% endblock %}
+
+{% block content %}
+<div class="student-shell student-shell-narrow">
+    <section class="card completion-card">
+        <div class="completion-mark" aria-hidden="true">&#10003;</div>
+        <p class="eyebrow">Intento enviado</p>
+        <h1>{{ exam.title }}</h1>
+        {% if submission.is_late %}
+            <p class="lead">Tu entrega se registró como tardía.</p>
+        {% endif %}
+        {% if submission.status == "graded" %}
+            <p class="lead">Tu entrega ha sido calificada.</p>
+            <div class="score-display">
+                <span>{{ submission.final_score }}</span>
+                <small>de {{ total_points }}</small>
+            </div>
+        {% else %}
+            <p class="lead">Recibimos tus respuestas. Tu docente revisará y calificará la entrega.</p>
+            <div class="receipt-row">
+                <span>Estado</span>
+                <strong>{{ submission.get_status_display }}</strong>
+            </div>
+        {% endif %}
+        <div class="receipt-row">
+            <span>Fecha de entrega</span>
+            <strong>{% if submission.submitted_at %}{{ submission.submitted_at|date:"d/m/Y H:i" }} UTC{% else %}Procesando{% endif %}</strong>
+        </div>
+        {% if submission.feedback %}
+            <div class="receipt-row" style="align-items: flex-start;">
+                <span>Retroalimentación</span>
+                <strong style="white-space: pre-line; text-align: right;">{{ submission.feedback }}</strong>
+            </div>
+        {% endif %}
+        <p class="small-note">Puedes cerrar esta ventana. Contacta a tu docente si tienes preguntas sobre el resultado.</p>
+    </section>
+</div>
+{% endblock %}

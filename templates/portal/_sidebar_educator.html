@@ -1,0 +1,37 @@
+{% with current=request.resolver_match.url_name %}
+<aside id="portal-sidebar" class="portal-sidebar w-64 bg-charcoal text-neutral-400 flex flex-col h-full shrink-0 z-30 border-r border-neutral-800">
+    <div class="h-16 flex items-center px-6 border-b border-neutral-800">
+        <div class="bg-loyola text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold text-base mr-3">G</div>
+        <div>
+            <h1 class="text-white font-bold text-sm leading-tight">Loyola Gumilla</h1>
+            <p class="text-[10px] text-neutral-400 font-medium">Portal Docente</p>
+        </div>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto py-6 space-y-1">
+        <p class="px-6 text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-3">Navegación</p>
+        <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('home')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=home'}" id="nav-home" class="w-full flex items-center px-6 py-3 bg-neutral-800 text-white transition-colors text-sm border-l-2 border-loyola font-medium text-left">
+            <i class="fa-solid fa-house w-6 text-center text-loyola mr-2"></i> Inicio
+        </button>
+        <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('creator')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" id="nav-creator" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+            <i class="fa-solid fa-file-pen w-6 text-center text-neutral-500 mr-2"></i> Crear evaluación
+        </button>
+        <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('evaluations')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=evaluations'}" id="nav-evaluations" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+            <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500 mr-2"></i> Evaluaciones
+        </button>
+        <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('stats')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=stats'}" id="nav-stats" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+            <i class="fa-solid fa-chart-simple w-6 text-center text-neutral-500 mr-2"></i> Estadísticas
+        </button>
+        <a href="{% url 'assessments:roster' %}" id="nav-roster" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+            <i class="fa-solid fa-users w-6 text-center text-neutral-500 mr-2"></i> Nómina estudiantil
+        </a>
+    </nav>
+
+    <div class="p-4 border-t border-neutral-800">
+        <div class="bg-neutral-900 rounded-lg p-3 border border-neutral-800">
+            <p class="text-[10px] text-neutral-400 font-medium">Portal Docente</p>
+            <p class="text-xs text-white font-bold mt-0.5">Loyola Gumilla</p>
+        </div>
+    </div>
+</aside>
+{% endwith %}

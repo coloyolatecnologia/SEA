@@ -1,0 +1,249 @@
+<style>
+    .educator-modal { display: none; }
+    .educator-modal.flex { display: flex; }
+    .educator-modal:target:not(.hidden) { display: flex; }
+    .educator-modal.hidden { display: none !important; }
+</style>
+
+<div id="summary-badge-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-3xl p-6 shadow-2xl modal-animate space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
+            <div class="flex items-center gap-2.5">
+                <span id="smodal-dot" class="w-2.5 h-2.5 rounded-full bg-loyola"></span>
+                <div>
+                    <h3 id="smodal-title" class="text-base font-black text-neutral-900">Resumen · {{ active_exam_count|default:0 }} Exámenes En Curso</h3>
+                    <p id="smodal-subtitle" class="text-xs text-neutral-500">Vista rápida con métricas y distribución en tiempo real</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1 bg-neutral-100 p-1 rounded-xl">
+                    <button type="button" onclick="handleSummaryBadgeClick('active')" id="smodal-tab-active" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-colors">{{ active_exam_count|default:0 }} En Curso</button>
+                    <button type="button" onclick="handleSummaryBadgeClick('drafts')" id="smodal-tab-drafts" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-colors">{{ draft_exam_count|default:0 }} Borradores</button>
+                    <button type="button" onclick="handleSummaryBadgeClick('grading')" id="smodal-tab-grading" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-colors">{{ grading_exam_count|default:0 }} Por Calificar</button>
+                </div>
+                <button type="button" onclick="closeEducatorModal(this)" class="w-8 h-8 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-600 flex items-center justify-center" title="Cerrar">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+        </div>
+
+        <div id="smodal-metrics-box" class="bg-neutral-50 border border-neutral-200 rounded-xl p-4 space-y-4">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div><span class="text-neutral-500">Evaluaciones</span><p class="text-lg font-black text-neutral-900">{{ exam_count|default:0 }}</p></div>
+                <div><span class="text-neutral-500">En curso</span><p class="text-lg font-black text-loyola">{{ active_exam_count|default:0 }}</p></div>
+                <div><span class="text-neutral-500">Programadas</span><p class="text-lg font-black text-neutral-900">{{ scheduled_exam_count|default:0 }}</p></div>
+                <div><span class="text-neutral-500">Por calificar</span><p class="text-lg font-black text-neutral-900">{{ grading_exam_count|default:0 }}</p></div>
+                <div><span class="text-neutral-500">Estudiantes</span><p class="text-lg font-black text-neutral-900">{{ student_count|default:0 }}</p></div>
+                <div><span class="text-neutral-500">Entregas</span><p class="text-lg font-black text-neutral-900">{{ submission_count|default:0 }}</p></div>
+                <div><span class="text-neutral-500">En curso (intentos)</span><p class="text-lg font-black text-neutral-900">{{ in_progress_count|default:0 }}</p></div>
+                <div><span class="text-neutral-500">Calificadas</span><p class="text-lg font-black text-neutral-900">{{ graded_count|default:0 }}</p></div>
+            </div>
+        </div>
+
+            <div id="smodal-cards-box" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {% for exam in active_exams %}
+                    <a href="{% url 'assessments:exam_detail' exam.pk %}" class="p-4 rounded-xl bg-neutral-50 border border-neutral-200 hover:border-neutral-400 text-xs font-bold text-neutral-900">{{ exam.title }} · {{ exam.grade }} - Sección {{ exam.section }}</a>
+                {% empty %}
+                    <p class="text-xs text-neutral-500">No hay evaluaciones en curso.</p>
+                {% endfor %}
+                {% for exam in draft_exams %}
+                    <a href="{% url 'assessments:exam_detail' exam.pk %}" class="p-4 rounded-xl bg-neutral-50 border border-neutral-200 hover:border-neutral-400 text-xs font-bold text-neutral-900">{{ exam.title }} · {{ exam.grade }} - Sección {{ exam.section }}</a>
+                {% endfor %}
+            </div>
+    </div>
+</div>
+
+<div id="students-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-xl p-6 shadow-2xl modal-animate space-y-5">
+        <div class="flex items-start justify-between border-b border-neutral-100 pb-3.5">
+            <div>
+                <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Nómina de Sección</p>
+                <h3 id="students-modal-title" class="text-base font-black text-neutral-900 mt-0.5">Estudiantes</h3>
+                <p id="students-modal-subtitle" class="text-xs text-neutral-500 mt-0.5">{{ student_count|default:0 }} registrados en el directorio</p>
+            </div>
+            <button type="button" onclick="closeEducatorModal(this)" class="w-8 h-8 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-600 flex items-center justify-center">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div class="border border-neutral-200 rounded-xl overflow-hidden">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                    <tr>
+                        <th class="px-4 py-2.5 font-bold">#</th>
+                        <th class="px-4 py-2.5 font-bold">Estudiante</th>
+                        <th class="px-4 py-2.5 font-bold">Cédula</th>
+                        <th class="px-4 py-2.5 font-bold">Año y sección</th>
+                    </tr>
+                </thead>
+                <tbody id="students-modal-tbody" class="divide-y divide-neutral-100">
+                    {% for entry in directory %}
+                        {% for student in entry.students %}
+                            <tr data-grade="{{ entry.grade }}" data-section="{{ entry.section }}">
+                                <td class="px-4 py-2.5 text-neutral-400 font-bold">{{ forloop.counter }}</td>
+                                <td class="px-4 py-2.5 font-bold text-neutral-900">{{ student.name }}</td>
+                                <td class="px-4 py-2.5 text-neutral-500">{{ student.id_number }}</td>
+                                <td class="px-4 py-2.5 text-neutral-600">{{ entry.grade }} · Sección {{ entry.section }}</td>
+                            </tr>
+                        {% endfor %}
+                    {% empty %}
+                        <tr><td colspan="4" class="px-4 py-6 text-center text-neutral-500">No hay estudiantes registrados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pt-2 border-t border-neutral-100 flex items-center justify-between gap-3">
+            <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-600 hover:bg-neutral-100">Cerrar</button>
+            <button type="button" onclick="goFromStudentsToEvaluations()" class="px-4 py-2 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white">Ir a Evaluaciones de la Sección</button>
+        </div>
+    </div>
+</div>
+
+<div id="calendar-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-lg p-6 shadow-2xl modal-animate space-y-5">
+        <div class="flex items-start justify-between border-b border-neutral-100 pb-3.5">
+            <div>
+                <h3 id="cal-modal-title" class="text-base font-black text-neutral-900">{{ calendar_month|default:"Calendario" }}</h3>
+                <p id="cal-modal-subtitle" class="text-xs text-neutral-500 mt-0.5">Evaluaciones programadas en esta fecha</p>
+            </div>
+            <button type="button" onclick="closeEducatorModal(this)" class="w-8 h-8 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-600 flex items-center justify-center">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div id="cal-modal-list" class="space-y-2 max-h-60 overflow-y-auto">
+            {% for fecha, titulos in calendar_evaluations.items %}
+                <div class="p-3 rounded-xl bg-neutral-50 border border-neutral-200">
+                    <p class="text-xs font-bold text-neutral-900">{{ fecha }}</p>
+                    {% for titulo in titulos %}
+                        <p class="text-[11px] text-neutral-600 mt-1">{{ titulo }}</p>
+                    {% endfor %}
+                </div>
+            {% empty %}
+                <p class="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl p-4 text-center">No hay evaluaciones programadas este mes.</p>
+            {% endfor %}
+        </div>
+
+            <div class="pt-3 border-t border-neutral-100 flex items-center justify-between gap-3">
+                <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-600 hover:bg-neutral-100">Cerrar</button>
+                <button type="button" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creator'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" class="px-4 py-2.5 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white flex items-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Crear Nueva Prueba
+                </button>
+            </div>
+    </div>
+</div>
+
+<div id="confirm-create-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-md p-6 shadow-2xl modal-animate space-y-4">
+        <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-red-50 text-loyola flex items-center justify-center shrink-0">
+                <i class="fa-solid fa-circle-question text-base"></i>
+            </div>
+            <div>
+                <h3 class="text-base font-black text-neutral-900">¿Está seguro?</h3>
+                <p id="confirm-create-msg" class="text-xs text-neutral-600 mt-1">¿Desea crear una nueva prueba?</p>
+            </div>
+        </div>
+        <div class="pt-3 border-t border-neutral-100 flex items-center justify-end gap-2">
+            <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 transition-colors">Cancelar</button>
+            <button type="button" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creator'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" class="px-4 py-2 rounded-lg text-xs font-bold text-white bg-loyola hover:bg-red-800 transition-colors">Sí, crear prueba</button>
+        </div>
+    </div>
+</div>
+
+<div id="exam-detail-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-lg p-0 shadow-2xl modal-animate overflow-hidden" style="max-height: 90vh;">
+        <div class="flex items-center justify-between border-b border-neutral-100 p-4 bg-neutral-50">
+            <div class="flex items-center gap-3">
+                <div id="exam-detail-status-dot" class="w-3 h-3 rounded-full"></div>
+                <div>
+                    <h3 id="exam-detail-title" class="text-base font-black text-neutral-900 truncate">Evaluación</h3>
+                    <p id="exam-detail-subtitle" class="text-xs text-neutral-500">Detalles de la evaluación</p>
+                </div>
+            </div>
+            <button type="button" onclick="closeEducatorModal(this)" class="w-8 h-8 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-600 flex items-center justify-center">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div class="p-4 space-y-4 overflow-y-auto" style="max-height: 60vh;">
+            <div class="grid grid-cols-2 gap-3 text-xs">
+                <div class="bg-neutral-50 rounded-xl p-3">
+                    <p class="text-neutral-500">Materia</p>
+                    <p id="exam-detail-subject" class="font-bold text-neutral-900">—</p>
+                </div>
+                <div class="bg-neutral-50 rounded-xl p-3">
+                    <p class="text-neutral-500">Año / Sección</p>
+                    <p id="exam-detail-grade-section" class="font-bold text-neutral-900">—</p>
+                </div>
+                <div class="bg-neutral-50 rounded-xl p-3">
+                    <p class="text-neutral-500">Fecha</p>
+                    <p id="exam-detail-date" class="font-bold text-neutral-900">—</p>
+                </div>
+                <div class="bg-neutral-50 rounded-xl p-3">
+                    <p class="text-neutral-500">Hora inicio / fin</p>
+                    <p id="exam-detail-time" class="font-bold text-neutral-900">—</p>
+                </div>
+                <div class="bg-neutral-50 rounded-xl p-3">
+                    <p class="text-neutral-500">Duración</p>
+                    <p id="exam-detail-duration" class="font-bold text-neutral-900">—</p>
+                </div>
+                <div class="bg-neutral-50 rounded-xl p-3">
+                    <p class="text-neutral-500">Estado</p>
+                    <p id="exam-detail-state" class="font-bold text-neutral-900">—</p>
+                </div>
+                <div class="bg-neutral-50 rounded-xl p-3 col-span-2">
+                    <p class="text-neutral-500">Entregas</p>
+                    <p id="exam-detail-submissions" class="font-bold text-neutral-900">—</p>
+                </div>
+            </div>
+
+            <div class="border-t border-neutral-100 pt-3">
+                <p class="text-xs font-bold text-neutral-900 uppercase tracking-wider mb-2">Acciones</p>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="openExamEditFromDetail()" class="flex-1 min-w-[140px] px-3 py-2 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white transition-colors flex items-center justify-center gap-1">
+                        <i class="fa-solid fa-pen-to-square"></i> Editar horario
+                    </button>
+                    <a id="exam-detail-edit-link" href="#" class="flex-1 min-w-[140px] px-3 py-2 rounded-lg text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white transition-colors flex items-center justify-center gap-1">
+                        <i class="fa-solid fa-gear"></i> Configuración completa
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div id="exam-edit-inline" class="hidden border-t border-neutral-100 p-4 bg-neutral-50 space-y-3">
+            <p class="text-xs text-neutral-600">Modifique la fecha, hora y duración. Los cambios se guardan al instante.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Fecha de inicio</label>
+                    <input type="date" id="edit-exam-date" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 focus:outline-none focus:border-loyola">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Hora de inicio</label>
+                    <input type="time" id="edit-exam-start-time" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 focus:outline-none focus:border-loyola">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Hora de fin</label>
+                    <input type="time" id="edit-exam-end-time" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 focus:outline-none focus:border-loyola">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Duración (min)</label>
+                    <input type="number" id="edit-exam-duration" min="1" max="480" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 focus:outline-none focus:border-loyola">
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-neutral-200">
+                <button type="button" onclick="closeExamEditInline()" class="px-3 py-2 rounded-lg text-xs font-bold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 transition-colors">Cancelar</button>
+                <button type="button" onclick="saveExamScheduleFromDetail(event)" class="px-3 py-2 rounded-lg text-xs font-bold text-white bg-loyola hover:bg-red-800 transition-colors flex items-center gap-1">
+                    <i class="fa-solid fa-save"></i> Guardar
+                </button>
+            </div>
+        </div>
+
+        <div class="p-4 border-t border-neutral-100 flex items-center justify-end gap-2">
+            <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 transition-colors">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+{{ directory|json_script:"directory-data" }}

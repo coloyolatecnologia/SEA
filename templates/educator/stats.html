@@ -1,0 +1,82 @@
+{% extends "portal/base_educator.html" %}
+
+{% block title %}Estadísticas | Portal Docente{% endblock %}
+{% block breadcrumb %}Estadísticas{% endblock %}
+
+{% block content %}
+<section class="p-8 max-w-7xl mx-auto space-y-6">
+    <div class="flex flex-wrap justify-between items-end border-b border-neutral-200 pb-4 gap-4">
+        <div>
+            <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Estadísticas por Examen</p>
+            <h2 class="text-2xl font-black text-neutral-900 tracking-tight">{{ selected_exam.title|default:"Sin evaluaciones" }}</h2>
+            {% if selected_exam %}<p class="text-xs text-neutral-500 mt-0.5">{{ selected_exam.start_window|date:"d/m/Y H:i" }} · {{ selected_exam.duration_minutes }} min</p>{% endif %}
+        </div>
+        {% if exams %}
+            <form method="get" class="w-full sm:w-80">
+                <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Seleccionar Examen</label>
+                <select name="exam" onchange="this.form.submit()" class="w-full text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                    {% for exam in exams %}<option value="{{ exam.pk }}" {% if selected_exam and exam.pk == selected_exam.pk %}selected{% endif %}>{{ exam.title }}</option>{% endfor %}
+                </select>
+            </form>
+        {% endif %}
+    </div>
+
+    {% if stats %}
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
+                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Promedio del Examen</p>
+                <p class="text-2xl font-black text-neutral-900">{% if stats.average_out_of_20 is not None %}{{ stats.average_out_of_20|floatformat:1 }} <span class="text-xs font-semibold text-neutral-400">/ 20</span>{% else %}—{% endif %}</p>
+                <p class="text-[11px] text-neutral-500">{% if stats.average_score is not None %}{{ stats.average_score|floatformat:1 }} / {{ stats.total_points }} pts{% else %}Sin notas registradas{% endif %}</p>
+            </div>
+            <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
+                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregas</p>
+                <p class="text-2xl font-black text-neutral-900">{{ stats.submission_count }} / {{ stats.roster_count }}</p>
+                <p class="text-[11px] text-neutral-500">{% if stats.participation_percent is not None %}{{ stats.participation_percent|floatformat:0 }}% de participación{% else %}Sin nómina registrada{% endif %}</p>
+            </div>
+            <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
+                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Aprobados</p>
+                <p class="text-2xl font-black text-neutral-900">{% if stats.pass_percent is not None %}{{ stats.pass_percent|floatformat:0 }}%{% else %}—{% endif %}</p>
+                <p class="text-[11px] text-neutral-500">{{ stats.pass_count }} aprobados · {{ stats.fail_count }} reprobados</p>
+            </div>
+            <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
+                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Tiempo Promedio</p>
+                <p class="text-2xl font-black text-neutral-900">{% if stats.average_minutes is not None %}{{ stats.average_minutes }} min{% else %}—{% endif %} <span class="text-xs font-semibold text-neutral-400">/ {{ selected_exam.duration_minutes }} min</span></p>
+                <p class="text-[11px] text-neutral-500">{% if stats.time_compare is not None %}{{ stats.time_compare }} min respecto a la duración prevista{% else %}Sin entregas completadas{% endif %}</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {% for row in stats.student_rows %}
+                <div class="bg-white border border-neutral-200 rounded-2xl p-5 flex flex-col justify-between gap-4">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <p class="text-sm font-black text-neutral-900">{{ row.name }}</p>
+                            <p class="text-[11px] text-neutral-500">{{ row.id_number }} · {% if row.time_used is not None %}{{ row.time_used }} min{% else %}en curso{% endif %}</p>
+                        </div>
+                        {% if row.pending %}
+                            <span class="text-[10px] font-bold bg-loyola text-white px-2.5 py-0.5 rounded-full whitespace-nowrap">{{ row.status }}</span>
+                        {% else %}
+                            <span class="text-[10px] font-bold bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full">{{ row.status }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="flex items-end justify-between pt-3 border-t border-neutral-100">
+                        <div>
+                            <p class="text-[10px] font-bold text-neutral-400 uppercase">Calificación</p>
+                            <p class="text-xl font-black text-neutral-900">{% if row.score is not None %}{{ row.score }} <span class="text-xs font-semibold text-neutral-400">/ {{ stats.total_points }}</span>{% else %}<span class="text-sm text-neutral-400">Pendiente</span>{% endif %}</p>
+                        </div>
+                        {% if row.grade_url %}<a href="{{ row.grade_url }}" class="text-xs font-bold text-loyola hover:underline">Ver Examen</a>{% endif %}
+                    </div>
+                </div>
+            {% empty %}
+                <div class="md:col-span-2 lg:col-span-3 bg-white border border-neutral-200 rounded-2xl p-10 text-center text-sm text-neutral-500">Esta evaluación aún no tiene entregas.</div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="bg-white border border-neutral-200 rounded-2xl p-12 text-center">
+            <p class="text-sm font-bold text-neutral-900">Aún no hay evaluaciones</p>
+            <p class="text-xs text-neutral-500 mt-1">Crea una evaluación para ver sus estadísticas.</p>
+            <a href="{% url 'assessments:exam_create' %}?classic=1" class="inline-block mt-4 text-xs font-bold bg-loyola hover:bg-red-800 text-white px-4 py-2 rounded-lg">Crear Nueva Prueba</a>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

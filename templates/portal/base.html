@@ -1,0 +1,29 @@
+{% load static %}
+<!doctype html>
+<html lang="es">
+<head>
+    {% include "portal/_head.html" %}
+    <title>{% block title %}Portal Loyola Gumilla{% endblock %}</title>
+    {% block head %}{% endblock %}
+</head>
+<body class="bg-canvas font-sans text-neutral-900 h-[100dvh] min-h-0 overflow-hidden flex flex-row antialiased" id="main-body">
+    <button id="portal-sidebar-toggle" type="button" class="portal-sidebar-toggle fixed left-3 top-3 z-40 hidden h-9 w-9 items-center justify-center rounded-lg bg-charcoal text-white shadow-lg" aria-label="Abrir menú de navegación" aria-expanded="false">
+        <i class="fa-solid fa-bars"></i>
+    </button>
+    {% block sidebar %}{% endblock %}
+
+    <div class="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
+        {% block header %}{% endblock %}
+        <main class="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden" id="main-content">
+            {% include "portal/_messages.html" %}
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+    {% block modals %}{% endblock %}
+
+    <script src="{% static 'js/portal.js' %}" defer></script>
+    <script src="{% static 'js/app.js' %}" defer></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

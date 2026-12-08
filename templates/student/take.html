@@ -1,0 +1,243 @@
+{% extends "student/base.html" %}
+{% load static %}
+{% load assessments_extras %}
+
+{% block title %}{{ exam.title }} | Loyola Gumilla{% endblock %}
+{% block body_class %}exam-page{% endblock %}
+
+{% block content %}
+<div
+    class="exam-layout"
+    data-exam-app
+    data-heartbeat-url="{{ heartbeat_url }}"
+    data-submit-url="{{ submit_url }}"
+    data-complete-url="{{ complete_url }}"
+    data-remaining-seconds="{{ remaining_seconds }}"
+    data-question-count="{{ question_count }}"
+    data-local-storage-key="{{ local_storage_key }}"
+    data-server-saved-at="{{ server_saved_at }}"
+>
+    <div class="exam-header">
+        <div>
+            <p class="eyebrow">Evaluación en curso</p>
+            <h1>{{ exam.title }}</h1>
+            <p class="muted">{{ question_count }} pregunta{{ question_count|pluralize }} &middot; {{ total_points }} puntos</p>
+        </div>
+        <div class="timer-card">
+            <span class="stat-label">Tiempo restante</span>
+            <strong class="timer" data-timer>--:--</strong>
+        </div>
+    </div>
+
+    <div class="exam-content">
+        <form class="exam-form" id="exam-form" novalidate>
+            {% csrf_token %}
+            {% for media in general_media %}{% include "student/_media.html" with media=media %}{% endfor %}
+            <div class="question-list">
+                {% for row in question_rows %}
+                    {% ifchanged row.section_id %}
+                        <div class="section-heading" style="margin: 1.25rem 0 0.5rem; font-weight: 700; color: #262626;">
+                            <h2 style="font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.08em;">{{ row.section_title }}</h2>
+                            {% for section_row in section_rows %}
+                                {% if section_row.section.pk == row.section_id %}
+                                    {% for media in section_row.media %}{% include "student/_media.html" with media=media %}{% endfor %}
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                    {% endifchanged %}
+                    <article class="question-card" data-question-id="{{ row.id }}" data-question-type="{{ row.type }}" {% if row.ui_type %}data-ui-type="{{ row.ui_type }}"{% endif %}>
+                        <div class="question-card-head">
+                            <span class="question-number">{{ row.number }}</span>
+                            <span class="points-pill">{{ row.max_points }} pts</span>
+                            <span class="question-type-badge"><i class="{{ row.type|question_type_icon }} mr-1.5 text-loyola" aria-hidden="true"></i>{{ row.type_display }}</span>
+                        </div>
+                        <div class="question-prompt">{{ row.prompt|linebreaksbr }}</div>
+                        {% for media in row.media %}{% include "student/_media.html" with media=media %}{% endfor %}
+
+                        {% if row.type == "multiple_choice" and row.ui_type == "multiple" %}
+                            <div class="choice-list">
+                                {% for option in row.options %}
+                                    <label class="choice">
+                                        <input
+                                            type="checkbox"
+                                            name="question_{{ row.id }}"
+                                            value="{{ option.key }}"
+                                            {% if option.key in row.value %}checked{% endif %}
+                                        >
+                                        <span class="choice-key">{{ option.key }}</span>
+                                        <span class="choice-text">{{ option.text }}</span>
+                                    </label>
+                                {% endfor %}
+                            </div>
+                        {% elif row.type == "multiple_choice" %}
+                            <div class="choice-list">
+                                {% for option in row.options %}
+                                    <label class="choice">
+                                        <input
+                                            type="radio"
+                                            name="question_{{ row.id }}"
+                                            value="{{ option.key }}"
+                                            {% if row.value == option.key %}checked{% endif %}
+                                        >
+                                        <span class="choice-key">{{ option.key }}</span>
+                                        <span class="choice-text">{{ option.text }}</span>
+                                    </label>
+                                {% endfor %}
+                            </div>
+                        {% elif row.type == "true_false" %}
+                            <div class="choice-list choice-list-inline">
+                                <label class="choice">
+                                    <input
+                                        type="radio"
+                                        name="question_{{ row.id }}"
+                                        value="true"
+                                        {% if row.value == "true" %}checked{% endif %}
+                                    >
+                                    <span class="choice-text">Verdadero</span>
+                                </label>
+                                <label class="choice">
+                                    <input
+                                        type="radio"
+                                        name="question_{{ row.id }}"
+                                        value="false"
+                                        {% if row.value == "false" %}checked{% endif %}
+                                    >
+                                    <span class="choice-text">Falso</span>
+                                </label>
+                            </div>
+                        {% elif row.type == "essay" and row.ui_type == "dragdrop" %}
+                            <div class="dragdrop-question">
+                                <input type="hidden" name="question_{{ row.id }}" class="dragdrop-answer" value="{{ row.value|default:'' }}">
+                                <div class="dragdrop-container">
+                                    <div class="dragdrop-sources" data-dragdrop-sources>
+                                        {% for item in row.dragdrop_items %}
+                                            <div class="dragdrop-item" draggable="true" data-dragdrop-item data-item-id="{{ item.id }}" data-item-text="{{ item.text }}">
+                                                <i class="fa-solid fa-grip-vertical drag-handle"></i>
+                                                <span>{{ item.text }}</span>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                    <div class="dragdrop-targets" data-dragdrop-targets>
+                                        {% for target in row.dragdrop_targets %}
+                                            <div class="dragdrop-target" data-dragdrop-target data-target-id="{{ target.id }}">
+                                                <span class="target-label">{{ target.label }}</span>
+                                                <div class="target-dropzone" data-dropzone>
+                                                    {% if target.filled_item %}
+                                                        <div class="dragdrop-item placed" data-dragdrop-item data-item-id="{{ target.filled_item.id }}" data-item-text="{{ target.filled_item.text }}">
+                                                            <i class="fa-solid fa-grip-vertical drag-handle"></i>
+                                                            <span>{{ target.filled_item.text }}</span>
+                                                            <button type="button" class="remove-item" data-remove-item>&times;</button>
+                                                        </div>
+                                                    {% else %}
+                                                        <span class="drop-placeholder">Suelta aquí</span>
+                                                    {% endif %}
+                                                </div>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                            </div>
+                        {% elif row.type == "essay" and row.ui_type == "matching" %}
+                            <div class="matching-question">
+                                <input type="hidden" name="question_{{ row.id }}" class="matching-answer" value="{{ row.value|default:'' }}">
+                                <div class="matching-container">
+                                    <div class="matching-column matching-column-a">
+                                        <h4 class="matching-column-header">Columna A</h4>
+                                        <div class="matching-items" data-matching-column="a">
+                                            {% for item in row.matching_items_a %}
+                                                <div class="matching-item" data-matching-item data-item-id="{{ item.id }}" data-item-column="a">
+                                                    <span class="item-text">{{ item.text }}</span>
+                                                    <svg class="connector-line" data-connector></svg>
+                                                </div>
+                                            {% endfor %}
+                                        </div>
+                                    </div>
+                                    <div class="matching-column matching-column-b">
+                                        <h4 class="matching-column-header">Columna B</h4>
+                                        <div class="matching-items" data-matching-column="b">
+                                            {% for item in row.matching_items_b %}
+                                                <div class="matching-item" data-matching-item data-item-id="{{ item.id }}" data-item-column="b">
+                                                    <span class="item-text">{{ item.text }}</span>
+                                                    <svg class="connector-line" data-connector></svg>
+                                                </div>
+                                            {% endfor %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        {% elif row.type == "short_answer" and row.ui_type == "fill" %}
+                            <div class="fill-question" data-fill-question>
+                                <input type="hidden" name="question_{{ row.id }}" class="fill-answer" value="{{ row.value|default:'' }}">
+                                <div class="fill-words" data-fill-words>
+                                    {% for option in row.options %}
+                                        <button type="button" class="fill-word" data-fill-word data-word="{{ option.text }}">{{ option.text }}</button>
+                                    {% endfor %}
+                                </div>
+                                <div class="fill-preview" aria-live="polite">
+                                    <span class="fill-preview-label">Tu respuesta en el espacio:</span>
+                                    <div class="fill-blank-slot" data-fill-slot>{% if row.value %}<span class="fill-placed">{{ row.value }}</span>{% else %}<span class="fill-blank-text">_____</span>{% endif %}</div>
+                                    <button type="button" class="fill-clear" data-fill-clear {% if not row.value %}hidden{% endif %}>Quitar</button>
+                                </div>
+                                <p class="small-note">Selecciona la palabra correcta para completar el espacio en blanco.</p>
+                            </div>
+                        {% elif row.type == "short_answer" %}
+                            <input
+                                type="text"
+                                class="answer-input"
+                                name="question_{{ row.id }}"
+                                value="{{ row.value }}"
+                                maxlength="2000"
+                                autocomplete="off"
+                                placeholder="Escribe tu respuesta"
+                            >
+                        {% else %}
+                            <textarea
+                                class="answer-input answer-textarea"
+                                name="question_{{ row.id }}"
+                                maxlength="20000"
+                                rows="8"
+                                placeholder="Escribe tu respuesta"
+                            >{{ row.value }}</textarea>
+                        {% endif %}
+                    </article>
+                {% endfor %}
+            </div>
+        </form>
+
+        <aside class="exam-sidebar">
+            <div class="card sidebar-card">
+                <div class="timer-block">
+                    <span class="stat-label">Restante</span>
+                    <strong class="timer timer-large" data-timer>--:--</strong>
+                </div>
+                <div class="progress-block">
+                    <div class="progress-labels">
+                        <span>Respondidas</span>
+                        <strong><span data-answered-count>{{ answered_count }}</span>/{{ question_count }}</strong>
+                    </div>
+                    <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ question_count }}" aria-valuenow="{{ answered_count }}">
+                        <span class="progress-bar" data-progress-bar></span>
+                    </div>
+                </div>
+                <p class="save-status" data-save-status>Todos los cambios guardados</p>
+                <button type="button" class="button button-wide" data-submit-exam>Enviar evaluación</button>
+                <p class="small-note">Cerrar o actualizar la página no detiene el cronómetro. Las respuestas se guardan automáticamente.</p>
+            </div>
+            <div class="card sidebar-note">
+                <span class="stat-label">Cierre de la evaluación</span>
+                <strong>{{ deadline|date:"d/m/Y H:i" }} UTC</strong>
+            </div>
+        </aside>
+    </div>
+
+    <noscript>
+        <div class="alert alert-warning">
+            Se necesita JavaScript para guardar y enviar la evaluación. Habilítalo antes de continuar.
+        </div>
+    </noscript>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/student_exam.js' %}" defer></script>
+{% endblock %}

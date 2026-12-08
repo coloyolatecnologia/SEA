@@ -1,0 +1,128 @@
+{% extends "portal/base_educator.html" %}
+{% load static %}
+
+{% block title %}{% if exam %}Editar evaluación{% else %}Nueva evaluación{% endif %} | Portal Docente{% endblock %}
+{% block breadcrumb %}{% if exam %}Editar Evaluación{% else %}Nueva Evaluación{% endif %}{% endblock %}
+
+{% block content %}
+<section class="p-8 max-w-6xl mx-auto space-y-6">
+    <div class="flex flex-wrap items-start justify-between border-b border-neutral-200 pb-4 gap-4">
+        <div>
+            <a href="{% url 'assessments:educator_dashboard' %}" class="text-xs font-bold text-loyola hover:underline mb-1 inline-flex items-center gap-1.5"><i class="fa-solid fa-arrow-left"></i> Volver al Inicio</a>
+            <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">{% if exam %}Administración de Evaluación{% else %}Creación de Evaluación{% endif %}</p>
+            <h2 class="text-2xl font-black text-neutral-900">{% if exam %}Editar Evaluación{% else %}Nueva Evaluación{% endif %}</h2>
+            <p class="text-xs text-neutral-500 mt-1">Configura la ventana, las secciones, las preguntas y comparte el enlace generado con los estudiantes.</p>
+        </div>
+    </div>
+
+    <form method="post" class="space-y-6" novalidate>
+        {% csrf_token %}
+        {{ question_formset.management_form }}
+
+        {% if exam_form.non_field_errors %}
+            <div class="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl px-4 py-3 space-y-1">
+                {% for error in exam_form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+            </div>
+        {% endif %}
+
+        <section class="bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
+            <div class="border-b border-neutral-100 pb-3">
+                <h3 class="text-sm font-black text-neutral-900">Datos del Examen</h3>
+                <p class="text-[11px] text-neutral-500">Todas las fechas se interpretan en UTC.</p>
+            </div>
+            <div class="portal-form grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="sm:col-span-2">
+                    <label for="{{ exam_form.title.id_for_label }}">{{ exam_form.title.label }}</label>
+                    {{ exam_form.title }}
+                    {% for error in exam_form.title.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                </div>
+                <div>
+                    <label for="{{ exam_form.subject.id_for_label }}">Materia</label>
+                    {{ exam_form.subject }}
+                    {% for error in exam_form.subject.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                </div>
+                <div>
+                    <label for="{{ exam_form.grade.id_for_label }}">Año</label>
+                    {{ exam_form.grade }}
+                    {% for error in exam_form.grade.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                </div>
+                <div>
+                    <label for="{{ exam_form.section.id_for_label }}">Sección</label>
+                    {{ exam_form.section }}
+                    {% for error in exam_form.section.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                </div>
+                <div>
+                    <label for="{{ exam_form.start_window.id_for_label }}">{{ exam_form.start_window.label }}</label>
+                    {{ exam_form.start_window }}
+                    {% if exam_form.start_window.help_text %}<p class="helptext">{{ exam_form.start_window.help_text }}</p>{% endif %}
+                    {% for error in exam_form.start_window.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                </div>
+                <div>
+                    <label for="{{ exam_form.end_window.id_for_label }}">{{ exam_form.end_window.label }}</label>
+                    {{ exam_form.end_window }}
+                    {% if exam_form.end_window.help_text %}<p class="helptext">{{ exam_form.end_window.help_text }}</p>{% endif %}
+                    {% for error in exam_form.end_window.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                </div>
+                <div>
+                    <label for="{{ exam_form.duration_minutes.id_for_label }}">{{ exam_form.duration_minutes.label }}</label>
+                    {{ exam_form.duration_minutes }}
+                    {% if exam_form.duration_minutes.help_text %}<p class="helptext">{{ exam_form.duration_minutes.help_text }}</p>{% endif %}
+                    {% for error in exam_form.duration_minutes.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                </div>
+                <div class="sm:col-span-2 flex items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
+                    {{ exam_form.allow_late_submissions }}
+                    <div>
+                        <label for="{{ exam_form.allow_late_submissions.id_for_label }}" class="mb-0">{{ exam_form.allow_late_submissions.label }}</label>
+                        {% if exam_form.allow_late_submissions.help_text %}<p class="helptext">{{ exam_form.allow_late_submissions.help_text }}</p>{% endif %}
+                        {% for error in exam_form.allow_late_submissions.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                    </div>
+                </div>
+            </div>
+            {% if exam %}
+                <p class="text-[11px] text-neutral-500">Las secciones y el material multimedia se administran desde el detalle de la evaluación.</p>
+            {% endif %}
+        </section>
+
+        <section class="bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-100 pb-3">
+                <div>
+                    <h3 class="text-sm font-black text-neutral-900">Preguntas</h3>
+                    <p class="text-[11px] text-neutral-500">Se guardan en el orden mostrado. Se requiere al menos una.</p>
+                </div>
+                <button type="button" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-3.5 py-2 rounded-lg" data-add-question>Agregar pregunta</button>
+            </div>
+
+            {% if question_formset.non_form_errors %}
+                <div class="text-[11px] font-semibold text-red-700 space-y-1">
+                    {% for error in question_formset.non_form_errors %}<p>{{ error }}</p>{% endfor %}
+                </div>
+            {% endif %}
+            {% if question_error %}
+                <div class="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl px-4 py-3">{{ question_error }}</div>
+            {% endif %}
+
+            <div class="space-y-4" data-question-formset>
+                {% for form in question_formset %}
+                    {% include "educator/_question_form.html" with form=form question_number=forloop.counter %}
+                {% endfor %}
+            </div>
+
+            <button type="button" class="w-full border-2 border-dashed border-neutral-300 hover:border-loyola hover:text-loyola text-neutral-600 text-xs font-bold py-3 rounded-xl transition-colors" data-add-question>Agregar otra pregunta</button>
+        </section>
+
+        <div class="flex flex-wrap items-center justify-end gap-3">
+            <a href="{% if exam %}{% url 'assessments:exam_detail' exam.pk %}{% else %}{% url 'assessments:educator_dashboard' %}{% endif %}" class="text-xs font-bold text-neutral-500 hover:text-neutral-900 px-3 py-2.5">Cancelar</a>
+            <button type="submit" class="text-xs font-bold bg-loyola hover:bg-red-800 text-white px-5 py-2.5 rounded-lg">{% if exam %}Guardar Cambios{% else %}Crear Evaluación{% endif %}</button>
+        </div>
+        {{ sections_by_grade|json_script:"exam-sections-by-grade" }}
+    </form>
+</section>
+
+<template id="empty-question-template">
+    {% include "educator/_question_form.html" with form=question_formset.empty_form %}
+</template>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/educator_exam_form.js' %}" defer></script>
+{% endblock %}

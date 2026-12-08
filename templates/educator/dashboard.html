@@ -1,0 +1,36 @@
+{% extends "portal/base_educator.html" %}
+{% load static %}
+
+{% block title %}Portal Docente | Loyola Gumilla{% endblock %}
+{% block breadcrumb %}Inicio{% endblock %}
+
+{% block content %}
+{% include "educator/_modals.html" %}
+
+<div class="flex flex-col min-h-0 min-w-0 w-full" id="educator-views-container">
+    {% include "educator/_view_home.html" %}
+    {% include "educator/_view_creator.html" %}
+    {% include "educator/_view_evaluations.html" %}
+    {% include "educator/_view_stats.html" %}
+</div>
+
+<div id="portal-init-data"
+     data-active-view="{{ active_view|default:'home' }}"
+     data-active-subview="{{ active_subview|default:'history' }}"
+     style="display:none;"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/educator_portal.js' %}?v=20261208"></script>
+<script src="{% static 'js/creator_builder.js' %}?v=20261208"></script>
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const initEl = document.getElementById("portal-init-data");
+        const activeView = (initEl && initEl.dataset.activeView) || "home";
+        const urlParams = new URLSearchParams(window.location.search);
+        if (typeof switchTopView === "function") {
+            switchTopView(urlParams.get("view") || activeView);
+        }
+    });
+</script>
+{% endblock %}

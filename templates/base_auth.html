@@ -1,0 +1,49 @@
+{% load static %}
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}Portal de Evaluaciones{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/base.css' %}">
+    {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}auth-page{% endblock %}">
+    <header class="site-header">
+        <div class="container header-inner">
+            <a class="brand" href="{% url 'assessments:home' %}">
+                <span class="brand-mark">LG</span>
+                <span class="brand-text">Loyola Gumilla</span>
+            </a>
+            <nav class="site-nav" aria-label="Navegación principal">
+                <span class="role-chip">Portal de Evaluaciones</span>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main-content" class="container page">
+        {% if messages %}
+            <div class="messages" aria-live="polite">
+                {% for message in messages %}
+                    <div class="alert alert-{{ message.tags|default:'info' }}">
+                        <span>{{ message }}</span>
+                        <button type="button" class="alert-close" data-dismiss aria-label="Cerrar mensaje">&times;</button>
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <span>Loyola Gumilla</span>
+            <span>Espacio seguro de evaluación</span>
+        </div>
+    </footer>
+
+    <script src="{% static 'js/app.js' %}" defer></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,1639 @@
+
+0.Admin homepage view
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loyola Gumilla - Portal Administrador</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { 
+            theme: { 
+                extend: { 
+                    fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+                    colors: { loyola: '#dc2626', negro: '#000000', blanco: '#ffffff' } 
+                } 
+            } 
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f5f5f5; }
+        ::-webkit-scrollbar-thumb { background: #000000; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #dc2626; }
+    </style>
+</head>
+<body class="bg-neutral-200 font-sans text-neutral-900 flex h-screen overflow-hidden antialiased">
+
+    <!-- SIDEBAR -->
+    <aside class="w-64 bg-black text-neutral-400 flex flex-col h-full shrink-0 z-30 shadow-xl hidden md:flex">
+        <div class="h-16 flex items-center px-6 border-b border-neutral-800">
+            <div class="bg-loyola text-white w-8 h-8 rounded flex items-center justify-center font-bold text-lg mr-3 shadow-[0_0_10px_rgba(220,38,38,0.5)]">G</div>
+            <div>
+                <h1 class="text-white font-bold text-sm leading-tight tracking-wide">Loyola Gumilla</h1>
+                <p class="text-[10px] text-neutral-500 font-medium">Administración · Evaluaciones</p>
+            </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto py-6">
+            <p class="px-6 text-[10px] font-bold text-neutral-600 uppercase tracking-widest mb-3">Espacio de trabajo</p>
+            <a href="#" class="flex items-center px-6 py-3 bg-neutral-900 text-white transition-colors text-sm border-l-2 border-loyola font-medium">
+                <i class="fa-solid fa-house w-6 text-center text-loyola"></i> Inicio
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 hover:bg-neutral-900 hover:text-white transition-colors text-sm border-l-2 border-transparent hover:border-loyola font-medium">
+                <i class="fa-solid fa-user-tie w-6 text-center text-neutral-500"></i> Docentes y Cargas
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 hover:bg-neutral-900 hover:text-white transition-colors text-sm border-l-2 border-transparent hover:border-loyola font-medium">
+                <i class="fa-solid fa-book w-6 text-center text-neutral-500"></i> Materias Evaluables
+            </a>
+        </div>
+
+        <div class="p-4 border-t border-neutral-800">
+            <div class="bg-neutral-900 rounded-lg p-3 border border-neutral-800">
+                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Período de Evaluación</p>
+                <p class="text-sm text-white font-bold">2026-2027 · Primer Lapso</p>
+            </div>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT WRAPPER -->
+    <div class="flex-1 flex flex-col h-full overflow-hidden relative">
+        
+        <header class="h-14 bg-white border-b-2 border-black flex justify-between items-center px-6 shrink-0 z-20">
+            <div class="text-xs text-neutral-500 flex items-center gap-2 font-medium">
+                <span>Espacio de trabajo</span>
+                <i class="fa-solid fa-chevron-right text-[8px]"></i>
+                <span class="text-black font-bold">Inicio</span>
+            </div>
+            <div class="flex items-center gap-6">
+                <div class="text-right border-l border-neutral-300 pl-4">
+                    <p class="text-xs font-bold text-black">Coordinación Académica</p>
+                    <p class="text-[10px] text-neutral-500 font-medium">Administrador del Sistema</p>
+                </div>
+                <div class="h-9 w-9 bg-black text-white rounded-full flex items-center justify-center font-bold text-xs shadow-sm">
+                    AD
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-1 overflow-y-auto pb-12">
+            
+            <div class="px-8 pt-6 pb-4 max-w-7xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-300">
+                <div>
+                    <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Supervisión Institucional</p>
+                    <h2 class="text-3xl font-black text-black tracking-tight">Panel de Control</h2>
+                </div>
+                <div class="relative w-full md:w-80">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-neutral-400 text-xs"></i>
+                    <input type="text" placeholder="Buscar cédula, docente o materia..." class="w-full text-sm border-neutral-300 rounded-md focus:ring-loyola focus:border-loyola pl-8 pr-3 py-2 shadow-sm font-medium">
+                </div>
+            </div>
+
+            <div class="px-8 py-6 max-w-7xl mx-auto space-y-6">
+                
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <button class="bg-loyola hover:bg-red-700 text-white p-4 rounded-lg shadow-md transition flex items-center space-x-3 text-left">
+                        <div class="h-10 w-10 rounded bg-white/20 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-user-plus"></i></div>
+                        <div>
+                            <div class="text-xs font-bold uppercase tracking-wide">Crear Usuario</div>
+                            <div class="text-[10px] text-red-100 font-medium mt-0.5">Asignar docente y carga</div>
+                        </div>
+                    </button>
+                    <button class="bg-white border border-neutral-300 p-4 rounded-lg shadow-sm hover:bg-neutral-50 hover:border-black transition flex items-center space-x-3 text-left group">
+                        <div class="h-10 w-10 rounded bg-black text-white flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-book-medical"></i></div>
+                        <div>
+                            <div class="text-xs font-bold text-black uppercase tracking-wide group-hover:text-loyola transition-colors">Gestionar Materias</div>
+                            <div class="text-[10px] text-neutral-500 font-medium mt-0.5">Biología, Física, Prog...</div>
+                        </div>
+                    </button>
+                    <button class="bg-white border border-neutral-300 p-4 rounded-lg shadow-sm hover:bg-neutral-50 hover:border-black transition flex items-center space-x-3 text-left group">
+                        <div class="h-10 w-10 rounded bg-neutral-200 text-black flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-calendar-check"></i></div>
+                        <div>
+                            <div class="text-xs font-bold text-black uppercase tracking-wide group-hover:text-loyola transition-colors">Control de Lapsos</div>
+                            <div class="text-[10px] text-neutral-500 font-medium mt-0.5">Apertura y cierre de notas</div>
+                        </div>
+                    </button>
+                    <button class="bg-white border border-neutral-300 p-4 rounded-lg shadow-sm hover:bg-neutral-50 hover:border-black transition flex items-center space-x-3 text-left group">
+                        <div class="h-10 w-10 rounded bg-neutral-200 text-black flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-id-card"></i></div>
+                        <div>
+                            <div class="text-xs font-bold text-black uppercase tracking-wide group-hover:text-loyola transition-colors">Padrón de Cédulas</div>
+                            <div class="text-[10px] text-neutral-500 font-medium mt-0.5">Verificar acceso estudiantil</div>
+                        </div>
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    
+                    <!-- DIRECTORIO ACADÉMICO (4 NIVELES) -->
+                    <div class="lg:col-span-8 space-y-4">
+                        <div class="bg-white rounded-lg border border-neutral-300 shadow-sm overflow-hidden">
+                            
+                            <!-- NIVEL 1: MASTER ACCORDION -->
+                            <button onclick="toggleElement('master-levels', 'master-chevron')" class="w-full p-4 bg-black text-white flex items-center justify-between text-left hover:bg-neutral-900 transition">
+                                <div class="flex items-center space-x-3">
+                                    <div class="h-8 w-8 rounded bg-loyola flex items-center justify-center font-bold text-sm"><i class="fa-solid fa-sitemap"></i></div>
+                                    <div>
+                                        <h3 class="font-bold text-sm tracking-wide uppercase">Directorio Académico</h3>
+                                        <p class="text-[10px] text-neutral-400 font-medium">Niveles > Grados > Secciones</p>
+                                    </div>
+                                </div>
+                                <i id="master-chevron" class="fa-solid fa-chevron-down text-neutral-400 transition-transform duration-200 rotate-180"></i>
+                            </button>
+
+                            <div id="master-levels" class="p-4 space-y-3 bg-neutral-100">
+                                
+                                <!-- EDUCACIÓN INICIAL -->
+                                <div class="bg-white border border-neutral-300 rounded-lg overflow-hidden shadow-sm">
+                                    <button onclick="toggleElement('lvl-inicial', 'chev-inicial')" class="w-full px-4 py-3 flex items-center justify-between hover:bg-neutral-50 transition text-left border-l-4 border-l-transparent hover:border-l-black">
+                                        <span class="font-bold text-sm text-black">Educación Inicial</span>
+                                        <i id="chev-inicial" class="fa-solid fa-chevron-down text-xs text-neutral-400 transition-transform"></i>
+                                    </button>
+                                    <div id="lvl-inicial" class="hidden border-t border-neutral-200 p-3 bg-neutral-50 space-y-2">
+                                        <div class="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+                                            <button onclick="toggleElement('grade-maternal', 'chev-maternal')" class="w-full px-3 py-2.5 flex items-center justify-between hover:bg-neutral-50 transition text-left">
+                                                <span class="font-bold text-xs text-black">Maternal</span>
+                                                <i id="chev-maternal" class="fa-solid fa-chevron-down text-[10px] text-neutral-400 transition-transform"></i>
+                                            </button>
+                                            <div id="grade-maternal" class="hidden border-t border-neutral-100 p-2 space-y-2 bg-neutral-50">
+                                                <div class="bg-white p-2 rounded border border-neutral-200 flex justify-between items-center shadow-sm">
+                                                    <span class="text-[11px] font-bold text-neutral-800">Sección A</span>
+                                                    <div class="flex items-center space-x-1.5">
+                                                        <button class="bg-white hover:bg-neutral-50 border border-neutral-300 text-black font-bold px-2 py-1 rounded transition text-[10px]">Estudiantes</button>
+                                                        <button class="bg-black hover:bg-neutral-800 text-white font-bold px-2 py-1 rounded transition text-[10px]">Evaluaciones</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- EDUCACIÓN PRIMARIA -->
+                                <div class="bg-white border border-neutral-300 rounded-lg overflow-hidden shadow-sm">
+                                    <button onclick="toggleElement('lvl-primaria', 'chev-primaria')" class="w-full px-4 py-3 flex items-center justify-between hover:bg-neutral-50 transition text-left border-l-4 border-l-transparent hover:border-l-black">
+                                        <span class="font-bold text-sm text-black">Educación Primaria</span>
+                                        <i id="chev-primaria" class="fa-solid fa-chevron-down text-xs text-neutral-400 transition-transform"></i>
+                                    </button>
+                                    <div id="lvl-primaria" class="hidden border-t border-neutral-200 p-3 bg-neutral-50 space-y-2">
+                                        
+                                        <!-- Grado 1 -->
+                                        <div class="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+                                            <button onclick="toggleElement('grade-1g', 'chev-1g')" class="w-full px-3 py-2.5 flex items-center justify-between hover:bg-neutral-50 transition text-left">
+                                                <span class="font-bold text-xs text-black">1er Grado</span>
+                                                <i id="chev-1g" class="fa-solid fa-chevron-down text-[10px] text-neutral-400 transition-transform"></i>
+                                            </button>
+                                            <div id="grade-1g" class="hidden border-t border-neutral-100 p-2 space-y-2 bg-neutral-50">
+                                                <div class="bg-white p-2 rounded border border-neutral-200 flex justify-between items-center shadow-sm">
+                                                    <span class="text-[11px] font-bold text-neutral-800">Sección A</span>
+                                                    <div class="flex items-center space-x-1.5">
+                                                        <button class="bg-white hover:bg-neutral-50 border border-neutral-300 text-black font-bold px-2 py-1 rounded transition text-[10px]">Estudiantes</button>
+                                                        <button class="bg-black hover:bg-neutral-800 text-white font-bold px-2 py-1 rounded transition text-[10px]">Evaluaciones</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Grado 2 al 6 (placeholder visual) -->
+                                        <div class="bg-white p-2.5 rounded border border-neutral-200 text-xs text-neutral-500 font-medium">2do a 6to Grado</div>
+                                    </div>
+                                </div>
+
+                                <!-- EDUCACIÓN SECUNDARIA -->
+                                <div class="bg-white border border-neutral-300 rounded-lg overflow-hidden shadow-sm">
+                                    <button onclick="toggleElement('lvl-secundaria', 'chev-secundaria')" class="w-full px-4 py-3 flex items-center justify-between bg-neutral-100 hover:bg-neutral-200 transition text-left border-l-4 border-l-loyola">
+                                        <span class="font-bold text-sm text-black">Educación Secundaria</span>
+                                        <i id="chev-secundaria" class="fa-solid fa-chevron-down text-xs text-black transition-transform rotate-180"></i>
+                                    </button>
+                                    
+                                    <div id="lvl-secundaria" class="border-t border-neutral-200 p-3 bg-neutral-100 space-y-2">
+                                        
+                                        <!-- Grado 4 -->
+                                        <div class="bg-white border border-neutral-300 rounded-lg overflow-hidden shadow-sm">
+                                            <button onclick="toggleElement('grade-4a', 'chev-4a')" class="w-full px-3 py-2.5 flex items-center justify-between bg-white hover:bg-neutral-50 transition text-left">
+                                                <span class="font-bold text-xs text-black">4to Año</span>
+                                                <i id="chev-4a" class="fa-solid fa-chevron-down text-[10px] text-neutral-400 transition-transform rotate-180"></i>
+                                            </button>
+                                            <div id="grade-4a" class="border-t border-neutral-200 p-2 space-y-2 bg-neutral-50">
+                                                
+                                                <!-- Sección A -->
+                                                <div class="bg-white p-2.5 rounded border border-neutral-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+                                                    <div>
+                                                        <span class="text-[11px] font-bold text-neutral-800 block">Sección A</span>
+                                                        <span class="text-[9px] text-neutral-500">Carga: Prog, Bio, Fís</span>
+                                                    </div>
+                                                    <div class="flex items-center space-x-1.5 shrink-0">
+                                                        <button class="bg-white hover:bg-neutral-50 border border-neutral-300 text-black font-bold px-2 py-1 rounded transition text-[10px]">Estudiantes</button>
+                                                        <button class="bg-black hover:bg-neutral-800 text-white font-bold px-2 py-1 rounded transition text-[10px]">Evaluaciones</button>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Sección C -->
+                                                <div class="bg-white p-2.5 rounded border border-neutral-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+                                                    <div>
+                                                        <span class="text-[11px] font-bold text-neutral-800 block">Sección C</span>
+                                                        <span class="text-[9px] text-neutral-500">Carga: Prog, Bio, Fís</span>
+                                                    </div>
+                                                    <div class="flex items-center space-x-1.5 shrink-0">
+                                                        <button class="bg-white hover:bg-neutral-50 border border-neutral-300 text-black font-bold px-2 py-1 rounded transition text-[10px]">Estudiantes</button>
+                                                        <button class="bg-black hover:bg-neutral-800 text-white font-bold px-2 py-1 rounded transition text-[10px]">Evaluaciones</button>
+                                                    </div>
+                                                </div>
+
+                                            </div>
+                                        </div>
+
+                                        <!-- Otros grados -->
+                                        <div class="bg-white p-2.5 rounded border border-neutral-200 text-xs text-neutral-500 font-medium">1er, 2do, 3er y 5to Año</div>
+                                    </div>
+                                </div>
+
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- CALENDARIO (SOLO EVALUACIONES) -->
+                    <div class="lg:col-span-4 lg:sticky lg:top-24">
+                        <div class="bg-white rounded-lg border border-neutral-300 shadow-sm p-5 space-y-4">
+                            
+                            <div class="flex items-center justify-between border-b border-neutral-200 pb-3">
+                                <div>
+                                    <h3 class="font-black text-sm text-black uppercase tracking-wide">Calendario de Evaluaciones</h3>
+                                    <span class="text-[10px] text-neutral-500 font-bold uppercase tracking-widest mt-1 block">Noviembre 2026</span>
+                                </div>
+                            </div>
+
+                            <!-- Se eliminaron los botones de filtro de "eventos", ahora es puramente evaluativo -->
+                            <div class="grid grid-cols-7 gap-1 text-center text-[11px] font-medium mt-2">
+                                <div class="font-bold text-neutral-400 py-1 uppercase">L</div><div class="font-bold text-neutral-400 py-1 uppercase">M</div><div class="font-bold text-neutral-400 py-1 uppercase">M</div><div class="font-bold text-neutral-400 py-1 uppercase">J</div><div class="font-bold text-neutral-400 py-1 uppercase">V</div><div class="font-bold text-neutral-400 py-1 uppercase">S</div><div class="font-bold text-neutral-400 py-1 uppercase">D</div>
+                                
+                                <div class="py-1.5 text-neutral-300">26</div><div class="py-1.5 text-neutral-300">27</div><div class="py-1.5 text-neutral-300">28</div><div class="py-1.5 text-neutral-300">29</div><div class="py-1.5 text-neutral-300">30</div><div class="py-1.5 text-neutral-300">31</div><div class="py-1.5 text-neutral-600">1</div>
+                                <div class="py-1.5 text-black">2</div><div class="py-1.5 text-black">3</div><div class="py-1.5 text-black relative font-bold">4<span class="w-1.5 h-1.5 bg-loyola rounded-full mx-auto block mt-0.5"></span></div><div class="py-1.5 text-black">5</div><div class="py-1.5 text-black">6</div><div class="py-1.5 text-neutral-400">7</div><div class="py-1.5 text-neutral-400">8</div>
+                                <div class="py-1.5 text-black">9</div><div class="py-1.5 text-black">10</div><div class="py-1.5 text-black">11</div><div class="py-1.5 text-black relative font-bold">12<span class="w-1.5 h-1.5 bg-loyola rounded-full mx-auto block mt-0.5"></span></div><div class="py-1.5 text-black">13</div><div class="py-1.5 text-neutral-400">14</div><div class="py-1.5 text-neutral-400">15</div>
+                                <div class="py-1.5 text-black">16</div><div class="py-1.5 bg-loyola text-white font-bold rounded shadow-sm">17</div><div class="py-1.5 text-black">18</div><div class="py-1.5 text-black">19</div><div class="py-1.5 text-black relative font-bold">20<span class="w-1.5 h-1.5 bg-loyola rounded-full mx-auto block mt-0.5"></span></div><div class="py-1.5 text-neutral-400">21</div><div class="py-1.5 text-neutral-400">22</div>
+                                <div class="py-1.5 text-black">23</div><div class="py-1.5 text-black">24</div><div class="py-1.5 text-black">25</div><div class="py-1.5 text-black">26</div><div class="py-1.5 bg-black text-white font-bold rounded relative">27<span class="w-1.5 h-1.5 bg-loyola rounded-full mx-auto block mt-0.5"></span></div><div class="py-1.5 text-neutral-400">28</div><div class="py-1.5 text-neutral-400">29</div>
+                            </div>
+
+                            <!-- LISTA DE PRÓXIMAS EVALUACIONES -->
+                            <div class="mt-4 border-t border-neutral-200 pt-4">
+                                <p class="text-[10px] font-black text-loyola uppercase tracking-widest mb-2">Próximos Exámenes</p>
+                                <div class="space-y-2">
+                                    <div class="flex items-start gap-2 bg-neutral-50 p-2 rounded border border-neutral-200">
+                                        <div class="bg-loyola text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm shrink-0">20 NOV</div>
+                                        <div>
+                                            <p class="text-xs font-bold text-black leading-tight">Examen de Matemáticas</p>
+                                            <p class="text-[10px] text-neutral-500 font-medium">4to Año - Sección A y C</p>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-start gap-2 bg-neutral-50 p-2 rounded border border-neutral-200">
+                                        <div class="bg-black text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm shrink-0">27 NOV</div>
+                                        <div>
+                                            <p class="text-xs font-bold text-black leading-tight">Evaluación de Biología</p>
+                                            <p class="text-[10px] text-neutral-500 font-medium">5to Año - Todas las secciones</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        function toggleElement(contentId, chevronId) {
+            const content = document.getElementById(contentId);
+            const chevron = document.getElementById(chevronId);
+            content.classList.toggle('hidden');
+            chevron.classList.toggle('rotate-180');
+        }
+    </script>
+</body>
+</html>
+
+
+1.Educator homepage view
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loyola Gumilla - Portal del Profesor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { 
+            theme: { 
+                extend: { 
+                    fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+                    colors: { loyola: '#dc2626', negro: '#000000', blanco: '#ffffff' } 
+                } 
+            } 
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .view-section { display: none; animation: fadeIn 0.2s ease-out; }
+        .view-section.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f5f5f5; }
+        ::-webkit-scrollbar-thumb { background: #000000; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #dc2626; }
+    </style>
+</head>
+<body class="bg-neutral-200 font-sans text-neutral-900 h-screen overflow-hidden flex antialiased">
+
+    <!-- SIDEBAR -->
+    <aside class="w-64 bg-black text-neutral-400 flex flex-col h-full shrink-0 z-30 shadow-xl">
+        <div class="h-16 flex items-center px-6 border-b border-neutral-800">
+            <div class="bg-loyola text-white w-8 h-8 rounded flex items-center justify-center font-bold text-lg mr-3 shadow-[0_0_10px_rgba(220,38,38,0.5)]">G</div>
+            <div>
+                <h1 class="text-white font-bold text-sm leading-tight tracking-wide">Loyola Gumilla</h1>
+                <p class="text-[10px] text-neutral-500 font-medium">Profesor · Matemáticas</p>
+            </div>
+        </div>
+        <div class="flex-1 overflow-y-auto py-6">
+            <p class="px-6 text-[10px] font-bold text-neutral-600 uppercase tracking-widest mb-3">Espacio de trabajo</p>
+            <a href="#" class="flex items-center px-6 py-3 bg-neutral-900 text-white transition-colors text-sm border-l-2 border-loyola font-medium">
+                <i class="fa-solid fa-border-all w-6 text-center text-loyola"></i> Inicio
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 hover:bg-neutral-900 hover:text-white transition-colors text-sm border-l-2 border-transparent hover:border-loyola font-medium">
+                <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500"></i> Exámenes Activos
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 hover:bg-neutral-900 hover:text-white transition-colors text-sm border-l-2 border-transparent hover:border-loyola font-medium">
+                <i class="fa-solid fa-chart-simple w-6 text-center text-neutral-500"></i> Estadísticas
+            </a>
+        </div>
+        <div class="p-4 border-t border-neutral-800">
+            <div class="bg-neutral-900 rounded-lg p-3 border border-neutral-800">
+                <p class="text-xs text-neutral-500 font-medium">Año Académico</p>
+                <p class="text-sm text-white font-bold">2026-2027</p>
+            </div>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT WRAPPER -->
+    <div class="flex-1 flex flex-col h-full overflow-y-auto relative bg-neutral-200">
+        
+        <header class="h-14 bg-white border-b-2 border-black flex justify-between items-center px-6 shrink-0 z-20 sticky top-0">
+            <div class="text-xs text-neutral-500 flex items-center gap-2 font-medium" id="breadcrumbs">
+                <span>Espacio de trabajo</span>
+                <i class="fa-solid fa-chevron-right text-[8px]"></i>
+                <span class="text-black font-bold" id="current-breadcrumb">Inicio</span>
+            </div>
+            <div class="flex items-center gap-6">
+                <div class="text-right border-l border-neutral-300 pl-4">
+                    <p class="text-xs font-bold text-black">María Rodríguez</p>
+                    <p class="text-[10px] text-neutral-500 font-medium">Profesora · Matemáticas</p>
+                </div>
+            </div>
+        </header>
+
+        <!-- VISTA A: INICIO (LISTA DE MATERIAS) -->
+        <div id="view-home" class="view-section active p-8 max-w-5xl w-full mx-auto">
+            <div class="mb-6 border-b border-neutral-300 pb-4">
+                <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Mis Asignaciones</p>
+                <h2 class="text-3xl font-black text-black tracking-tight">Materias y Secciones</h2>
+            </div>
+
+            <div class="space-y-6">
+                <!-- Materia Card: Programación -->
+                <div class="bg-white border border-neutral-300 rounded-lg shadow-sm overflow-hidden">
+                    <div class="p-4 bg-black text-white flex justify-between items-center">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-code text-loyola text-lg"></i>
+                            <h3 class="font-bold text-sm tracking-wide uppercase">Programación</h3>
+                        </div>
+                        <span class="text-[10px] font-bold bg-neutral-800 px-2 py-1 rounded text-neutral-300">3 Secciones</span>
+                    </div>
+                    <div class="p-4 space-y-3 bg-neutral-50">
+                        
+                        <!-- Sección C -->
+                        <div class="bg-white p-3 rounded border border-neutral-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                            <div class="flex items-center gap-3">
+                                <div class="h-8 w-8 rounded bg-neutral-100 flex items-center justify-center font-black text-xs text-black border border-neutral-200">4°C</div>
+                                <div>
+                                    <p class="text-sm font-bold text-black">4to Año - Sección C</p>
+                                    <p class="text-[10px] text-neutral-500 font-medium">28 Estudiantes</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button onclick="switchView('roster')" class="bg-white hover:bg-neutral-100 border border-neutral-300 text-black font-bold px-3 py-2 rounded transition flex items-center gap-1.5 text-xs shadow-sm">
+                                    <i class="fa-solid fa-users text-neutral-400"></i> Ver Estudiantes
+                                </button>
+                                <button onclick="switchView('evaluations')" class="bg-loyola hover:bg-red-700 text-white font-bold px-3 py-2 rounded transition flex items-center gap-1.5 text-xs shadow-md">
+                                    <i class="fa-solid fa-file-lines"></i> Ver Evaluaciones
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Sección A (Placeholder) -->
+                        <div class="bg-white p-3 rounded border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 opacity-60">
+                            <div class="flex items-center gap-3">
+                                <div class="h-8 w-8 rounded bg-neutral-100 flex items-center justify-center font-black text-xs text-black border border-neutral-200">4°A</div>
+                                <div>
+                                    <p class="text-sm font-bold text-black">4to Año - Sección A</p>
+                                    <p class="text-[10px] text-neutral-500 font-medium">30 Estudiantes</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Materia Card: Biología -->
+                <div class="bg-white border border-neutral-300 rounded-lg shadow-sm overflow-hidden">
+                    <div class="p-4 bg-black text-white flex justify-between items-center">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-dna text-loyola text-lg"></i>
+                            <h3 class="font-bold text-sm tracking-wide uppercase">Biología</h3>
+                        </div>
+                        <span class="text-[10px] font-bold bg-neutral-800 px-2 py-1 rounded text-neutral-300">2 Secciones</span>
+                    </div>
+                    <div class="p-4 space-y-3 bg-neutral-50">
+                        <div class="bg-white p-3 rounded border border-neutral-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                            <div class="flex items-center gap-3">
+                                <div class="h-8 w-8 rounded bg-neutral-100 flex items-center justify-center font-black text-xs text-black border border-neutral-200">5°B</div>
+                                <div>
+                                    <p class="text-sm font-bold text-black">5to Año - Sección B</p>
+                                    <p class="text-[10px] text-neutral-500 font-medium">25 Estudiantes</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button onclick="switchView('roster')" class="bg-white hover:bg-neutral-100 border border-neutral-300 text-black font-bold px-3 py-2 rounded transition flex items-center gap-1.5 text-xs shadow-sm">
+                                    <i class="fa-solid fa-users text-neutral-400"></i> Ver Estudiantes
+                                </button>
+                                <button onclick="switchView('evaluations')" class="bg-loyola hover:bg-red-700 text-white font-bold px-3 py-2 rounded transition flex items-center gap-1.5 text-xs shadow-md">
+                                    <i class="fa-solid fa-file-lines"></i> Ver Evaluaciones
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISTA B: VER ESTUDIANTES (ROSTER) -->
+        <div id="view-roster" class="view-section p-8 max-w-6xl w-full mx-auto">
+            <div class="mb-6 flex justify-between items-end border-b border-neutral-300 pb-4">
+                <div>
+                    <button onclick="switchView('home')" class="text-[10px] font-bold text-loyola hover:text-red-800 uppercase tracking-widest mb-2 flex items-center gap-1">
+                        <i class="fa-solid fa-arrow-left"></i> Volver a Materias
+                    </button>
+                    <h2 class="text-2xl font-black text-black tracking-tight flex items-center gap-3">
+                        Estudiantes - Programación
+                        <span class="text-xs font-bold bg-black text-white px-2 py-1 rounded">4to Año C</span>
+                    </h2>
+                </div>
+                <div class="relative w-64">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-neutral-400 text-xs"></i>
+                    <input type="text" placeholder="Buscar por cédula..." class="w-full text-sm border-neutral-300 rounded focus:ring-loyola focus:border-loyola pl-8 pr-3 py-2 shadow-sm font-medium">
+                </div>
+            </div>
+
+            <div class="bg-white border border-neutral-300 rounded-lg shadow-sm overflow-hidden">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                        <tr>
+                            <th class="px-4 py-3 font-bold">Cédula</th>
+                            <th class="px-4 py-3 font-bold">Nombre Completo</th>
+                            <th class="px-4 py-3 font-bold">Estado</th>
+                            <th class="px-4 py-3 font-bold text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-neutral-100">
+                        <tr class="hover:bg-neutral-50 transition-colors">
+                            <td class="px-4 py-3 font-mono text-xs text-neutral-600">28456123</td>
+                            <td class="px-4 py-3 font-bold text-black">Andrés Bello</td>
+                            <td class="px-4 py-3"><span class="bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">Activo</span></td>
+                            <td class="px-4 py-3 text-right">
+                                <button class="text-xs font-bold text-black hover:text-loyola underline transition-colors">Ver Historial</button>
+                            </td>
+                        </tr>
+                        <tr class="hover:bg-neutral-50 transition-colors">
+                            <td class="px-4 py-3 font-mono text-xs text-neutral-600">29123456</td>
+                            <td class="px-4 py-3 font-bold text-black">María Montessori</td>
+                            <td class="px-4 py-3"><span class="bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">Activo</span></td>
+                            <td class="px-4 py-3 text-right">
+                                <button class="text-xs font-bold text-black hover:text-loyola underline transition-colors">Ver Historial</button>
+                            </td>
+                        </tr>
+                        <tr class="hover:bg-neutral-50 transition-colors">
+                            <td class="px-4 py-3 font-mono text-xs text-neutral-600">30567890</td>
+                            <td class="px-4 py-3 font-bold text-black">Simón Bolívar</td>
+                            <td class="px-4 py-3"><span class="bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">Activo</span></td>
+                            <td class="px-4 py-3 text-right">
+                                <button class="text-xs font-bold text-black hover:text-loyola underline transition-colors">Ver Historial</button>
+                            </td>
+                        </tr>
+                        <tr class="hover:bg-neutral-50 transition-colors">
+                            <td class="px-4 py-3 font-mono text-xs text-neutral-600">31234567</td>
+                            <td class="px-4 py-3 font-bold text-black">Teresa Carreño</td>
+                            <td class="px-4 py-3"><span class="bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">Activo</span></td>
+                            <td class="px-4 py-3 text-right">
+                                <button class="text-xs font-bold text-black hover:text-loyola underline transition-colors">Ver Historial</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- VISTA C: VER EVALUACIONES (HISTORIAL) -->
+        <div id="view-evaluations" class="view-section p-8 max-w-6xl w-full mx-auto">
+            <div class="mb-6 flex justify-between items-end border-b border-neutral-300 pb-4">
+                <div>
+                    <button onclick="switchView('home')" class="text-[10px] font-bold text-loyola hover:text-red-800 uppercase tracking-widest mb-2 flex items-center gap-1">
+                        <i class="fa-solid fa-arrow-left"></i> Volver a Materias
+                    </button>
+                    <h2 class="text-2xl font-black text-black tracking-tight flex items-center gap-3">
+                        Historial de Evaluaciones - Programación
+                        <span class="text-xs font-bold bg-black text-white px-2 py-1 rounded">4to Año C</span>
+                    </h2>
+                </div>
+                <button class="bg-black hover:bg-neutral-800 text-white text-xs font-bold px-4 py-2 rounded shadow-md transition-colors flex items-center gap-2">
+                    <i class="fa-solid fa-plus text-loyola"></i> Crear Nueva Evaluación
+                </button>
+            </div>
+
+            <div class="bg-white border border-neutral-300 rounded-lg shadow-sm overflow-hidden">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                        <tr>
+                            <th class="px-4 py-3 font-bold">Título del Examen</th>
+                            <th class="px-4 py-3 font-bold">Fecha</th>
+                            <th class="px-4 py-3 font-bold">Estado</th>
+                            <th class="px-4 py-3 font-bold text-center">Participación</th>
+                            <th class="px-4 py-3 font-bold text-center">Promedio</th>
+                            <th class="px-4 py-3 font-bold text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-neutral-100">
+                        <!-- Examen Activo -->
+                        <tr class="hover:bg-neutral-50 transition-colors">
+                            <td class="px-4 py-3">
+                                <p class="font-bold text-black">Algoritmos y resolución de problemas</p>
+                                <p class="text-[10px] text-neutral-500 font-medium mt-0.5">Token: A7X2M9B4</p>
+                            </td>
+                            <td class="px-4 py-3 text-xs text-neutral-600 font-medium">Hoy, 09:00 AM</td>
+                            <td class="px-4 py-3"><span class="bg-loyola text-white text-[10px] font-bold px-2 py-0.5 rounded animate-pulse">En Curso</span></td>
+                            <td class="px-4 py-3 text-center text-xs font-bold text-neutral-700">15 / 28</td>
+                            <td class="px-4 py-3 text-center font-black text-neutral-400">-</td>
+                            <td class="px-4 py-3 text-right">
+                                <button class="text-xs font-bold bg-black text-white px-3 py-1.5 rounded hover:bg-neutral-800">Monitorear</button>
+                            </td>
+                        </tr>
+
+                        <!-- Examen Cerrado -->
+                        <tr class="hover:bg-neutral-50 transition-colors">
+                            <td class="px-4 py-3">
+                                <p class="font-bold text-black">Introducción a la programación</p>
+                                <p class="text-[10px] text-neutral-500 font-medium mt-0.5">Token: B4K9P2W1</p>
+                            </td>
+                            <td class="px-4 py-3 text-xs text-neutral-600 font-medium">15 Nov 2026</td>
+                            <td class="px-4 py-3"><span class="bg-neutral-200 text-neutral-600 text-[10px] font-bold px-2 py-0.5 rounded">Cerrado</span></td>
+                            <td class="px-4 py-3 text-center text-xs font-bold text-neutral-700">28 / 28</td>
+                            <td class="px-4 py-3 text-center font-black text-black">17.5</td>
+                            <td class="px-4 py-3 text-right">
+                                <button class="text-xs font-bold text-loyola hover:text-red-700 underline">Ver Analíticas</button>
+                            </td>
+                        </tr>
+
+                        <!-- Examen Borrador -->
+                        <tr class="hover:bg-neutral-50 transition-colors bg-neutral-50/50">
+                            <td class="px-4 py-3">
+                                <p class="font-bold text-neutral-600">Estructuras de control</p>
+                                <p class="text-[10px] text-neutral-400 font-medium mt-0.5">No publicado</p>
+                            </td>
+                            <td class="px-4 py-3 text-xs text-neutral-400 font-medium">-</td>
+                            <td class="px-4 py-3"><span class="bg-white border border-neutral-300 text-neutral-500 text-[10px] font-bold px-2 py-0.5 rounded">Borrador</span></td>
+                            <td class="px-4 py-3 text-center text-xs font-bold text-neutral-300">0 / 28</td>
+                            <td class="px-4 py-3 text-center font-black text-neutral-300">-</td>
+                            <td class="px-4 py-3 text-right">
+                                <button class="text-xs font-bold text-neutral-500 hover:text-black underline">Editar Borrador</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        function switchView(viewName) {
+            document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+            document.getElementById(`view-${viewName}`).classList.add('active');
+            
+            const breadcrumb = document.getElementById('current-breadcrumb');
+            if (viewName === 'home') breadcrumb.textContent = 'Inicio';
+            if (viewName === 'roster') breadcrumb.textContent = 'Ver Estudiantes';
+            if (viewName === 'evaluations') breadcrumb.textContent = 'Ver Evaluaciones';
+        }
+    </script>
+</body>
+</html>
+
+
+2.Exam Creator view
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loyola Gumilla - Creador de Exámenes</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { 
+            theme: { 
+                extend: { 
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    },
+                    colors: { 
+                        loyola: '#dc2626',
+                        negro: '#000000',
+                        blanco: '#ffffff'
+                    } 
+                } 
+            } 
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .modal-enter { animation: fadeIn 0.2s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f5f5f5; }
+        ::-webkit-scrollbar-thumb { background: #000000; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #dc2626; }
+        
+        .student-mode .teacher-only { display: none !important; }
+        .student-mode .question-body input[type="text"], .student-mode .question-body select, .student-mode .question-body textarea { 
+            pointer-events: none; 
+            background-color: transparent; 
+            border-color: transparent;
+        }
+        .student-mode .delete-btn { display: none !important; }
+    </style>
+</head>
+<body class="bg-neutral-200 font-sans text-neutral-900 h-screen overflow-hidden flex relative antialiased" id="main-body">
+
+    <aside class="w-64 bg-black text-neutral-400 flex flex-col h-full shrink-0 z-30 shadow-xl">
+        <div class="h-16 flex items-center px-6 border-b border-neutral-800">
+            <div class="bg-loyola text-white w-8 h-8 rounded flex items-center justify-center font-bold text-lg mr-3 shadow-[0_0_10px_rgba(220,38,38,0.5)]">G</div>
+            <div>
+                <h1 class="text-white font-bold text-sm leading-tight tracking-wide">Loyola Gumilla</h1>
+                <p class="text-[10px] text-neutral-500 font-medium">Plataforma Evaluativa</p>
+            </div>
+        </div>
+        <div class="flex-1 overflow-y-auto py-6">
+            <p class="px-6 text-[10px] font-bold text-neutral-600 uppercase tracking-widest mb-3">Espacio de trabajo</p>
+            <a href="#" class="flex items-center px-6 py-3 hover:bg-neutral-900 hover:text-white transition-colors text-sm border-l-2 border-transparent hover:border-loyola font-medium">
+                <i class="fa-solid fa-border-all w-6 text-center text-neutral-500"></i> Inicio
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 bg-neutral-900 text-white transition-colors text-sm border-l-2 border-loyola font-medium">
+                <i class="fa-regular fa-file-lines w-6 text-center text-loyola"></i> Exámenes Activos
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 hover:bg-neutral-900 hover:text-white transition-colors text-sm border-l-2 border-transparent hover:border-loyola font-medium">
+                <i class="fa-solid fa-chart-simple w-6 text-center text-neutral-500"></i> Estadísticas
+            </a>
+        </div>
+        <div class="p-4 border-t border-neutral-800">
+            <div class="bg-neutral-900 rounded-lg p-3 border border-neutral-800">
+                <p class="text-xs text-neutral-500 font-medium">Año Académico</p>
+                <p class="text-sm text-white font-bold">2026-2027</p>
+            </div>
+        </div>
+    </aside>
+
+    <div class="flex-1 flex flex-col h-full overflow-hidden relative">
+        
+        <header class="h-14 bg-white border-b-2 border-black flex justify-between items-center px-6 shrink-0 z-20">
+            <div class="text-xs text-neutral-500 flex items-center gap-2 font-medium">
+                <span>Espacio de trabajo</span>
+                <i class="fa-solid fa-chevron-right text-[8px]"></i>
+                <span class="text-black font-bold">Creador de Exámenes</span>
+            </div>
+            <div class="flex items-center gap-6">
+                <button onclick="toggleStudentMode()" id="btn-student-mode" class="bg-white border border-neutral-300 text-black text-xs font-bold px-3 py-1.5 rounded hover:bg-neutral-50 transition-colors flex items-center gap-2 shadow-sm">
+                    <i class="fa-solid fa-eye"></i> Simular Vista de Estudiante
+                </button>
+
+                <div class="bg-black text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-2 shadow-sm teacher-only">
+                    <i class="fa-solid fa-calculator text-loyola"></i> Total: <span id="total-points-display">0</span> pts
+                </div>
+                <div class="text-right">
+                    <p class="text-xs font-bold text-black" id="header-class-display">Secundaria · 4to Año · Sección C</p>
+                </div>
+                <div class="text-right border-l border-neutral-300 pl-4">
+                    <p class="text-xs font-bold text-black">María Rodríguez</p>
+                    <p class="text-[10px] text-neutral-500 font-medium">Profesora · Inglés</p>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-1 overflow-y-auto pb-32">
+            
+            <div class="px-8 pt-6 pb-2 max-w-6xl mx-auto flex justify-between items-end">
+                <div>
+                    <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Creación de Evaluaciones</p>
+                    <h2 class="text-3xl font-black text-black tracking-tight">Creador de Exámenes</h2>
+                </div>
+                <div class="flex items-center gap-4">
+                    <button onclick="publishExam()" class="bg-loyola hover:bg-red-700 text-white text-sm font-bold px-6 py-2.5 rounded shadow-md transition-colors flex items-center gap-2 teacher-only">
+                        <i class="fa-solid fa-cloud-arrow-up"></i> Publicar Examen
+                    </button>
+                </div>
+            </div>
+
+            <div class="px-8 py-4 max-w-6xl mx-auto teacher-only">
+                <div class="bg-white border border-neutral-300 rounded-lg shadow-sm p-5">
+                    <div class="flex flex-wrap items-end gap-4 border-b border-neutral-200 pb-4">
+                        <div class="flex-1 min-w-[180px]">
+                            <label class="block text-xs font-bold text-black mb-1.5 uppercase tracking-wide">Título del Examen</label>
+                            <input type="text" id="exam-title-input" value="English Universal Language Test" class="w-full text-sm border-neutral-300 rounded focus:ring-loyola focus:border-loyola px-3 py-2 shadow-sm font-medium">
+                        </div>
+                        
+                        <div class="w-56">
+                            <label class="block text-xs font-bold text-black mb-1.5 uppercase tracking-wide">Nivel Educativo</label>
+                            <div class="flex rounded shadow-sm border border-neutral-300 overflow-hidden">
+                                <label class="flex-1 text-center cursor-pointer border-r border-neutral-300">
+                                    <input type="radio" name="level" value="inicial" class="peer sr-only" onchange="handleLevelChange(this.value)">
+                                    <div class="px-2 py-2 text-xs font-bold bg-white text-neutral-500 peer-checked:bg-black peer-checked:text-white hover:bg-neutral-100 transition-colors">Inicial</div>
+                                </label>
+                                <label class="flex-1 text-center cursor-pointer border-r border-neutral-300">
+                                    <input type="radio" name="level" value="primaria" class="peer sr-only" onchange="handleLevelChange(this.value)">
+                                    <div class="px-2 py-2 text-xs font-bold bg-white text-neutral-500 peer-checked:bg-black peer-checked:text-white hover:bg-neutral-100 transition-colors">Primaria</div>
+                                </label>
+                                <label class="flex-1 text-center cursor-pointer">
+                                    <input type="radio" name="level" value="secundaria" class="peer sr-only" onchange="handleLevelChange(this.value)" checked>
+                                    <div class="px-2 py-2 text-xs font-bold bg-white text-neutral-500 peer-checked:bg-black peer-checked:text-white hover:bg-neutral-100 transition-colors">Secundaria</div>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="w-32">
+                            <label class="block text-xs font-bold text-black mb-1.5 uppercase tracking-wide">Grado / Año</label>
+                            <select id="select-grade" class="w-full text-sm font-medium border-neutral-300 rounded focus:ring-loyola focus:border-loyola px-3 py-2 shadow-sm bg-white" onchange="updateDisplayText()"></select>
+                        </div>
+                        <div class="w-24">
+                            <label class="block text-xs font-bold text-black mb-1.5 uppercase tracking-wide">Sección</label>
+                            <select id="select-section" class="w-full text-sm font-medium border-neutral-300 rounded focus:ring-loyola focus:border-loyola px-3 py-2 shadow-sm bg-white" onchange="updateDisplayText()">
+                                <option value="A">A</option><option value="B">B</option><option value="C" selected>C</option><option value="D">D</option>
+                            </select>
+                        </div>
+                        
+                        <div class="w-52">
+                            <label class="block text-xs font-bold text-black mb-1.5 flex justify-between uppercase tracking-wide">
+                                Token 
+                                <button onclick="generateToken()" class="text-loyola hover:text-red-800 flex items-center gap-1 normal-case tracking-normal"><i class="fa-solid fa-rotate-right text-[10px]"></i> Auto</button>
+                            </label>
+                            <div class="flex gap-1">
+                                <input type="text" id="exam-token-input" value="A7X2M9B4" maxlength="8" class="w-full text-sm border-neutral-300 rounded focus:ring-loyola focus:border-loyola px-2 py-2 shadow-sm font-mono uppercase text-black font-bold text-center tracking-widest bg-neutral-50">
+                                <button onclick="copyExamLink()" class="bg-loyola hover:bg-red-700 text-white px-3 rounded transition-colors shadow-sm" title="Copiar Enlace">
+                                    <i class="fa-solid fa-link"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- BOTÓN DE HORARIOS RESTAURADO -->
+                        <div class="pb-0.5 ml-auto">
+                            <button id="btn-advanced" onclick="toggleSchedule()" class="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-black hover:text-loyola transition-colors px-3 py-2.5 rounded hover:bg-neutral-100 border border-neutral-300 shadow-sm">
+                                <i class="fa-solid fa-clock text-loyola"></i> Horarios
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- PANEL DE HORARIOS RESTAURADO -->
+                    <div id="advanced-panel" class="hidden pt-4">
+                        <div class="flex justify-between items-center mb-3">
+                            <div>
+                                <p class="text-xs font-bold text-black uppercase">Bloques de tiempo permitidos (Opcional)</p>
+                                <p class="text-[10px] text-neutral-500">Selecciona los bloques en los que los estudiantes podrán rendir el examen.</p>
+                            </div>
+                            <span class="text-[10px] font-bold text-white bg-black px-2 py-1 rounded" id="time-block-context">Secundaria</span>
+                        </div>
+                        <div id="time-blocks-container" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-8 pb-8 max-w-6xl mx-auto space-y-4" id="questions-container"></div>
+
+            <div class="max-w-6xl mx-auto px-8 relative teacher-only">
+                <button onclick="toggleAddMenu()" class="w-full py-4 border-2 border-dashed border-neutral-400 rounded-lg text-black font-bold text-sm hover:bg-white hover:border-black transition-colors flex justify-center items-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Añadir nueva pregunta
+                </button>
+                
+                <div id="add-menu" class="hidden absolute bottom-16 left-1/2 transform -translate-x-1/2 bg-white border-2 border-black rounded-lg shadow-2xl p-5 w-full max-w-4xl z-50">
+                    <p class="text-xs font-black text-black uppercase tracking-widest mb-4 text-center border-b border-neutral-200 pb-2">Tipos de Pregunta</p>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <button onclick="addQuestion('simple')" class="flex flex-col items-center justify-center p-3 border border-neutral-300 rounded hover:border-black hover:bg-neutral-50 group transition-all"><i class="fa-solid fa-circle-dot text-xl text-neutral-400 group-hover:text-black mb-2"></i><span class="text-xs font-bold text-neutral-600 group-hover:text-black">Selección Simple</span></button>
+                        <button onclick="addQuestion('multiple')" class="flex flex-col items-center justify-center p-3 border border-neutral-300 rounded hover:border-black hover:bg-neutral-50 group transition-all"><i class="fa-solid fa-square-check text-xl text-neutral-400 group-hover:text-black mb-2"></i><span class="text-xs font-bold text-neutral-600 group-hover:text-black">Selección Múltiple</span></button>
+                        <button onclick="addQuestion('truefalse')" class="flex flex-col items-center justify-center p-3 border border-neutral-300 rounded hover:border-black hover:bg-neutral-50 group transition-all"><i class="fa-solid fa-toggle-on text-xl text-neutral-400 group-hover:text-black mb-2"></i><span class="text-xs font-bold text-neutral-600 group-hover:text-black">Verdadero/Falso</span></button>
+                        <button onclick="addQuestion('short')" class="flex flex-col items-center justify-center p-3 border border-neutral-300 rounded hover:border-black hover:bg-neutral-50 group transition-all"><i class="fa-solid fa-pen text-xl text-neutral-400 group-hover:text-black mb-2"></i><span class="text-xs font-bold text-neutral-600 group-hover:text-black">Respuesta Corta</span></button>
+                        <button onclick="addQuestion('fill')" class="flex flex-col items-center justify-center p-3 border border-neutral-300 rounded hover:border-black hover:bg-neutral-50 group transition-all"><i class="fa-solid fa-underline text-xl text-neutral-400 group-hover:text-black mb-2"></i><span class="text-xs font-bold text-neutral-600 group-hover:text-black">Completación</span></button>
+                        <button onclick="addQuestion('audio')" class="flex flex-col items-center justify-center p-3 border border-neutral-300 rounded hover:border-black hover:bg-neutral-50 group transition-all"><i class="fa-solid fa-headphones text-xl text-neutral-400 group-hover:text-black mb-2"></i><span class="text-xs font-bold text-neutral-600 group-hover:text-black">Listening</span></button>
+                        <button onclick="addQuestion('dragdrop')" class="flex flex-col items-center justify-center p-3 border border-neutral-300 rounded hover:border-black hover:bg-neutral-50 group transition-all"><i class="fa-solid fa-hand-pointer text-xl text-neutral-400 group-hover:text-black mb-2"></i><span class="text-xs font-bold text-neutral-600 group-hover:text-black">Arrastrar y Soltar</span></button>
+                        <button onclick="addQuestion('matching')" class="flex flex-col items-center justify-center p-3 border border-neutral-300 rounded hover:border-black hover:bg-neutral-50 group transition-all"><i class="fa-solid fa-arrows-left-right text-xl text-neutral-400 group-hover:text-black mb-2"></i><span class="text-xs font-bold text-neutral-600 group-hover:text-black">Relacionar Columnas</span></button>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <div class="absolute bottom-6 left-1/2 transform -translate-x-1/2 bg-black text-white p-1.5 rounded-lg shadow-2xl flex items-center gap-1 z-40 border border-neutral-800 teacher-only">
+            <button class="p-2 text-white bg-loyola rounded hover:bg-red-700 transition-colors"><i class="fa-solid fa-arrow-pointer"></i></button>
+            <div class="w-px h-5 bg-neutral-700 mx-1"></div>
+            <button class="p-2 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded transition-colors"><i class="fa-solid fa-table-cells-large"></i></button>
+            <button class="p-2 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded transition-colors"><i class="fa-regular fa-image"></i></button>
+            <button class="p-2 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded transition-colors"><i class="fa-solid fa-font"></i></button>
+        </div>
+    </div>
+
+    <script>
+        const academicData = {
+            inicial: { 
+                grades: ["Maternal", "Kinder 1", "Kinder 2", "Preescolar"], 
+                blocks: ["7:30 - 8:15 AM", "8:15 - 9:00 AM", "9:00 - 9:20 AM", "9:20 - 10:05 AM", "10:05 - 10:50 AM", "10:50 - 11:05 AM", "11:05 - 11:45 AM", "11:45 - 12:30 PM"], 
+                contextName: "Inicial" 
+            },
+            primaria: { 
+                grades: ["1er Grado", "2do Grado", "3er Grado", "4to Grado", "5to Grado", "6to Grado"], 
+                blocks: ["8:00 - 8:45 AM", "8:45 - 9:30 AM", "9:30 - 10:15 AM", "10:15 - 11:00 AM", "11:00 - 11:45 AM", "11:45 - 12:30 PM"], 
+                contextName: "Primaria" 
+            },
+            secundaria: { 
+                grades: ["1er Año", "2do Año", "3er Año", "4to Año", "5to Año"], 
+                blocks: ["8:00 - 8:45 AM", "8:45 - 9:30 AM", "9:30 - 10:15 AM", "10:15 - 11:00 AM", "11:00 - 11:45 AM", "11:45 - 12:30 PM"], 
+                contextName: "Secundaria" 
+            }
+        };
+
+        let questionCounter = 0;
+        let isStudentMode = false;
+
+        function toggleStudentMode() {
+            isStudentMode = !isStudentMode;
+            const body = document.getElementById('main-body');
+            const btn = document.getElementById('btn-student-mode');
+            
+            if (isStudentMode) {
+                body.classList.add('student-mode');
+                btn.innerHTML = '<i class="fa-solid fa-pen"></i> Volver a Modo Profesor';
+                btn.classList.remove('bg-white', 'text-black');
+                btn.classList.add('bg-loyola', 'text-white', 'border-loyola');
+            } else {
+                body.classList.remove('student-mode');
+                btn.innerHTML = '<i class="fa-solid fa-eye"></i> Simular Vista de Estudiante';
+                btn.classList.remove('bg-loyola', 'text-white', 'border-loyola');
+                btn.classList.add('bg-white', 'text-black');
+            }
+        }
+
+        function toggleSchedule() {
+            const panel = document.getElementById('advanced-panel');
+            const btn = document.getElementById('btn-advanced');
+            
+            if (panel.classList.contains('hidden')) {
+                panel.classList.remove('hidden');
+                btn.classList.add('bg-neutral-100', 'text-loyola');
+            } else {
+                panel.classList.add('hidden');
+                btn.classList.remove('bg-neutral-100', 'text-loyola');
+            }
+        }
+
+        function handleLevelChange(level) {
+            const data = academicData[level];
+            const gradeSelect = document.getElementById('select-grade');
+            gradeSelect.innerHTML = '';
+            data.grades.forEach(grade => {
+                const option = document.createElement('option');
+                option.value = grade; option.textContent = grade;
+                if (level === 'secundaria' && grade === '4to Año') option.selected = true;
+                gradeSelect.appendChild(option);
+            });
+
+            const timeBlocksContainer = document.getElementById('time-blocks-container');
+            timeBlocksContainer.innerHTML = '';
+            document.getElementById('time-block-context').textContent = data.contextName;
+            
+            data.blocks.forEach((block, index) => {
+                const label = document.createElement('label');
+                label.className = "relative flex items-center p-2 rounded border border-neutral-300 cursor-pointer hover:bg-neutral-100 transition-colors has-[:checked]:border-black has-[:checked]:bg-neutral-900 has-[:checked]:text-white";
+                label.innerHTML = `
+                    <input type="checkbox" class="peer sr-only">
+                    <div class="w-4 h-4 border border-neutral-400 rounded flex items-center justify-center mr-2 bg-white peer-checked:bg-loyola peer-checked:border-loyola transition-colors shrink-0">
+                        <i class="fa-solid fa-check text-white text-[10px] opacity-0 peer-checked:opacity-100"></i>
+                    </div>
+                    <div>
+                        <span class="block text-[9px] font-bold uppercase opacity-60">Bloque ${index + 1}</span>
+                        <span class="block text-xs font-bold">${block}</span>
+                    </div>
+                `;
+                timeBlocksContainer.appendChild(label);
+            });
+            updateDisplayText();
+        }
+
+        function updateDisplayText() {
+            const level = document.querySelector('input[name="level"]:checked').value;
+            const levelName = level.charAt(0).toUpperCase() + level.slice(1);
+            const grade = document.getElementById('select-grade').value;
+            const section = document.getElementById('select-section').value;
+            document.getElementById('header-class-display').textContent = `${levelName} · ${grade} · Sección ${section}`;
+        }
+
+        function generateToken() {
+            const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+            let result = '';
+            for (let i = 0; i < 8; i++) {
+                result += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            document.getElementById('exam-token-input').value = result;
+        }
+
+        function copyExamLink() {
+            const token = document.getElementById('exam-token-input').value;
+            const link = `https://loyolagumilla.edu.ve/evaluacion/${token}`;
+            navigator.clipboard.writeText(link).then(() => {
+                alert("¡Enlace copiado!\n\n" + link);
+            });
+        }
+
+        function recalculateTotal() {
+            let total = 0;
+            document.querySelectorAll('.q-points-input').forEach(input => { total += parseInt(input.value) || 0; });
+            document.getElementById('total-points-display').textContent = total;
+        }
+
+        function toggleKeyAccordion(button) {
+            const content = button.nextElementSibling;
+            const icon = button.querySelector('.key-chevron');
+            content.classList.toggle('hidden');
+            icon.classList.toggle('fa-chevron-down');
+            icon.classList.toggle('fa-chevron-up');
+        }
+
+        function addQuestion(type) {
+            toggleAddMenu();
+            questionCounter++;
+            const numStr = questionCounter.toString().padStart(2, '0');
+            
+            let title = ""; let bodyHTML = ""; let keyHTML = ""; let defaultPts = 10;
+
+            const createKeyAccordion = (contentHTML) => `
+                <div class="teacher-only mt-4 border border-loyola rounded bg-red-50 overflow-hidden">
+                    <button type="button" onclick="toggleKeyAccordion(this)" class="w-full flex justify-between items-center p-3 text-left focus:outline-none hover:bg-red-100 transition-colors">
+                        <span class="text-[11px] font-black text-loyola uppercase tracking-wider"><i class="fa-solid fa-key mr-1"></i> Clave del Profesor (Oculto para el alumno)</span>
+                        <i class="fa-solid fa-chevron-down text-loyola transition-transform duration-200 key-chevron"></i>
+                    </button>
+                    <div class="hidden p-3 bg-white border-t border-loyola space-y-3">
+                        ${contentHTML}
+                    </div>
+                </div>
+            `;
+
+            if (type === 'simple') {
+                title = "Selección Simple"; defaultPts = 10;
+                bodyHTML = `
+                    <textarea class="w-full text-sm border-neutral-300 rounded px-3 py-2 mb-3 focus:ring-black font-medium" rows="2" placeholder="Escribe la pregunta aquí..."></textarea>
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <label class="flex items-center gap-2 border border-neutral-300 rounded p-2 cursor-pointer"><input type="radio" name="s_${questionCounter}" class="text-loyola"> <input type="text" class="w-full text-sm outline-none bg-transparent font-medium" placeholder="Opción A"></label>
+                        <label class="flex items-center gap-2 border border-neutral-300 rounded p-2 cursor-pointer"><input type="radio" name="s_${questionCounter}" class="text-loyola"> <input type="text" class="w-full text-sm outline-none bg-transparent font-medium" placeholder="Opción B"></label>
+                    </div>`;
+                keyHTML = createKeyAccordion(`
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Respuesta Correcta (Única)</label>
+                        <select class="w-full text-sm border-loyola rounded px-2 py-2 font-bold text-black bg-white">
+                            <option>Seleccione la opción correcta</option><option>A</option><option>B</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Retroalimentación</label>
+                        <textarea class="w-full text-sm border-loyola rounded px-3 py-2 bg-white" rows="2"></textarea>
+                    </div>
+                `);
+            } else if (type === 'multiple') {
+                title = "Selección Múltiple"; defaultPts = 10;
+                bodyHTML = `
+                    <textarea class="w-full text-sm border-neutral-300 rounded px-3 py-2 mb-3 focus:ring-black font-medium" rows="2" placeholder="Escribe la pregunta aquí (puede haber varias respuestas correctas)..."></textarea>
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <label class="flex items-center gap-2 border border-neutral-300 rounded p-2 cursor-pointer"><input type="checkbox" name="m_${questionCounter}" class="text-loyola rounded"> <input type="text" class="w-full text-sm outline-none bg-transparent font-medium" placeholder="Opción A"></label>
+                        <label class="flex items-center gap-2 border border-neutral-300 rounded p-2 cursor-pointer"><input type="checkbox" name="m_${questionCounter}" class="text-loyola rounded"> <input type="text" class="w-full text-sm outline-none bg-transparent font-medium" placeholder="Opción B"></label>
+                        <label class="flex items-center gap-2 border border-neutral-300 rounded p-2 cursor-pointer"><input type="checkbox" name="m_${questionCounter}" class="text-loyola rounded"> <input type="text" class="w-full text-sm outline-none bg-transparent font-medium" placeholder="Opción C"></label>
+                        <label class="flex items-center gap-2 border border-neutral-300 rounded p-2 cursor-pointer"><input type="checkbox" name="m_${questionCounter}" class="text-loyola rounded"> <input type="text" class="w-full text-sm outline-none bg-transparent font-medium" placeholder="Opción D"></label>
+                    </div>`;
+                keyHTML = createKeyAccordion(`
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Respuestas Correctas</label>
+                        <input type="text" class="w-full text-sm border-loyola rounded px-2 py-2 bg-white" placeholder="Escriba las letras correctas (Ej: A, C)">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Retroalimentación</label>
+                        <textarea class="w-full text-sm border-loyola rounded px-3 py-2 bg-white" rows="2"></textarea>
+                    </div>
+                `);
+            } else if (type === 'truefalse') {
+                title = "Verdadero / Falso"; defaultPts = 5;
+                bodyHTML = `
+                    <input type="text" class="w-full text-sm border-neutral-300 rounded px-3 py-2 mb-4 focus:ring-black font-medium bg-neutral-50" value="Is English the universal language?" readonly>
+                    <div class="flex gap-6 font-bold text-sm">
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="tf_${questionCounter}" class="text-loyola w-4 h-4"> <span>Verdadero</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="tf_${questionCounter}" class="text-loyola w-4 h-4"> <span>Falso</span></label>
+                    </div>
+                `;
+                keyHTML = createKeyAccordion(`
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Respuesta Correcta</label>
+                        <select class="w-full text-sm border-loyola rounded px-2 py-2 font-bold text-black bg-white">
+                            <option selected>Falso</option>
+                            <option>Verdadero</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Retroalimentación / Explicación</label>
+                        <textarea class="w-full text-sm border-loyola rounded px-3 py-2 bg-white" rows="3">Indeed English is a universal language. Due to the very fact that it's the most spoken language all over the world. And it wasn't just meant to be the universal language or also to be a business language.</textarea>
+                    </div>
+                `);
+            } else if (type === 'short') {
+                title = "Respuesta Corta"; defaultPts = 5;
+                bodyHTML = `<input type="text" class="w-full text-sm border-neutral-300 rounded px-3 py-2 mb-3 focus:ring-black font-medium" placeholder="Escribe la pregunta..."><input type="text" class="w-full text-sm border-neutral-300 rounded px-3 py-2 bg-neutral-100" placeholder="El estudiante escribe aquí..." disabled>`;
+                keyHTML = createKeyAccordion(`
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Respuesta Exacta</label>
+                        <input type="text" class="w-full text-sm border-loyola rounded px-2 py-2 bg-white" placeholder="Respuesta esperada...">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Retroalimentación</label>
+                        <textarea class="w-full text-sm border-loyola rounded px-3 py-2 bg-white" rows="2"></textarea>
+                    </div>
+                `);
+            } else if (type === 'fill') {
+                title = "Completación"; defaultPts = 10;
+                bodyHTML = `<p class="text-sm font-medium mb-2">Escribe la oración y usa [corchetes] para los espacios en blanco:</p><input type="text" class="w-full text-sm border-neutral-300 rounded px-3 py-2 mb-3 focus:ring-black font-medium" value="The [dog] is running in the [park]."><div class="p-2 bg-neutral-100 rounded border border-neutral-200 text-sm">The <span class="border-b-2 border-loyola px-2 text-neutral-400">_____</span> is running in the <span class="border-b-2 border-loyola px-2 text-neutral-400">_____</span>.</div>`;
+                keyHTML = createKeyAccordion(`
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Palabras Faltantes (en orden)</label>
+                        <input type="text" class="w-full text-sm border-loyola rounded px-2 py-2 bg-white" value="dog, park">
+                    </div>
+                `);
+            } else if (type === 'audio') {
+                title = "Listening"; defaultPts = 20;
+                bodyHTML = `<p class="text-sm font-bold mb-2">Instrucción:</p><input type="text" class="w-full text-sm border-neutral-300 rounded px-3 py-2 mb-3 focus:ring-black font-medium" value="Escucha el audio y responde..."><div class="border-2 border-dashed border-neutral-300 bg-neutral-50 rounded-lg p-6 text-center"><i class="fa-solid fa-headphones text-2xl text-neutral-400"></i><p class="text-xs font-bold text-neutral-500 mt-2">El estudiante verá un reproductor de audio aquí.</p></div>`;
+                keyHTML = createKeyAccordion(`
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Criterios de Evaluación (Manual)</label>
+                        <textarea class="w-full text-sm border-loyola rounded px-3 py-2 bg-white" rows="2"></textarea>
+                    </div>
+                `);
+            } else if (type === 'dragdrop') {
+                title = "Arrastrar y Soltar"; defaultPts = 15;
+                bodyHTML = `
+                    <p class="text-sm font-bold mb-3">Arrastra el elemento a su definición correcta:</p>
+                    <div class="flex flex-col md:flex-row gap-4 mb-3">
+                        <div class="flex-1 space-y-2 bg-neutral-50 p-3 rounded border border-neutral-200">
+                            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-2">Elementos</p>
+                            <div class="p-2 border border-neutral-300 rounded bg-white text-sm font-medium shadow-sm cursor-grab flex items-center gap-2"><i class="fa-solid fa-grip-vertical text-neutral-400"></i> Variable</div>
+                            <div class="p-2 border border-neutral-300 rounded bg-white text-sm font-medium shadow-sm cursor-grab flex items-center gap-2"><i class="fa-solid fa-grip-vertical text-neutral-400"></i> Bucle</div>
+                        </div>
+                        <div class="flex-1 space-y-2 bg-neutral-50 p-3 rounded border border-neutral-200">
+                            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-2">Destinos</p>
+                            <div class="p-2 border-2 border-dashed border-neutral-400 rounded bg-white text-sm text-neutral-500 text-center">Arrastra aquí (Almacena un valor)</div>
+                            <div class="p-2 border-2 border-dashed border-neutral-400 rounded bg-white text-sm text-neutral-500 text-center">Arrastra aquí (Repite instrucciones)</div>
+                        </div>
+                    </div>
+                `;
+                keyHTML = createKeyAccordion(`
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Parejas Correctas</label>
+                        <input type="text" class="w-full text-sm border-loyola rounded px-2 py-2 bg-white" placeholder="Ej: Variable -> Almacena un valor">
+                        <input type="text" class="w-full text-sm border-loyola rounded px-2 py-2 bg-white mt-2" placeholder="Ej: Bucle -> Repite instrucciones">
+                    </div>
+                `);
+            } else if (type === 'matching') {
+                title = "Relacionar Columnas"; defaultPts = 10;
+                bodyHTML = `<p class="text-sm font-bold mb-3">Empareja los conceptos con sus definiciones:</p><div class="grid grid-cols-2 gap-4"><div class="space-y-2"><div class="p-2 border border-neutral-300 rounded bg-neutral-100 text-sm font-medium">Concepto A</div><div class="p-2 border border-neutral-300 rounded bg-neutral-100 text-sm font-medium">Concepto B</div></div><div class="space-y-2"><select class="w-full text-sm border-neutral-300 rounded bg-white p-2"><option>Seleccionar...</option></select><select class="w-full text-sm border-neutral-300 rounded bg-white p-2"><option>Seleccionar...</option></select></div></div>`;
+                keyHTML = createKeyAccordion(`
+                    <div>
+                        <label class="block text-[10px] font-black text-loyola uppercase tracking-wider mb-1">Relación Correcta</label>
+                        <input type="text" class="w-full text-sm border-loyola rounded px-2 py-2 bg-white" placeholder="Ej: A-2, B-1">
+                    </div>
+                `);
+            }
+
+            const block = document.createElement('div');
+            block.className = "bg-white border border-neutral-300 rounded-lg shadow-sm overflow-hidden transition-all duration-200 animate-[fadeIn_0.3s_ease-out]";
+            block.innerHTML = `
+                <button class="w-full flex items-center justify-between p-4 bg-white hover:bg-neutral-50 transition-colors focus:outline-none border-b border-neutral-100" onclick="toggleQuestion(this)">
+                    <div class="flex items-center gap-4">
+                        <span class="text-neutral-500 font-bold text-sm bg-neutral-200 px-2 py-1 rounded">${numStr}</span>
+                        <h3 class="font-bold text-black text-sm uppercase tracking-wide">${title}</h3>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <span class="text-xs font-bold text-white bg-black px-2 py-1 rounded badge-pts teacher-only">${defaultPts} pts</span>
+                        <i class="fa-solid fa-chevron-up text-neutral-400 transition-transform duration-200 chevron-icon"></i>
+                    </div>
+                </button>
+                <div class="question-body p-6 bg-white">
+                    ${bodyHTML}
+                    ${keyHTML}
+                    
+                    <div class="bg-neutral-50 border border-neutral-200 rounded p-3 flex justify-between items-center mt-4 teacher-only">
+                        <div class="flex items-center gap-6">
+                            <div>
+                                <label class="block text-[10px] font-black text-neutral-500 uppercase tracking-wider mb-1">Puntos</label>
+                                <input type="number" value="${defaultPts}" oninput="updatePoints(this)" class="w-16 text-sm border-neutral-300 rounded px-2 py-1 font-bold text-black q-points-input focus:ring-black">
+                            </div>
+                        </div>
+                        <button onclick="deleteQuestion(this)" class="delete-btn text-neutral-400 hover:text-white hover:bg-loyola transition-colors p-2 rounded"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                </div>
+            `;
+            
+            document.getElementById('questions-container').appendChild(block);
+            recalculateTotal();
+            block.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function toggleQuestion(button) {
+            const body = button.nextElementSibling;
+            const icon = button.querySelector('.chevron-icon');
+            body.classList.toggle('hidden');
+            icon.classList.toggle('fa-chevron-up');
+            icon.classList.toggle('fa-chevron-down');
+        }
+
+        function updatePoints(inputElement) {
+            const block = inputElement.closest('.bg-white');
+            block.querySelector('.badge-pts').textContent = `${inputElement.value || 0} pts`;
+            recalculateTotal();
+        }
+
+        function deleteQuestion(button) {
+            if(confirm("¿Eliminar esta pregunta?")) {
+                button.closest('.bg-white').remove();
+                recalculateTotal();
+                renumberQuestions();
+            }
+        }
+
+        function renumberQuestions() {
+            const blocks = document.querySelectorAll('#questions-container > div');
+            blocks.forEach((b, i) => { b.querySelector('button span').textContent = (i + 1).toString().padStart(2, '0'); });
+            questionCounter = blocks.length;
+        }
+
+        function toggleAddMenu() { document.getElementById('add-menu').classList.toggle('hidden'); }
+
+        function publishExam() { alert("¡Examen publicado exitosamente! Los bloques de horario seleccionados han sido guardados."); }
+
+        document.addEventListener('DOMContentLoaded', () => { 
+            handleLevelChange('secundaria'); 
+            addQuestion('truefalse'); 
+            addQuestion('matching');
+        });
+    </script>
+</body>
+</html>
+
+3. Statistics view
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loyola Gumilla - Estadísticas del Examen</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { 
+            theme: { 
+                extend: { 
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    },
+                    colors: { 
+                        loyola: '#dc2626',
+                        negro: '#000000',
+                        blanco: '#ffffff'
+                    } 
+                } 
+            } 
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .modal-enter { animation: fadeIn 0.2s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f5f5f5; }
+        ::-webkit-scrollbar-thumb { background: #000000; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #dc2626; }
+    </style>
+</head>
+<body class="bg-neutral-200 font-sans text-neutral-900 h-screen overflow-hidden flex relative antialiased">
+
+    <aside class="w-64 bg-black text-neutral-400 flex flex-col h-full shrink-0 z-30 shadow-xl">
+        <div class="h-16 flex items-center px-6 border-b border-neutral-800">
+            <div class="bg-loyola text-white w-8 h-8 rounded flex items-center justify-center font-bold text-lg mr-3 shadow-[0_0_10px_rgba(220,38,38,0.5)]">G</div>
+            <div>
+                <h1 class="text-white font-bold text-sm leading-tight tracking-wide">Loyola Gumilla</h1>
+                <p class="text-[10px] text-neutral-500 font-medium">Plataforma Evaluativa</p>
+            </div>
+        </div>
+        <div class="flex-1 overflow-y-auto py-6">
+            <p class="px-6 text-[10px] font-bold text-neutral-600 uppercase tracking-widest mb-3">Espacio de trabajo</p>
+            <a href="#" class="flex items-center px-6 py-3 hover:bg-neutral-900 hover:text-white transition-colors text-sm border-l-2 border-transparent hover:border-loyola font-medium">
+                <i class="fa-solid fa-border-all w-6 text-center text-neutral-500"></i> Inicio
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 hover:bg-neutral-900 hover:text-white transition-colors text-sm border-l-2 border-transparent hover:border-loyola font-medium">
+                <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500"></i> Exámenes Activos
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 bg-neutral-900 text-white transition-colors text-sm border-l-2 border-loyola font-medium">
+                <i class="fa-solid fa-chart-simple w-6 text-center text-loyola"></i> Estadísticas
+            </a>
+        </div>
+        <div class="p-4 border-t border-neutral-800">
+            <div class="bg-neutral-900 rounded-lg p-3 border border-neutral-800">
+                <p class="text-xs text-neutral-500 font-medium">Año Académico</p>
+                <p class="text-sm text-white font-bold">2026-2027</p>
+            </div>
+        </div>
+    </aside>
+
+    <div class="flex-1 flex flex-col h-full overflow-hidden relative">
+        
+        <header class="h-14 bg-white border-b-2 border-black flex justify-between items-center px-6 shrink-0 z-20">
+            <div class="text-xs text-neutral-500 flex items-center gap-2 font-medium">
+                <span>Espacio de trabajo</span>
+                <i class="fa-solid fa-chevron-right text-[8px]"></i>
+                <span>Estadísticas</span>
+                <i class="fa-solid fa-chevron-right text-[8px]"></i>
+                <span class="text-black font-bold">Analíticas de Rendimiento</span>
+            </div>
+            <div class="flex items-center gap-6">
+                <div class="text-right border-l border-neutral-300 pl-4">
+                    <p class="text-xs font-bold text-black">María Rodríguez</p>
+                    <p class="text-[10px] text-neutral-500 font-medium">Profesora · Inglés</p>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-1 overflow-y-auto pb-12">
+            
+            <div class="px-8 pt-6 pb-2 max-w-7xl mx-auto flex justify-between items-end">
+                <div>
+                    <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Análisis de Resultados</p>
+                    <h2 class="text-2xl font-black text-black tracking-tight flex items-center gap-3" id="main-title">
+                        English Universal Language Test
+                        <span class="text-xs font-bold bg-black text-white px-2 py-1 rounded" id="title-badge">4to Año - Sección C</span>
+                    </h2>
+                </div>
+                <div class="flex items-center gap-3">
+                    <button class="bg-white border border-neutral-300 text-black text-xs font-bold px-4 py-2 rounded shadow-sm hover:bg-neutral-50 transition-colors flex items-center gap-2">
+                        <i class="fa-solid fa-file-export"></i> Exportar Notas
+                    </button>
+                    <button onclick="openGradingModal()" class="bg-loyola text-white text-xs font-bold px-4 py-2 rounded shadow-md hover:bg-red-700 transition-colors flex items-center gap-2">
+                        <i class="fa-solid fa-pen-to-square"></i> Calificar Pendientes (1)
+                    </button>
+                </div>
+            </div>
+
+            <div class="px-8 py-4 max-w-7xl mx-auto">
+                <div class="bg-white border border-neutral-300 rounded-lg shadow-sm p-4 flex flex-wrap items-end gap-4">
+                    
+                    <div class="flex-1 min-w-[250px]">
+                        <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Evaluación</label>
+                        <select id="filter-exam" onchange="applyFilters()" class="w-full text-sm font-bold border-neutral-300 rounded focus:ring-loyola focus:border-loyola px-3 py-2 bg-neutral-50">
+                            <option value="English Universal Language Test">English Universal Language Test</option>
+                            <option value="Examen de Matemáticas I">Examen de Matemáticas I</option>
+                            <option value="Biología Celular">Biología Celular</option>
+                        </select>
+                    </div>
+
+                    <div class="w-40">
+                        <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Nivel</label>
+                        <select id="filter-level" onchange="updateGradesFilter()" class="w-full text-sm font-bold border-neutral-300 rounded focus:ring-loyola focus:border-loyola px-3 py-2 bg-white">
+                            <option value="primaria">Primaria</option>
+                            <option value="secundaria" selected>Secundaria</option>
+                        </select>
+                    </div>
+
+                    <div class="w-40">
+                        <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Grado / Año</label>
+                        <select id="filter-grade" onchange="applyFilters()" class="w-full text-sm font-bold border-neutral-300 rounded focus:ring-loyola focus:border-loyola px-3 py-2 bg-white">
+                        </select>
+                    </div>
+
+                    <div class="w-44">
+                        <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Sección</label>
+                        <select id="filter-section" onchange="applyFilters()" class="w-full text-sm font-bold border-neutral-300 rounded focus:ring-loyola focus:border-loyola px-3 py-2 bg-white">
+                            <option value="Todas">Todas las secciones</option>
+                            <option value="A">Sección A</option>
+                            <option value="B">Sección B</option>
+                            <option value="C" selected>Sección C</option>
+                            <option value="D">Sección D</option>
+                        </select>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="px-8 py-2 max-w-7xl mx-auto space-y-6">
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="bg-white border border-neutral-300 rounded-lg p-4 shadow-sm border-t-4 border-t-black">
+                        <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Promedio del Curso</p>
+                        <div class="flex items-end gap-2">
+                            <span class="text-3xl font-black text-black">16.4</span>
+                            <span class="text-sm font-bold text-neutral-400 mb-1">/ 20 pts</span>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white border border-neutral-300 rounded-lg p-4 shadow-sm border-t-4 border-t-black">
+                        <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Participación</p>
+                        <div class="flex items-end gap-2">
+                            <span class="text-3xl font-black text-black">28</span>
+                            <span class="text-sm font-bold text-neutral-400 mb-1">/ 32 alumnos</span>
+                        </div>
+                        <p class="text-[10px] text-loyola mt-1 font-bold"><i class="fa-solid fa-triangle-exclamation"></i> 4 no han entregado</p>
+                    </div>
+
+                    <div class="bg-white border border-neutral-300 rounded-lg p-4 shadow-sm border-t-4 border-t-loyola">
+                        <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Tasa de Aprobación</p>
+                        <div class="flex items-end gap-2">
+                            <span class="text-3xl font-black text-black">85%</span>
+                        </div>
+                        <p class="text-[10px] text-neutral-500 mt-1 font-medium">24 Aprobados · 4 Reprobados</p>
+                    </div>
+
+                    <div class="bg-white border border-neutral-300 rounded-lg p-4 shadow-sm border-t-4 border-t-black">
+                        <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Pregunta más fallada</p>
+                        <div class="flex items-end gap-2">
+                            <span class="text-lg font-black text-black truncate w-full">Pregunta 01 (V/F)</span>
+                        </div>
+                        <p class="text-[10px] text-loyola mt-1 font-bold"><i class="fa-solid fa-arrow-trend-down"></i> Solo el 35% la respondió bien</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    
+                    <div class="lg:col-span-2 bg-white border border-neutral-300 rounded-lg shadow-sm">
+                        <div class="p-4 border-b border-neutral-200 flex justify-between items-center bg-neutral-50 rounded-t-lg">
+                            <h3 class="text-sm font-black text-black uppercase tracking-wide">Análisis de Preguntas</h3>
+                            <span class="text-xs font-bold text-neutral-500">Tasa de Acierto</span>
+                        </div>
+                        <div class="p-5 space-y-5">
+                            
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1">
+                                    <span class="text-loyola">01. Verdadero / Falso (Is English the universal language?)</span>
+                                    <span class="text-loyola font-black">35% (Crítico)</span>
+                                </div>
+                                <div class="w-full bg-neutral-200 rounded-full h-2">
+                                    <div class="bg-loyola h-2 rounded-full" style="width: 35%"></div>
+                                </div>
+                                <p class="text-[10px] text-neutral-500 mt-1 italic">Recomendación: Reforzar la diferencia entre "lengua universal" y "lengua de negocios".</p>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1">
+                                    <span class="text-black">02. Relacionar Columnas</span>
+                                    <span class="text-green-600">72% (Aceptable)</span>
+                                </div>
+                                <div class="w-full bg-neutral-200 rounded-full h-2">
+                                    <div class="bg-black h-2 rounded-full" style="width: 72%"></div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1">
+                                    <span class="text-black">03. Completación (The [dog] is running...)</span>
+                                    <span class="text-green-600">88% (Alta)</span>
+                                </div>
+                                <div class="w-full bg-neutral-200 rounded-full h-2">
+                                    <div class="bg-black h-2 rounded-full" style="width: 88%"></div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1">
+                                    <span class="text-black">04. Listening</span>
+                                    <span class="text-green-600">95% (Excelente)</span>
+                                </div>
+                                <div class="w-full bg-neutral-200 rounded-full h-2">
+                                    <div class="bg-black h-2 rounded-full" style="width: 95%"></div>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+
+                    <div class="bg-white border border-neutral-300 rounded-lg shadow-sm flex flex-col">
+                        <div class="p-4 border-b border-neutral-200 bg-neutral-50 rounded-t-lg">
+                            <h3 class="text-sm font-black text-black uppercase tracking-wide">Tiempo Promedio</h3>
+                        </div>
+                        <div class="p-5 flex-1 flex flex-col justify-center items-center">
+                            <i class="fa-regular fa-clock text-4xl text-neutral-300 mb-3"></i>
+                            <span class="text-4xl font-black text-black">42 <span class="text-lg text-neutral-500">min</span></span>
+                            <p class="text-xs text-neutral-500 font-medium mt-2 text-center">Tiempo límite era de 60 min.</p>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="bg-white border border-neutral-300 rounded-lg shadow-sm overflow-hidden">
+                    <div class="p-4 border-b border-neutral-200 flex justify-between items-center bg-neutral-50">
+                        <h3 class="text-sm font-black text-black uppercase tracking-wide">Registro de Estudiantes</h3>
+                        <div class="relative">
+                            <i class="fa-solid fa-magnifying-glass absolute left-2 top-1.5 text-neutral-400 text-xs"></i>
+                            <input type="text" placeholder="Buscar por cédula..." class="text-xs border border-neutral-300 rounded pl-7 pr-2 py-1 focus:ring-black focus:border-black w-48 font-medium">
+                        </div>
+                    </div>
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-white border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                            <tr>
+                                <th class="px-4 py-3 font-bold">Cédula</th>
+                                <th class="px-4 py-3 font-bold">Estudiante</th>
+                                <th class="px-4 py-3 font-bold">Estatus</th>
+                                <th class="px-4 py-3 font-bold">Tiempo</th>
+                                <th class="px-4 py-3 font-bold text-center">Nota</th>
+                                <th class="px-4 py-3 font-bold text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-neutral-100" id="roster-table-body">
+                            <tr class="hover:bg-neutral-50 transition-colors">
+                                <td class="px-4 py-2 font-mono text-xs text-neutral-600">28456123</td>
+                                <td class="px-4 py-2 font-bold text-black">Andrés Bello</td>
+                                <td class="px-4 py-2"><span class="bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">Entregado</span></td>
+                                <td class="px-4 py-2 text-xs text-neutral-500">45 min</td>
+                                <td class="px-4 py-2 text-center font-black text-black">18.5</td>
+                                <td class="px-4 py-2 text-right">
+                                    <button onclick="openReviewModal('Andrés Bello', '18.5')" class="text-xs font-bold text-loyola hover:text-red-700 underline">Revisar</button>
+                                </td>
+                            </tr>
+                            <tr class="hover:bg-neutral-50 transition-colors">
+                                <td class="px-4 py-2 font-mono text-xs text-neutral-600">29123456</td>
+                                <td class="px-4 py-2 font-bold text-black">María Montessori</td>
+                                <td class="px-4 py-2"><span class="bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">Entregado</span></td>
+                                <td class="px-4 py-2 text-xs text-neutral-500">55 min</td>
+                                <td class="px-4 py-2 text-center font-black text-black">12.0</td>
+                                <td class="px-4 py-2 text-right">
+                                    <button onclick="openReviewModal('María Montessori', '12.0')" class="text-xs font-bold text-loyola hover:text-red-700 underline">Revisar</button>
+                                </td>
+                            </tr>
+                            <tr class="hover:bg-neutral-50 transition-colors bg-red-50/30">
+                                <td class="px-4 py-2 font-mono text-xs text-neutral-600">30567890</td>
+                                <td class="px-4 py-2 font-bold text-black">Simón Bolívar</td>
+                                <td class="px-4 py-2"><span class="bg-loyola text-white text-[10px] font-bold px-2 py-0.5 rounded">Por Calificar</span></td>
+                                <td class="px-4 py-2 text-xs text-neutral-500">60 min</td>
+                                <td class="px-4 py-2 text-center font-black text-neutral-400">-</td>
+                                <td class="px-4 py-2 text-right">
+                                    <button onclick="openGradingModal()" class="text-xs font-bold bg-black text-white px-2 py-1 rounded hover:bg-neutral-800">Calificar</button>
+                                </td>
+                            </tr>
+                            <tr class="hover:bg-neutral-50 transition-colors">
+                                <td class="px-4 py-2 font-mono text-xs text-neutral-600">31234567</td>
+                                <td class="px-4 py-2 font-bold text-black">Teresa Carreño</td>
+                                <td class="px-4 py-2"><span class="bg-neutral-200 text-neutral-600 text-[10px] font-bold px-2 py-0.5 rounded">Pendiente</span></td>
+                                <td class="px-4 py-2 text-xs text-neutral-500">-</td>
+                                <td class="px-4 py-2 text-center font-black text-neutral-400">-</td>
+                                <td class="px-4 py-2 text-right">
+                                    <button class="text-xs font-bold text-neutral-400 cursor-not-allowed">Sin envío</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <div id="review-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden items-center justify-center z-50">
+        <div class="bg-white border-2 border-black rounded-xl shadow-2xl p-6 w-full max-w-2xl modal-enter flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center mb-4 border-b-2 border-black pb-3 shrink-0">
+                <div>
+                    <h3 class="text-lg font-black text-black uppercase tracking-wide">Revisión de Examen</h3>
+                    <p class="text-xs text-neutral-500 font-bold" id="modal-student-name">Estudiante</p>
+                </div>
+                <div class="text-right">
+                    <span class="text-xs text-neutral-500 font-bold">Nota Final:</span>
+                    <span class="text-lg font-black text-loyola ml-1" id="modal-student-grade">0.0</span>
+                </div>
+            </div>
+            
+            <div class="overflow-y-auto flex-1 pr-2 space-y-4">
+                <div class="border border-loyola border-2 rounded-lg p-3 bg-red-50/30">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold text-loyola flex items-center gap-1"><i class="fa-solid fa-circle-xmark"></i> 01. Verdadero / Falso</span>
+                        <span class="text-xs font-black text-loyola">0 / 5 pts</span>
+                    </div>
+                    <p class="text-sm font-medium text-neutral-700">Is English the universal language?</p>
+                    <p class="text-xs mt-2 bg-white border border-neutral-200 p-2 rounded"><span class="font-bold">Respuesta del alumno:</span> Verdadero</p>
+                    <p class="text-xs mt-1 bg-red-100 text-loyola p-2 rounded"><span class="font-bold">Respuesta correcta:</span> Falso</p>
+                    <div class="mt-2 text-xs text-neutral-600 border-t border-red-200 pt-2">
+                        <span class="font-bold">Feedback guardado:</span> Indeed English is a universal language. Due to the very fact that it's the most spoken language all over the world. And it wasn't just meant to be the universal language or also to be a business language.
+                    </div>
+                </div>
+
+                <div class="border border-neutral-200 rounded-lg p-3">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold text-black">02. Relacionar Columnas</span>
+                        <span class="text-xs font-black text-green-600">+10 pts</span>
+                    </div>
+                    <p class="text-sm font-medium text-neutral-700">Empareja los conceptos con sus definiciones.</p>
+                </div>
+            </div>
+            
+            <div class="mt-4 pt-3 border-t border-neutral-200 flex justify-end gap-2 shrink-0">
+                <button onclick="closeReviewModal()" class="px-4 py-2 text-sm font-bold text-neutral-600 hover:text-black">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const academicData = {
+            primaria: ["1er Grado", "2do Grado", "3er Grado", "4to Grado", "5to Grado", "6to Grado"],
+            secundaria: ["1er Año", "2do Año", "3er Año", "4to Año", "5to Año"]
+        };
+
+        function updateGradesFilter() {
+            const level = document.getElementById('filter-level').value;
+            const gradeSelect = document.getElementById('filter-grade');
+            gradeSelect.innerHTML = '';
+            
+            academicData[level].forEach(grade => {
+                const option = document.createElement('option');
+                option.value = grade;
+                option.textContent = grade;
+                if (level === 'secundaria' && grade === '4to Año') option.selected = true;
+                gradeSelect.appendChild(option);
+            });
+            
+            applyFilters();
+        }
+
+        function applyFilters() {
+            const exam = document.getElementById('filter-exam').value;
+            const level = document.getElementById('filter-level').value;
+            const grade = document.getElementById('filter-grade').value;
+            const section = document.getElementById('filter-section').value;
+
+            const title = document.getElementById('main-title');
+            const badge = document.getElementById('title-badge');
+
+            title.childNodes[0].nodeValue = exam + " ";
+            
+            if (section === 'Todas') {
+                badge.textContent = `${grade} (Todas las secciones)`;
+            } else {
+                badge.textContent = `${grade} - Sección ${section}`;
+            }
+
+            const roster = document.getElementById('roster-table-body');
+            roster.style.opacity = '0.3';
+            
+            setTimeout(() => {
+                roster.style.opacity = '1';
+            }, 300);
+        }
+
+        function openReviewModal(studentName, grade) {
+            document.getElementById('modal-student-name').textContent = studentName;
+            document.getElementById('modal-student-grade').textContent = grade;
+            document.getElementById('review-modal').classList.remove('hidden');
+            document.getElementById('review-modal').classList.add('flex');
+        }
+
+        function closeReviewModal() {
+            document.getElementById('review-modal').classList.add('hidden');
+            document.getElementById('review-modal').classList.remove('flex');
+        }
+
+        function openGradingModal() {
+            alert("Abriendo interfaz de calificación manual para Simón Bolívar (Pregunta de Listening)...");
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            updateGradesFilter();
+        });
+    </script>
+</body>
+</html>

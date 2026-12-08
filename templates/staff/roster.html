@@ -1,0 +1,136 @@
+{% extends "portal/base_workspace.html" %}
+
+{% block title %}Nómina estudiantil | Loyola Gumilla{% endblock %}
+{% block breadcrumb %}Nómina estudiantil{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-6xl px-6 py-8 lg:px-8 space-y-7">
+    <header>
+        <a href="{% url 'assessments:home' %}" class="inline-flex items-center gap-1.5 text-sm font-medium text-loyola hover:underline">
+            <i class="fa-solid fa-arrow-left text-xs"></i> Volver al panel
+        </a>
+        <h1 class="mt-3 text-3xl font-bold text-neutral-900">Nómina estudiantil</h1>
+        <p class="mt-2 text-sm text-neutral-500">{{ selected_grade|default:"Sin grado" }} · Sección {{ selected_section|default:"Sin sección" }}</p>
+    </header>
+
+    <section aria-label="Resumen de la sección" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
+            <p class="text-sm font-medium text-neutral-500">Inscritos en la sección</p>
+            <p class="mt-2 text-3xl font-semibold text-neutral-900">{{ total_count }}</p>
+        </div>
+        <div class="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
+            <p class="text-sm font-medium text-neutral-500">Con cédula registrada</p>
+            <p class="mt-2 text-3xl font-semibold text-neutral-900">{{ active_count }}</p>
+        </div>
+        <div class="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
+            <p class="text-sm font-medium text-neutral-500">Pendientes</p>
+            <p class="mt-2 text-3xl font-semibold text-loyola">{{ pending_count }}</p>
+        </div>
+    </section>
+
+    <section class="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
+        <h2 class="text-lg font-semibold text-neutral-900">Filtrar por grado y sección</h2>
+        <p class="mt-1 text-sm text-neutral-500">Selecciona la sección que deseas consultar.</p>
+        <form method="get" action="{% url 'assessments:roster' %}" class="mt-4 flex flex-wrap items-end gap-4">
+            <div class="min-w-[180px] flex-1">
+                <label for="filter-grade" class="mb-1 block text-sm font-medium text-neutral-700">Grado</label>
+                <select id="filter-grade" name="grade" required class="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-loyola focus:outline-none">
+                    <option value="">Seleccione un año</option>
+                    {% for level, grades in grade_options %}
+                        <optgroup label="{{ level }}">
+                            {% for value, label in grades %}<option value="{{ value }}" {% if value == selected_grade %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                        </optgroup>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="min-w-[140px] flex-1">
+                <label for="filter-section" class="mb-1 block text-sm font-medium text-neutral-700">Sección</label>
+                <select id="filter-section" name="section" required class="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-loyola focus:outline-none">
+                    <option value="">Seleccione una sección</option>
+                    {% for section in section_options %}<option value="{{ section }}" {% if section == selected_section %}selected{% endif %}>{{ section }}</option>{% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="rounded-xl bg-loyola px-5 py-2 text-sm font-medium text-white transition hover:bg-red-800">Aplicar filtro</button>
+        </form>
+    </section>
+
+    <details class="rounded-xl border border-neutral-200 bg-white shadow-sm">
+        <summary class="cursor-pointer list-none px-5 py-4 font-medium text-neutral-900 hover:text-loyola">Agregar estudiante</summary>
+        <form method="post" action="{% url 'assessments:roster_add' %}" class="grid grid-cols-1 gap-4 border-t border-neutral-200 px-5 py-5 sm:grid-cols-2">
+            {% csrf_token %}
+            <input type="hidden" name="grade" value="{{ selected_grade }}">
+            <input type="hidden" name="section" value="{{ selected_section }}">
+            <div>
+                <label for="add-first-name" class="mb-1 block text-sm font-medium text-neutral-700">Nombre</label>
+                <input type="text" id="add-first-name" name="first_name" value="{{ student_form.first_name.value|default:'' }}" required class="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm focus:border-loyola focus:outline-none">
+            </div>
+            <div>
+                <label for="add-last-name" class="mb-1 block text-sm font-medium text-neutral-700">Apellido</label>
+                <input type="text" id="add-last-name" name="last_name" value="{{ student_form.last_name.value|default:'' }}" required class="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm focus:border-loyola focus:outline-none">
+            </div>
+            <div class="sm:col-span-2">
+                <label for="add-id-number" class="mb-1 block text-sm font-medium text-neutral-700">Cédula de identidad (opcional)</label>
+                <input type="text" id="add-id-number" name="id_number" value="{{ student_form.id_number.value|default:'' }}" placeholder="30.184.232" class="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm focus:border-loyola focus:outline-none">
+                <p class="mt-1 text-xs text-neutral-500">Se normaliza a números sin puntos ni prefijo V/E.</p>
+            </div>
+            <div class="sm:col-span-2">
+                <button type="submit" class="rounded-xl bg-neutral-900 px-5 py-2 text-sm font-medium text-white transition hover:bg-neutral-700">Guardar estudiante</button>
+            </div>
+        </form>
+    </details>
+
+    <section class="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm">
+        <div class="border-b border-neutral-200 p-5">
+            <h2 class="text-lg font-semibold text-neutral-900">Estudiantes de la sección</h2>
+            <p class="mt-1 text-sm text-neutral-500">Edita nombre, cédula o sección; elimina registros sin entregas ni roster.</p>
+        </div>
+        {% if students %}
+        <div class="space-y-3 p-5">
+            {% for student in students %}
+                {% with form=student.form %}
+                <article class="rounded-xl border border-neutral-200 p-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p class="text-xs font-bold text-neutral-400"># {{ student.index_str }}</p>
+                            <p class="text-sm font-semibold text-neutral-900">{{ student.name }}</p>
+                            <p class="text-xs text-neutral-500">{{ student.id_number }}{% if student.status_key == 'pending' %} · Sin cédula{% endif %}</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3">
+                            {% if student.status_key == 'active' %}
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-700">
+                                <span class="h-1.5 w-1.5 rounded-full bg-neutral-500"></span> Activo
+                            </span>
+                            {% else %}
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-loyola">
+                                <span class="h-1.5 w-1.5 rounded-full bg-loyola"></span> Pendiente
+                            </span>
+                            {% endif %}
+                            <form method="post" action="{% url 'assessments:student_delete' form.student_id.value %}" data-confirm="¿Eliminar a {{ student.name }}?">
+                                {% csrf_token %}
+                                <button type="submit" class="text-xs font-bold text-red-700 hover:text-red-900">Eliminar</button>
+                            </form>
+                        </div>
+                    </div>
+                    <details class="mt-3 border-t border-neutral-100 pt-3">
+                        <summary class="cursor-pointer text-xs font-bold text-neutral-700 hover:text-loyola">Editar estudiante</summary>
+                        <form method="post" action="{% url 'assessments:student_save' %}" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            {% csrf_token %}
+                            {{ form.student_id }}
+                            <div><label for="{{ form.id_number.id_for_label }}" class="mb-1 block text-xs font-medium text-neutral-700">{{ form.id_number.label }}</label>{{ form.id_number }}{% for error in form.id_number.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
+                            <div><label for="{{ form.first_name.id_for_label }}" class="mb-1 block text-xs font-medium text-neutral-700">{{ form.first_name.label }}</label>{{ form.first_name }}{% for error in form.first_name.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
+                            <div><label for="{{ form.last_name.id_for_label }}" class="mb-1 block text-xs font-medium text-neutral-700">{{ form.last_name.label }}</label>{{ form.last_name }}{% for error in form.last_name.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
+                            <div><label for="{{ form.grade.id_for_label }}" class="mb-1 block text-xs font-medium text-neutral-700">{{ form.grade.label }}</label>{{ form.grade }}</div>
+                            <div><label for="{{ form.section.id_for_label }}" class="mb-1 block text-xs font-medium text-neutral-700">{{ form.section.label }}</label>{{ form.section }}</div>
+                            <div class="sm:col-span-2"><button type="submit" class="rounded-xl bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-700">Guardar cambios</button></div>
+                        </form>
+                    </details>
+                </article>
+                {% endwith %}
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="px-5 py-10 text-center text-sm text-neutral-500">No hay estudiantes registrados en esta sección.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

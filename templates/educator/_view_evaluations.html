@@ -1,0 +1,292 @@
+<section id="view-evaluations" class="view-section p-8 max-w-7xl mx-auto space-y-6">
+    <div class="flex flex-wrap items-center justify-between border-b border-neutral-200 pb-4 gap-4">
+        <div>
+            <h2 class="text-2xl font-black text-neutral-900" id="eval-section-heading">{% if active_exam %}Evaluaciones · {{ active_exam.grade|default:"General" }} - Sección {{ active_exam.section|default:"—" }}{% else %}Evaluaciones{% endif %}</h2>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="switchEvalSubtab('list')" id="subtab-btn-list" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-charcoal text-white">Historial</button>
+            <button type="button" onclick="switchEvalSubtab('monitor')" id="subtab-btn-monitor" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Monitoreo</button>
+            <button type="button" onclick="switchEvalSubtab('grading')" id="subtab-btn-grading" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Calificar Exámenes</button>
+            <button type="button" onclick="switchEvalSubtab('sections')" id="subtab-btn-sections" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Subvista · Catálogo académico completo</button>
+            <button type="button" onclick="if(typeof openEducatorModal==='function'){openEducatorModal('confirm-create-modal');}else{switchTopView('creator');}" class="text-xs font-bold px-4 py-2 rounded-lg bg-loyola hover:bg-red-800 text-white ml-1">Crear nueva evaluación</button>
+        </div>
+    </div>
+
+    <div id="eval-subview-list" class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                    <tr>
+                        <th class="px-5 py-3.5 font-bold">Evaluación</th>
+                        <th class="px-5 py-3.5 font-bold">Fecha</th>
+                        <th class="px-5 py-3.5 font-bold">Estado</th>
+                        <th class="px-5 py-3.5 font-bold">Entregas</th>
+                        <th class="px-5 py-3.5 font-bold text-right">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-neutral-100 text-xs">
+                    {% for exam in exams %}
+                        <tr>
+                            <td class="px-5 py-3.5 font-bold text-neutral-900">
+                                {{ exam.title }}
+                                <span class="block text-[10px] text-neutral-500 font-medium mt-0.5">{{ exam.subject|default:"General" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.grade|default:"General" }} - Sec. {{ exam.section|default:"—" }}</span>
+                            </td>
+                            <td class="px-5 py-3.5 text-neutral-500">{{ exam.start_window|date:"d M Y H:i" }} · {{ exam.end_window|date:"d M Y H:i" }}</td>
+                            <td class="px-5 py-3.5">
+                                {% if exam.is_active %}
+                                    <span class="bg-loyola text-white px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap inline-block">En Curso</span>
+                                {% elif exam.state == "draft" %}
+                                    <span class="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold text-[10px]">Borrador</span>
+                                {% elif exam.is_manually_locked %}
+                                    <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Bloqueada</span>
+                                {% else %}
+                                    <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Inactiva</span>
+                                {% endif %}
+                            </td>
+                            <td class="px-5 py-3.5 text-neutral-600">
+                                <span class="block">{{ exam.submitted_count|default:0 }} entregadas</span>
+                                <span class="block text-neutral-500 mt-0.5">{{ exam.graded_count|default:0 }} calificadas</span>
+                            </td>
+                            <td class="px-5 py-3.5">
+                                <div class="flex flex-wrap items-center justify-end gap-2">
+                                    <a href="{% url 'assessments:exam_detail' exam.pk %}" class="bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800">Ver detalle</a>
+                                    <button type="button" onclick="switchEvalSubtab('grading')" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-loyola hover:bg-red-800 text-white">Calificar entregas</button>
+                                    <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="text-loyola font-bold underline">Estadísticas</a>
+                                    <form method="post" action="{% url 'assessments:exam_toggle_lock' exam.pk %}" data-confirm="{% if exam.is_manually_locked %}¿Desbloquear esta evaluación?{% else %}¿Bloquear la evaluación? Se cerrarán los intentos en curso.{% endif %}">
+                                        {% csrf_token %}
+                                        <button type="submit" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-neutral-300 text-neutral-800 hover:bg-neutral-50">{% if exam.is_manually_locked %}Desbloquear{% else %}Bloquear{% endif %}</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="px-5 py-8 text-center text-xs text-neutral-500">Todavía no hay evaluaciones. Crea una para empezar.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="eval-subview-monitor" class="hidden space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-white border border-neutral-200 rounded-xl p-4">
+                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En Evaluación</p>
+                <p class="text-2xl font-black text-neutral-900 mt-1">{{ in_progress_count|default:0 }} / {{ student_count|default:0 }}</p>
+            </div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4">
+                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregados</p>
+                <p class="text-2xl font-black text-neutral-900 mt-1">{{ submitted_count|default:0 }}</p>
+            </div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4">
+                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Duración</p>
+                <p class="text-2xl font-black text-loyola mt-1">{{ active_exam.duration_minutes|default:0 }} min</p>
+            </div>
+        </div>
+
+        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                    <tr>
+                        <th class="px-5 py-3 font-bold">Estudiante</th>
+                        <th class="px-5 py-3 font-bold">Estado</th>
+                        <th class="px-5 py-3 font-bold">Calificación</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-neutral-100">
+                    {% for submission in grading_submissions %}
+                        <tr>
+                            <td class="px-5 py-3 font-bold text-neutral-900">{{ submission.name }}</td>
+                            <td class="px-5 py-3 text-neutral-700 font-semibold">{{ submission.status|default:"PENDIENTE" }}</td>
+                            <td class="px-5 py-3 font-bold">{{ submission.score|default:0 }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="px-5 py-8 text-center text-neutral-500">No hay entregas registradas.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="eval-subview-grading" class="hidden space-y-4">
+        <div class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+                <select id="grading-year-filter" onchange="handleGradingYearChange()" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                    <option value="ALL">Todos los años</option>
+                    {% for level in academic_levels %}
+                        <optgroup label="{{ level.level }}">
+                            {% for grade in level.grades %}<option value="{{ grade.grade }}">{{ grade.grade }}</option>{% endfor %}
+                        </optgroup>
+                    {% empty %}
+                        {% for entry in directory %}
+                            <option value="{{ entry.grade }}">{{ entry.grade }}</option>
+                        {% endfor %}
+                    {% endfor %}
+                </select>
+                <select id="grading-section-filter" onchange="handleGradingFilterChange()" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                    <option value="ALL">Todas las secciones</option>
+                    {% for year, sections in sections_by_year.items %}
+                        {% for section in sections %}
+                            <option value="{{ section }}" data-year="{{ year }}">Sección {{ section }}</option>
+                        {% endfor %}
+                    {% empty %}
+                        {% for entry in directory %}
+                            <option value="{{ entry.section }}" data-year="{{ entry.grade }}">Sección {{ entry.section }}</option>
+                        {% endfor %}
+                    {% endfor %}
+                </select>
+                <select id="grading-status-filter" onchange="handleGradingFilterChange()" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                    <option value="ALL">Todos los estados</option>
+                    <option value="PENDING">Pendientes</option>
+                    <option value="GRADED">Calificados</option>
+                </select>
+                <input type="text" id="grading-search-input" oninput="handleGradingFilterChange()" placeholder="Buscar alumno o cédula..." class="text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+            </div>
+            <span id="grading-volume-summary" class="text-[11px] font-bold text-neutral-600 bg-neutral-100 px-3 py-1.5 rounded-lg">{{ grading_submissions|length }} entregas</span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+            <div class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col gap-3 min-h-0">
+                <div class="flex items-center justify-between px-1 pb-2 border-b border-neutral-100">
+                    <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Exámenes Entregados</p>
+                    <span id="grading-filtered-count" class="text-[10px] font-bold bg-neutral-100 text-neutral-800 px-2.5 py-0.5 rounded-full">{{ grading_submissions|length }}</span>
+                </div>
+
+                <div id="grading-submissions-list" class="grading-scroll-box space-y-2 pr-1">
+                    {% for submission in grading_submissions %}
+                        <button type="button" onclick="selectGradingSubmissionById({{ forloop.counter0 }})" class="grading-submission-row w-full text-left p-3 rounded-xl border bg-white border-neutral-100 hover:bg-neutral-50 transition-colors" data-index="{{ forloop.counter0 }}" data-name="{{ submission.name }}" data-id-card="{{ submission.id_card|default:'' }}" data-grade="{{ submission.grade }}" data-section="{{ submission.section }}" data-status="{{ submission.status|upper|default:'PENDING' }}" data-score="{{ submission.score|default:0 }}" data-exam-title="{{ submission.exam_title }}" data-detail-url="{{ submission.detail_url|default:'' }}" data-q-set="grading-q-set-{{ forloop.counter0 }}">
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="text-xs font-bold text-neutral-900 truncate">{{ submission.name }}</p>
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-neutral-100 text-neutral-700">{{ submission.score|default:0 }}/20</span>
+                            </div>
+                            <p class="text-[10px] text-neutral-500 mt-0.5">{{ submission.grade }} - Sec. {{ submission.section }} · {{ submission.exam_title }}</p>
+                        </button>
+                    {% empty %}
+                        <div class="p-4 text-center text-xs text-neutral-500 bg-neutral-50 rounded-xl border border-dashed border-neutral-200">Sin entregas para los filtros seleccionados.</div>
+                    {% endfor %}
+                </div>
+
+                <div class="pt-2 border-t border-neutral-100 flex items-center justify-between text-[11px] text-neutral-600">
+                    <span id="grading-submissions-page-info">Pág. 1 / 1</span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="grading-prev-sub-btn" onclick="changeGradingSubmissionsPage(-1)" class="px-2.5 py-1 rounded-lg border border-neutral-300 font-bold hover:bg-neutral-50 disabled:opacity-40">Ant.</button>
+                        <button type="button" id="grading-next-sub-btn" onclick="changeGradingSubmissionsPage(1)" class="px-2.5 py-1 rounded-lg border border-neutral-300 font-bold hover:bg-neutral-50 disabled:opacity-40">Sig.</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-2xl p-6 flex flex-col gap-4 min-h-0">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 pb-4">
+                    <div>
+                        <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Evaluación Completa del Alumno</p>
+                        <h3 id="grading-student-title" class="text-lg font-black text-neutral-900 mt-0.5">Sin selección</h3>
+                        <p id="grading-exam-subtitle" class="text-xs text-neutral-500">Ajusta los filtros de año o sección</p>
+                    </div>
+                    <div class="text-right">
+                        <label for="grading-final-score" class="block text-[10px] font-bold text-neutral-500 uppercase">Calificación Final (/20)</label>
+                        <input type="number" id="grading-final-score" step="0.5" min="0" max="20" value="0.0" readonly class="mt-1 w-24 text-right text-base font-black border border-neutral-300 rounded-lg px-2.5 py-1.5 bg-neutral-50">
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2 text-xs">
+                    <div class="flex items-center gap-2">
+                        <label for="grading-q-per-page" class="text-[11px] font-bold text-neutral-600">Preguntas por vista:</label>
+                        <select id="grading-q-per-page" onchange="changeQuestionsPerPage(this.value)" class="text-xs font-bold border border-neutral-300 rounded-lg px-2 py-1 bg-white">
+                            <option value="10">10</option>
+                            <option value="15" selected>15</option>
+                            <option value="25">25</option>
+                            <option value="100">100</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="grading-prev-q-btn" onclick="changeQuestionsPage(-1)" class="px-2.5 py-1 rounded-lg border border-neutral-300 bg-white font-bold text-[11px] hover:bg-neutral-100 disabled:opacity-40">Preg. anteriores</button>
+                        <span id="grading-q-page-info" class="text-[11px] font-bold text-neutral-700">Pág. 1 / 1</span>
+                        <button type="button" id="grading-next-q-btn" onclick="changeQuestionsPage(1)" class="px-2.5 py-1 rounded-lg border border-neutral-300 bg-white font-bold text-[11px] hover:bg-neutral-100 disabled:opacity-40">Preg. siguientes</button>
+                    </div>
+                </div>
+
+                <div id="grading-questions-scroll" class="grading-scroll-box space-y-2.5 pr-1 text-xs">
+                    {% for submission in grading_submissions %}
+                        <div id="grading-q-set-{{ forloop.counter0 }}" class="hidden grading-questions-set space-y-2.5">
+                            {% for question in submission.questions %}
+                                <div class="grading-question-card p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 space-y-2">
+                                    <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-neutral-700">
+                                        <span>Pregunta {{ forloop.counter }}</span>
+                                        <span class="text-neutral-500">Máx: {{ question.max_score|default:0 }} pts</span>
+                                    </div>
+                                    <p class="text-xs font-semibold text-neutral-900">{{ question.prompt }}</p>
+                                    <p class="text-xs text-neutral-700 bg-white p-2.5 rounded-lg border border-neutral-200">"{{ question.answer|default:'Sin respuesta registrada' }}"</p>
+                                    <p class="text-[11px] font-bold text-neutral-600 text-right">Puntaje ítem: {{ question.score|default:0 }}</p>
+                                </div>
+                            {% empty %}
+                                <div class="p-4 text-center text-xs text-neutral-500">No hay preguntas registradas para esta entrega.</div>
+                            {% endfor %}
+                        </div>
+                    {% empty %}
+                        <div class="p-4 text-center text-xs text-neutral-500">No hay examen seleccionado.</div>
+                    {% endfor %}
+                </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-neutral-100">
+                    <span id="grading-save-feedback" class="text-[11px] font-semibold text-neutral-500">Listo para guardar calificación</span>
+                    <a id="grading-save-btn" href="{% if grading_submissions %}{{ grading_submissions.0.detail_url|default:'#' }}{% else %}#{% endif %}" class="bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-5 py-2.5 rounded-lg">Guardar Nota del Examen</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="eval-subview-sections" class="hidden space-y-4">
+        <div class="bg-white border border-neutral-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h3 class="text-sm font-black text-neutral-900">Subvista · Distribución por Año Educativo y Sección</h3>
+                <p class="text-[11px] text-neutral-500 mt-0.5">Selecciona cualquier sección para abrirla directamente filtrada en Calificar Exámenes.</p>
+            </div>
+            <button type="button" onclick="resetGradingFiltersToAllAndOpen()" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-3.5 py-2 rounded-lg">Ver todas las secciones</button>
+        </div>
+        <div id="sections-subview-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {% for year, sections in sections_by_year.items %}
+                <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
+                        <h4 class="text-sm font-black text-neutral-900">{{ year }}</h4>
+                        <span class="text-[11px] font-bold bg-neutral-100 text-neutral-800 px-2.5 py-1 rounded-full" data-year-count="{{ year }}">0 pendientes / 0 entregas</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {% for section in sections %}
+                            <div class="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-col justify-between gap-3" data-section-tile data-grade="{{ year }}" data-section="{{ section }}">
+                                <div>
+                                    <p class="text-xs font-black text-neutral-900">{{ year }} - Sección {{ section }}</p>
+                                    <p class="text-[11px] text-neutral-600 mt-1">Entregas: <strong class="section-tile-count">0</strong> · Pendientes: <strong class="section-tile-pending text-loyola">0</strong> · Calificados: <strong class="section-tile-graded">0</strong></p>
+                                </div>
+                                <button type="button" onclick="openSectionInGrading('{{ year }}', '{{ section }}')" class="w-full text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white py-2 rounded-lg">Calificar Sección {{ section }}</button>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% empty %}
+                {% for level in academic_levels %}
+                    {% for grade in level.grades %}
+                        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+                            <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
+                                <h4 class="text-sm font-black text-neutral-900">{{ grade.grade }}</h4>
+                                <span class="text-[11px] font-bold bg-neutral-100 text-neutral-800 px-2.5 py-1 rounded-full" data-year-count="{{ grade.grade }}">0 pendientes / 0 entregas</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                {% for section in grade.sections %}
+                                    <div class="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-col justify-between gap-3" data-section-tile data-grade="{{ grade.grade }}" data-section="{{ section.section }}">
+                                        <div>
+                                            <p class="text-xs font-black text-neutral-900">{{ grade.grade }} - Sección {{ section.section }}</p>
+                                            <p class="text-[11px] text-neutral-600 mt-1">Entregas: <strong class="section-tile-count">0</strong> · Pendientes: <strong class="section-tile-pending text-loyola">0</strong> · Calificados: <strong class="section-tile-graded">0</strong></p>
+                                        </div>
+                                        <button type="button" onclick="openSectionInGrading('{{ grade.grade }}', '{{ section.section }}')" class="w-full text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white py-2 rounded-lg">Calificar Sección {{ section.section }}</button>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    {% endfor %}
+                {% empty %}
+                    <div class="bg-white border border-neutral-200 rounded-2xl p-5 text-xs text-neutral-500">No hay secciones registradas.</div>
+                {% endfor %}
+            {% endfor %}
+        </div>
+    </div>
+</section>

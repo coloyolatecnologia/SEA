@@ -1,0 +1,73 @@
+{% load static %}
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}Loyola Gumilla{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/base.css' %}">
+    {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+    <a class="skip-link" href="#main-content">Ir al contenido</a>
+    <header class="site-header">
+        <div class="container header-inner">
+            {% if request.path|slice:':6' == '/exam/' %}
+                <div class="brand">
+                    <span class="brand-mark">LG</span>
+                    <span class="brand-text">Loyola Gumilla</span>
+                </div>
+            {% else %}
+                <a class="brand" href="{% url 'assessments:home' %}">
+                    <span class="brand-mark">LG</span>
+                    <span class="brand-text">Loyola Gumilla</span>
+                </a>
+            {% endif %}
+            <nav class="site-nav" aria-label="Navegación principal">
+                {% if request.path|slice:':6' == '/exam/' %}
+                    <span class="role-chip">Evaluación del estudiante</span>
+                {% elif user.is_authenticated %}
+                    {% if user.role == "admin" %}
+                        <a href="{% url 'assessments:supervision' %}">Panel de control</a>
+                    {% elif user.role == "educator" %}
+                        <a href="{% url 'assessments:educator_dashboard' %}">Inicio</a>
+                        <a href="{% url 'assessments:exam_create' %}?classic=1">Nueva evaluación</a>
+                    {% endif %}
+                    <span class="role-chip">{{ user.get_role_display }}</span>
+                    <form method="post" action="{% url 'assessments:logout' %}" class="inline-form">
+                        {% csrf_token %}
+                        <button type="submit" class="link-button">Salir</button>
+                    </form>
+                {% else %}
+                    <a href="{% url 'assessments:login' %}">Iniciar sesión</a>
+                {% endif %}
+            </nav>
+        </div>
+    </header>
+
+    <main id="main-content" class="container page">
+        {% if messages %}
+            <div class="messages" aria-live="polite">
+                {% for message in messages %}
+                    <div class="alert alert-{{ message.tags|default:'info' }}">
+                        <span>{{ message }}</span>
+                        <button type="button" class="alert-close" data-dismiss aria-label="Cerrar mensaje">&times;</button>
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <span>Loyola Gumilla</span>
+            <span>Plataforma de evaluaciones académicas</span>
+        </div>
+    </footer>
+
+    <script src="{% static 'js/app.js' %}" defer></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
