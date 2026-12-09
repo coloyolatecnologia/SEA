@@ -22,8 +22,26 @@
 
     {% block modals %}{% endblock %}
 
+    <div id="loyola-confirm-modal" class="loyola-confirm-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="loyola-confirm-title" aria-describedby="loyola-confirm-message">
+        <div class="loyola-confirm-dialog modal-animate" role="document">
+            <div class="loyola-confirm-body">
+                <div class="loyola-confirm-icon" aria-hidden="true">
+                    <i id="loyola-confirm-icon-glyph" class="fa-solid fa-trash-can"></i>
+                </div>
+                <div class="loyola-confirm-copy">
+                    <h3 id="loyola-confirm-title" class="loyola-confirm-title">Confirmar eliminación</h3>
+                    <p id="loyola-confirm-message" class="loyola-confirm-message">¿Estás seguro de que deseas eliminar este elemento? Esta acción no se puede deshacer.</p>
+                </div>
+            </div>
+            <div class="loyola-confirm-actions">
+                <button type="button" id="loyola-confirm-cancel" class="loyola-confirm-btn loyola-confirm-btn-cancel">Cancelar</button>
+                <button type="button" id="loyola-confirm-accept" class="loyola-confirm-btn loyola-confirm-btn-danger">Eliminar</button>
+            </div>
+        </div>
+    </div>
+
     <script src="{% static 'js/portal.js' %}" defer></script>
-    <script src="{% static 'js/app.js' %}" defer></script>
+    <script src="{% static 'js/app.js' %}?v=20261209a" defer></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

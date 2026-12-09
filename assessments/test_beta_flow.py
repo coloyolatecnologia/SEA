@@ -272,6 +272,8 @@ class EducatorCrudTests(TestCase):
         response = self.client.get(edit_url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Editar Evaluación")
+        self.assertContains(response, "creator-edit-exam-data")
+        self.assertContains(response, self.exam.title)
 
         response = self.client.post(
             reverse("assessments:exam_delete", args=[self.exam.pk])

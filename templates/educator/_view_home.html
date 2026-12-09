@@ -1,5 +1,5 @@
 {% load tz %}
-<section id="view-home" class="view-section active p-8 max-w-7xl mx-auto space-y-6">
+<section id="view-home" class="view-section active p-8 max-w-7xl mx-auto space-y-6" data-default-subject="{{ available_subjects.0|default:'' }}" data-today="{{ today|date:'Y-m-d' }}">
     <div class="flex flex-col lg:flex-row lg:items-center justify-between border-b border-neutral-200 pb-4 gap-4">
         <div>
             <h2 class="text-2xl font-black text-neutral-900 tracking-tight">Inicio</h2>
@@ -175,11 +175,11 @@
                 </div>
 
                 {% if calendar_weeks %}
-                    <div class="grid grid-cols-7 gap-1" id="calendar-days-grid" data-month="{{ calendar_month|default:'' }}">
+                    <div class="grid grid-cols-7 gap-1" id="calendar-days-grid" data-month="{{ calendar_month|default:'' }}" data-year-month="{{ calendar_year_month|default:'' }}">
                         {% for week in calendar_weeks %}
                             {% for day in week %}
-                                <div class="relative min-h-[80px]" data-day="{{ day.day }}" data-in-month="{{ day.in_month|yesno:'true,false' }}" data-is-today="{{ day.is_today|yesno:'true,false' }}">
-                                    <button type="button" onclick="openCalendarDayModal(this)" data-day="{{ day.day }}" data-exam-count="{{ day.exam_count|default:0 }}" class="absolute top-1 left-1 right-1 p-1.5 rounded-xl font-semibold transition-colors {% if day.is_today %}bg-charcoal text-white font-bold hover:bg-neutral-800{% elif not day.in_month %}text-neutral-300{% else %}text-neutral-800 hover:bg-neutral-100{% endif %} z-10">
+                                <div class="relative min-h-[80px]" data-day="{{ day.day }}" data-date="{{ day.iso_date }}" data-in-month="{{ day.in_month|yesno:'true,false' }}" data-is-today="{{ day.is_today|yesno:'true,false' }}" data-is-past="{{ day.is_past|yesno:'true,false' }}">
+                                    <button type="button" onclick="openCalendarDayModal(this)" data-day="{{ day.day }}" data-date="{{ day.iso_date }}" data-is-past="{{ day.is_past|yesno:'true,false' }}" data-exam-count="{{ day.exam_count|default:0 }}" class="absolute top-1 left-1 right-1 p-1.5 rounded-xl font-semibold transition-colors {% if day.is_today %}bg-charcoal text-white font-bold hover:bg-neutral-800{% elif not day.in_month %}text-neutral-300{% else %}text-neutral-800 hover:bg-neutral-100{% endif %} z-10">
                                         {{ day.day }}
                                     </button>
                                     {% if day.exam_count %}

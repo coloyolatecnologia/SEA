@@ -34,6 +34,8 @@
     const state = {
         generated: 0,
         simulationSubmitted: null,
+        editingExamId: null,
+        editingOriginalDate: "",
     };
 
     let root = null;
@@ -119,10 +121,28 @@
         studentResult = root.querySelector("#student-simulation-result");
 
         bindEvents();
-        addSection("simple", false);
+
+        const editDataEl = document.getElementById("creator-edit-exam-data");
+        let loadedEditExam = false;
+        if (editDataEl) {
+            try {
+                const editExamData = JSON.parse(editDataEl.textContent || "null");
+                if (editExamData && editExamData.id) {
+                    loadExamIntoCreator(editExamData);
+                    loadedEditExam = true;
+                }
+            } catch (_) {
+                loadedEditExam = false;
+            }
+        }
+        if (!loadedEditExam) {
+            addSection("simple", false);
+        }
         updateTotals();
         syncStudentMeta();
         window.creatorSetAllCollapsed = setAllCollapsed;
+        window.creatorLoadExam = loadExamIntoCreator;
+        window.creatorResetForNew = resetCreatorForNew;
     }
 
     function bindEvents() {
@@ -185,6 +205,156 @@
             gradeSelect.addEventListener("change", syncSectionsForGrade);
             syncSectionsForGrade();
         }
+        window.creatorSyncSectionsForGrade = syncSectionsForGrade;
+    }
+
+    function setSelectValueWithFallback(selectEl, value, labelPrefix) {
+        if (!selectEl || !value) return;
+        const target = String(value).trim();
+        const exists = Array.prototype.some.call(selectEl.options, function (opt) {
+            return opt.value === target;
+        });
+        if (!exists) {
+            const opt = document.createElement("option");
+            opt.value = target;
+            opt.textContent = labelPrefix ? (labelPrefix + target) : target;
+            selectEl.appendChild(opt);
+        }
+        selectEl.value = target;
+    }
+
+    function resetCreatorForNew() {
+        if (!root || !state.editingExamId) return;
+        state.editingExamId = null;
+        state.editingOriginalDate = "";
+        const heading = document.getElementById("creator-page-heading");
+        const subtitle = document.getElementById("creator-page-subtitle");
+        if (heading) heading.textContent = "Creador de Exámenes";
+        if (subtitle) subtitle.textContent = "Diseña la evaluación por secciones, con ocho tipos de pregunta y simulación del estudiante.";
+        const titleField = document.getElementById("creator-title");
+        const tokenField = document.getElementById("creator-token");
+        const lateField = document.getElementById("creator-allow-late");
+        if (titleField) titleField.value = "";
+        if (tokenField) tokenField.value = "Se genera al guardar";
+        if (lateField) lateField.checked = false;
+        if (sectionsContainer) {
+            sectionsContainer.innerHTML = "";
+            addSection("simple", false);
+        }
+        updateTotals();
+        syncStudentMeta();
+    }
+
+    function loadExamIntoCreator(examData) {
+        if (!root || !examData) return;
+        state.editingExamId = examData.id || null;
+        state.editingOriginalDate = examData.date || "";
+
+        const heading = document.getElementById("creator-page-heading");
+        const subtitle = document.getElementById("creator-page-subtitle");
+        if (heading) heading.textContent = "Editar Evaluación";
+        if (subtitle) {
+            subtitle.textContent = examData.has_submissions
+                ? "Esta evaluación ya tiene entregas: puedes ajustar metadatos y horario, pero las preguntas existentes permanecen protegidas."
+                : "Modifica la configuración, secciones y preguntas de esta evaluación en el creador integrado.";
+        }
+
+        const subjectEl = document.getElementById("creator-subject");
+        const titleEl = document.getElementById("creator-title");
+        const gradeEl = document.getElementById("creator-grade");
+        const sectionEl = document.getElementById("creator-section");
+        const dateEl = document.getElementById("creator-date");
+        const durationEl = document.getElementById("creator-duration");
+        const tokenEl = document.getElementById("creator-token");
+        const lateEl = document.getElementById("creator-allow-late");
+
+        if (subjectEl && examData.subject) setSelectValueWithFallback(subjectEl, examData.subject);
+        if (titleEl) titleEl.value = examData.title || "";
+        if (gradeEl && examData.grade) {
+            setSelectValueWithFallback(gradeEl, examData.grade);
+            if (typeof window.creatorSyncSectionsForGrade === "function") {
+                window.creatorSyncSectionsForGrade();
+            }
+        }
+        if (sectionEl && examData.section) {
+            sectionEl.disabled = false;
+            setSelectValueWithFallback(sectionEl, examData.section);
+        }
+        if (dateEl && examData.date) {
+            dateEl.value = examData.date;
+        }
+        if (durationEl && examData.duration) durationEl.value = String(examData.duration);
+        if (tokenEl && examData.link_token) tokenEl.value = examData.link_token;
+        if (lateEl) lateEl.checked = Boolean(examData.allow_late);
+
+        if (sectionsContainer) {
+            sectionsContainer.innerHTML = "";
+        }
+        const sections = Array.isArray(examData.sections) ? examData.sections : [];
+        if (!sections.length) {
+            addSection("simple", false);
+        } else {
+            sections.forEach(function (secData) {
+                const secType = LABELS[secData.type] ? secData.type : "simple";
+                addSection(secType, false);
+                const sectionElNode = sectionsContainer.lastElementChild;
+                if (!sectionElNode) return;
+                const secTitleInput = sectionElNode.querySelector("[data-section-title]");
+                if (secTitleInput && secData.title) {
+                    secTitleInput.value = secData.title;
+                }
+                const mediaList = Array.isArray(secData.media) ? secData.media : [];
+                mediaList.forEach(function (m) {
+                    addSectionMediaRow(sectionElNode, m.kind || "imagen", m.url || "", m.title || "");
+                });
+                const qList = sectionElNode.querySelector("[data-question-list]");
+                if (qList) qList.innerHTML = "";
+                const questions = Array.isArray(secData.questions) ? secData.questions : [];
+                questions.forEach(function (qData) {
+                    const qType = LABELS[qData.type] ? qData.type : "short";
+                    addQuestionItem(sectionElNode, qType, false);
+                    const card = qList ? qList.lastElementChild : null;
+                    if (!card) return;
+                    const promptEl = card.querySelector("[data-prompt]");
+                    const pointsEl = card.querySelector("[data-points]");
+                    if (promptEl) promptEl.value = qData.prompt || "";
+                    if (pointsEl && qData.points) pointsEl.value = String(qData.points);
+
+                    if (qType === "simple" || qType === "multiple" || qType === "fill") {
+                        const optList = card.querySelector("[data-options]");
+                        if (optList) optList.innerHTML = "";
+                        const opts = Array.isArray(qData.options) ? qData.options : [];
+                        opts.forEach(function (opt) {
+                            addOption(card, card.getAttribute("data-choice-mode"), opt.text || "", Boolean(opt.correct));
+                        });
+                    } else if (qType === "truefalse") {
+                        card.setAttribute("data-answer", qData.answer === false ? "false" : "true");
+                        syncTruthButtons(card);
+                    } else if (qType === "short" || qType === "multimedia") {
+                        const refEl = card.querySelector("[data-reference]");
+                        if (refEl) refEl.value = qData.answer || "";
+                    } else if (qType === "dragdrop" || qType === "matching") {
+                        const pairsList = card.querySelector("[data-pairs]");
+                        if (pairsList) pairsList.innerHTML = "";
+                        const pairs = Array.isArray(qData.pairs) ? qData.pairs : [];
+                        pairs.forEach(function (pair) {
+                            addPairRow(card, pair.left || "", pair.right || "");
+                        });
+                    }
+
+                    if (qData.media && qData.media.url) {
+                        const mk = card.querySelector("[data-media-kind]");
+                        const mu = card.querySelector("[data-media-url]");
+                        const mt = card.querySelector("[data-media-title]");
+                        if (mk && qData.media.kind) mk.value = qData.media.kind;
+                        if (mu) mu.value = qData.media.url || "";
+                        if (mt) mt.value = qData.media.title || "";
+                    }
+                });
+            });
+        }
+        updateTotals();
+        syncStudentMeta();
     }
 
     function handlePointerDown(event) {
@@ -270,11 +440,26 @@
         }
         if (action === "remove-section" && section) {
             event.preventDefault();
-            if (window.confirm("¿Eliminar esta sección y todas sus preguntas?")) {
+            const titleEl = section.querySelector("[data-section-title]");
+            const sectionName = (titleEl && titleEl.value.trim()) || "esta sección";
+            const questionCount = section.querySelectorAll("[data-question]").length;
+            const confirmFn = typeof window.loyolaConfirm === "function"
+                ? window.loyolaConfirm
+                : function (opts) { return Promise.resolve(window.confirm(opts.message)); };
+            confirmFn({
+                title: "Eliminar sección",
+                message: 'Se eliminará la sección "' + sectionName + '" junto con ' + questionCount + (questionCount === 1 ? " pregunta." : " preguntas.") + " Esta acción no se puede deshacer.",
+                confirmLabel: "Eliminar",
+                cancelLabel: "Cancelar",
+                danger: true,
+            }).then(function (confirmed) {
+                if (!confirmed) {
+                    return;
+                }
                 section.remove();
                 updateTotals();
                 syncStudentMeta();
-            }
+            });
             return;
         }
         if (action === "add-question" && section) {
@@ -288,8 +473,27 @@
         }
         if (action === "remove-question" && card) {
             event.preventDefault();
-            card.remove();
-            updateTotals();
+            const promptEl = card.querySelector("[data-prompt]");
+            const promptText = promptEl ? promptEl.value.trim() : "";
+            const preview = promptText
+                ? ' ("' + (promptText.length > 70 ? promptText.slice(0, 70) + "…" : promptText) + '")'
+                : "";
+            const confirmFn = typeof window.loyolaConfirm === "function"
+                ? window.loyolaConfirm
+                : function (opts) { return Promise.resolve(window.confirm(opts.message)); };
+            confirmFn({
+                title: "Eliminar pregunta",
+                message: "Se eliminará esta pregunta" + preview + " de la evaluación. Esta acción no se puede deshacer.",
+                confirmLabel: "Eliminar",
+                cancelLabel: "Cancelar",
+                danger: true,
+            }).then(function (confirmed) {
+                if (!confirmed) {
+                    return;
+                }
+                card.remove();
+                updateTotals();
+            });
             return;
         }
         if (action === "points-up" && card) {
@@ -343,7 +547,22 @@
             event.preventDefault();
             const row = trigger.closest("[data-section-media-row]");
             if (row) {
-                row.remove();
+                const titleInput = row.querySelector("[data-media-title]");
+                const mediaName = titleInput && titleInput.value.trim() ? ' "' + titleInput.value.trim() + '"' : "";
+                const confirmFn = typeof window.loyolaConfirm === "function"
+                    ? window.loyolaConfirm
+                    : function (opts) { return Promise.resolve(window.confirm(opts.message)); };
+                confirmFn({
+                    title: "Eliminar recurso multimedia",
+                    message: "Se eliminará el recurso multimedia" + mediaName + " de esta sección.",
+                    confirmLabel: "Eliminar",
+                    cancelLabel: "Cancelar",
+                    danger: true,
+                }).then(function (confirmed) {
+                    if (confirmed) {
+                        row.remove();
+                    }
+                });
             }
         }
     }
@@ -1067,7 +1286,7 @@
         const durationField = document.getElementById("creator-duration");
         const lateField = document.getElementById("creator-allow-late");
 
-        return {
+        const payload = {
             title: titleField ? titleField.value.trim() : "",
             subject: subjectField ? subjectField.value : "",
             grade: gradeField ? gradeField.value : "",
@@ -1077,6 +1296,10 @@
             allow_late: Boolean(lateField && lateField.checked),
             sections: sections,
         };
+        if (state.editingExamId) {
+            payload.exam_id = state.editingExamId;
+        }
+        return payload;
     }
 
     function validatePayload(payload) {
@@ -1093,8 +1316,11 @@
         if (!payload.section) {
             errors.push("Selecciona la sección.");
         }
+        const today = (root && root.dataset.today) || "";
         if (!payload.date) {
             errors.push("Selecciona la fecha.");
+        } else if (today && payload.date < today && payload.date !== state.editingOriginalDate) {
+            errors.push("La fecha de la evaluación no puede ser anterior a hoy.");
         }
         if (!payload.duration || payload.duration <= 0) {
             errors.push("La duración debe ser mayor que cero.");

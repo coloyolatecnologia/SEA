@@ -90,8 +90,28 @@
         if (!remove) {
             return;
         }
-        remove.closest("[data-question-form]").remove();
-        reindex();
+        const formCard = remove.closest("[data-question-form]");
+        if (!formCard) {
+            return;
+        }
+        const numberEl = formCard.querySelector("[data-question-number]");
+        const numberText = numberEl ? ` ${numberEl.textContent.trim()}` : "";
+        const confirmFn = typeof window.loyolaConfirm === "function"
+            ? window.loyolaConfirm
+            : (opts) => Promise.resolve(window.confirm(opts.message));
+        confirmFn({
+            title: "Eliminar pregunta",
+            message: `Se eliminará la pregunta${numberText} del formulario de evaluación.`,
+            confirmLabel: "Eliminar",
+            cancelLabel: "Cancelar",
+            danger: true,
+        }).then((confirmed) => {
+            if (!confirmed) {
+                return;
+            }
+            formCard.remove();
+            reindex();
+        });
     });
 
     forms().forEach(toggleQuestion);

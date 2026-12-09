@@ -1,10 +1,15 @@
+import json
 from datetime import timedelta
+from decimal import Decimal
 
 from django.db import transaction
 from django.utils import timezone
 
 from assessments.domain.exam_window import is_exam_active
-from assessments.domain.question_payloads import choice_options
+from assessments.domain.question_payloads import (
+    choice_options,
+    evaluate_question_answer,
+)
 from assessments.domain.student_ids import normalize_id_number
 from assessments.models import (
     Exam,
@@ -29,20 +34,28 @@ MAX_SHORT_ANSWER_LENGTH = 2000
 MAX_ESSAY_LENGTH = 20000
 
 
-def _sanitize_letters_text(value):
+def _sanitize_alnum_text(value):
     cleaned = "".join(
         ch for ch in str(value)
-        if ch == " " or (ch.isalpha() and (ch.isascii() or "\u00c0" <= ch <= "\u024f"))
+        if ch == " "
+        or ch.isdigit()
+        or (ch.isalpha() and (ch.isascii() or "\u00c0" <= ch <= "\u024f"))
     )
     return " ".join(cleaned.split())
 
 
 def _sanitize_fill_text(value):
-    return _sanitize_letters_text(value)
+    cleaned = "".join(
+        ch for ch in str(value)
+        if ch in (" ", "/")
+        or ch.isdigit()
+        or (ch.isalpha() and (ch.isascii() or "\u00c0" <= ch <= "\u024f"))
+    )
+    return " ".join(cleaned.split())
 
 
 def _normalize_answer_value(question, raw_value):
-    if not isinstance(raw_value, (str, list, tuple)):
+    if not isinstance(raw_value, (str, list, tuple, dict)):
         raise InvalidAnswer("Las respuestas deben ser valores de texto o listas.")
 
     if question.question_type == QuestionType.MULTIPLE_CHOICE:
@@ -71,7 +84,7 @@ def _normalize_answer_value(question, raw_value):
             return value
 
     if question.question_type == QuestionType.TRUE_FALSE:
-        value = raw_value.strip().lower()
+        value = str(raw_value).strip().lower()
         if not value:
             return None
         if value not in {"true", "false"}:
@@ -82,12 +95,38 @@ def _normalize_answer_value(question, raw_value):
         payload = question.correct_answer_payload or {}
         ui_type = str(payload.get("ui_type") or "").strip().lower()
         value = str(raw_value).strip()
-        value = _sanitize_letters_text(value)
+        value = _sanitize_fill_text(value) if ui_type == "fill" else _sanitize_alnum_text(value)
         if len(value) > MAX_SHORT_ANSWER_LENGTH:
             raise InvalidAnswer("Una respuesta corta es demasiado larga.")
         return value or None
 
-    value = _sanitize_letters_text(str(raw_value))
+    payload = question.correct_answer_payload or {}
+    ui_type = str(payload.get("ui_type") or "").strip().lower()
+    if ui_type in ("dragdrop", "matching"):
+        parsed_map = None
+        if isinstance(raw_value, dict):
+            parsed_map = raw_value
+        elif isinstance(raw_value, str):
+            text = raw_value.strip()
+            if not text:
+                return None
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, dict):
+                    parsed_map = parsed
+            except (TypeError, ValueError):
+                parsed_map = None
+        if parsed_map is not None:
+            clean_map = {
+                str(k).strip(): str(v).strip()
+                for k, v in parsed_map.items()
+                if str(k).strip() and str(v).strip()
+            }
+            if not clean_map:
+                return None
+            return json.dumps(clean_map, ensure_ascii=False)
+
+    value = _sanitize_alnum_text(str(raw_value))
     if len(value) > MAX_ESSAY_LENGTH:
         raise InvalidAnswer("Una respuesta de ensayo es demasiado larga.")
     if not value:
@@ -136,6 +175,9 @@ def start_attempt(*, exam, cedula, session):
         ):
             raise ExamUnavailable("Esta evaluación no está disponible en este momento.")
 
+        if now >= exam_global_deadline(locked_exam):
+            raise ExamUnavailable("Esta evaluación ha finalizado.")
+
         if not locked_exam.questions.exists():
             raise ExamUnavailable("Esta evaluación todavía no tiene preguntas.")
 
@@ -145,18 +187,27 @@ def start_attempt(*, exam, cedula, session):
             .filter(exam=locked_exam, cedula_id=cedula)
             .first()
         )
-        if roster_entry is None or roster_entry.is_used:
+        if roster_entry is None:
             raise RosterAccessDenied(
                 "El número de cédula no está disponible para esta evaluación."
             )
 
-        if Submission.objects.filter(
+        existing_submission = Submission.objects.filter(
             exam=locked_exam,
             student=roster_entry.cedula,
-        ).exists():
+        ).first()
+        if existing_submission is not None:
+            if existing_submission.status in (
+                SubmissionStatus.SUBMITTED,
+                SubmissionStatus.GRADED,
+            ):
+                raise RosterAccessDenied("Examen entregado.")
             raise RosterAccessDenied(
                 "El número de cédula no está disponible para esta evaluación."
             )
+
+        if roster_entry.is_used:
+            raise RosterAccessDenied("Examen entregado.")
 
         submission = Submission.objects.create(
             exam=locked_exam,
@@ -169,13 +220,26 @@ def start_attempt(*, exam, cedula, session):
     return submission
 
 
-def effective_deadline(submission):
-    timed_deadline = submission.started_at + timedelta(
-        minutes=submission.exam.duration_minutes
-    )
-    if submission.exam.allow_late_submissions:
+def exam_clock_start(exam):
+    """Global start timestamp for the synchronized exam clock."""
+    if exam.deployed_at is not None:
+        if exam.start_window is not None and exam.start_window > exam.deployed_at:
+            return exam.start_window
+        return exam.deployed_at
+    return exam.start_window
+
+
+def exam_global_deadline(exam):
+    """Global deadline derived from deployment/active start time + exam duration."""
+    clock_start = exam_clock_start(exam)
+    timed_deadline = clock_start + timedelta(minutes=exam.duration_minutes)
+    if exam.allow_late_submissions:
         return timed_deadline
-    return min(timed_deadline, submission.exam.end_window)
+    return min(timed_deadline, exam.end_window)
+
+
+def effective_deadline(submission):
+    return exam_global_deadline(submission.exam)
 
 
 def seconds_remaining(submission, moment=None):
@@ -205,45 +269,29 @@ def _auto_grade_submission(submission, moment):
         ans.question_id: ans
         for ans in submission.answers.select_related("question").all()
     }
-    objective_types = {"single_choice", "multiple_choice", "true_false", "numeric"}
-    auto_score = 0.0
-    has_open_ended = False
+    auto_score = Decimal("0.00")
+    has_manual_questions = False
 
     for q in questions:
-        key_payload = getattr(q, "correct_answer_payload", None) or {}
-        if q.question_type in objective_types and isinstance(key_payload, dict) and key_payload:
-            ans = answers_by_qid.get(q.id)
-            ans_payload = (getattr(ans, "answer_payload", None) or {}) if ans is not None else {}
-            if not isinstance(ans_payload, dict):
-                ans_payload = {}
-            matched = False
-            if q.question_type == "multiple_choice":
-                expected = {str(x).strip().lower() for x in (key_payload.get("choices") or []) if str(x).strip()}
-                actual = {str(x).strip().lower() for x in (ans_payload.get("choices") or []) if str(x).strip()}
-                matched = bool(expected and actual == expected)
-            elif q.question_type in ("single_choice", "true_false"):
-                expected_val = key_payload.get("choice") if "choice" in key_payload else key_payload.get("value")
-                actual_val = ans_payload.get("choice") if "choice" in ans_payload else ans_payload.get("value")
-                matched = (
-                    expected_val is not None
-                    and actual_val is not None
-                    and _normalize_objective_answer(str(actual_val)) == _normalize_objective_answer(str(expected_val))
-                )
-            elif q.question_type == "numeric":
-                expected_val = key_payload.get("value") if "value" in key_payload else key_payload.get("answer")
-                actual_val = ans_payload.get("value") if "value" in ans_payload else ans_payload.get("answer")
-                matched = (
-                    expected_val is not None
-                    and actual_val is not None
-                    and _normalize_objective_answer(str(actual_val)) == _normalize_objective_answer(str(expected_val))
-                )
-            if matched:
-                auto_score += float(q.points or 0)
+        ans = answers_by_qid.get(q.id)
+        ans_payload = (
+            (ans.student_response_payload or {})
+            if ans is not None and isinstance(ans.student_response_payload, dict)
+            else {}
+        )
+        result = evaluate_question_answer(
+            q.question_type,
+            q.correct_answer_payload,
+            ans_payload,
+            q.max_points,
+        )
+        if result["auto_graded"]:
+            auto_score += result["earned_points"] or Decimal("0.00")
         else:
-            has_open_ended = True
+            has_manual_questions = True
 
-    submission.final_score = round(auto_score, 2)
-    if not has_open_ended:
+    submission.final_score = auto_score.quantize(Decimal("0.01"))
+    if not has_manual_questions:
         submission.status = SubmissionStatus.GRADED
         submission.graded_at = moment
 

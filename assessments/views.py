@@ -26,7 +26,10 @@ from assessments.domain.question_payloads import (
     choice_is_multi,
     choice_options,
     correct_choice_key,
+    correct_choice_keys,
     correct_answer_display,
+    evaluate_question_answer,
+    is_manual_grading_question,
     option_letter,
     response_display,
     response_value,
@@ -88,6 +91,7 @@ from assessments.use_cases.attempts import (
     close_expired_submissions,
     effective_deadline,
     ensure_attempt_open_state,
+    exam_global_deadline,
     get_session_submission,
     save_answers,
     seconds_remaining,
@@ -1046,25 +1050,42 @@ def _grading_submissions(exams):
             status__in=(SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED),
         )
         .select_related("student", "exam")
-        .prefetch_related("answers__question")
+        .prefetch_related("answers__question", "exam__questions")
         .order_by("exam__start_window", "student__last_name", "student__first_name")
     )
     for submission in submissions:
         student = submission.student
+        answers_by_qid = {ans.question_id: ans for ans in submission.answers.all()}
         questions = []
-        for answer in submission.answers.all():
-            question = answer.question
+        for question in submission.exam.questions.all():
+            answer = answers_by_qid.get(question.pk)
+            response_payload = (
+                answer.student_response_payload if answer is not None else {}
+            )
             answer_text = response_display(
                 question.question_type,
                 question.correct_answer_payload,
-                answer.student_response_payload,
-            ) or response_value(answer.student_response_payload)
+                response_payload,
+            ) or response_value(response_payload)
+            eval_result = evaluate_question_answer(
+                question.question_type,
+                question.correct_answer_payload,
+                response_payload,
+                question.max_points,
+            )
             questions.append(
                 {
                     "prompt": question.prompt_content,
                     "answer": answer_text or "Sin respuesta registrada",
+                    "correct_answer": correct_answer_display(
+                        question.question_type,
+                        question.correct_answer_payload,
+                    ),
                     "max_score": float(question.max_points),
-                    "score": 0,
+                    "score": float(eval_result["earned_points"]) if eval_result["earned_points"] is not None else None,
+                    "auto_graded": eval_result["auto_graded"],
+                    "is_correct": eval_result["is_correct"],
+                    "needs_manual": not eval_result["auto_graded"],
                 }
             )
         rows.append(
@@ -1213,6 +1234,8 @@ def _month_calendar(exams, today):
         week.append(
             {
                 "day": day.day,
+                "iso_date": day.strftime("%Y-%m-%d"),
+                "is_past": day < today,
                 "in_month": day.month == today.month,
                 "is_today": day == today,
                 "exam_count": (
@@ -1489,8 +1512,138 @@ def supervision_dashboard(request):
     return render(request, "staff/supervision.html", context)
 
 
-@role_required(UserRole.EDUCATOR)
-def educator_dashboard(request):
+def _serialize_media_kind(media_type):
+    if media_type == MediaType.IMAGE:
+        return "imagen"
+    if media_type in (MediaType.AUDIO, MediaType.VIDEO, MediaType.DOCUMENT, MediaType.DRIVE):
+        return media_type
+    return "document"
+
+
+def _serialize_exam_for_creator(exam):
+    media_rows = list(exam.media.all().order_by("order_index", "pk"))
+    sections = list(exam.sections.all().order_by("order_index", "pk"))
+    questions = list(exam.questions.select_related("section").order_by("order_index", "pk"))
+
+    media_by_section = {}
+    media_by_question = {}
+    for media in media_rows:
+        item = {
+            "kind": _serialize_media_kind(media.media_type),
+            "url": media.source,
+            "title": media.title or "",
+        }
+        if media.question_id:
+            media_by_question.setdefault(media.question_id, []).append(item)
+        elif media.section_id:
+            media_by_section.setdefault(media.section_id, []).append(item)
+
+    def _serialize_question(question):
+        payload = question.correct_answer_payload if isinstance(question.correct_answer_payload, dict) else {}
+        ui_type = str(payload.get("ui_type") or "").strip().lower()
+        if question.question_type == QuestionType.MULTIPLE_CHOICE:
+            q_type = "multiple" if choice_is_multi(payload) else "simple"
+            correct_keys = set(correct_choice_keys(payload))
+            opts = [
+                {"text": opt["text"], "correct": opt["key"] in correct_keys}
+                for opt in choice_options(payload)
+            ]
+            q_data = {"type": q_type, "options": opts}
+        elif question.question_type == QuestionType.TRUE_FALSE:
+            ans = str(payload.get("answer") or "true").strip().lower()
+            q_data = {"type": "truefalse", "answer": ans == "true"}
+        elif question.question_type == QuestionType.SHORT_ANSWER and ui_type == "fill":
+            raw_opts = payload.get("options") or []
+            correct_text = str(payload.get("answer") or "").strip().lower()
+            opts = []
+            for raw_opt in raw_opts:
+                if isinstance(raw_opt, dict):
+                    text = str(raw_opt.get("text") or "").strip()
+                    is_corr = bool(raw_opt.get("correct")) or (
+                        bool(correct_text) and text.lower() == correct_text
+                    )
+                else:
+                    text = str(raw_opt).strip()
+                    is_corr = bool(correct_text) and text.lower() == correct_text
+                if text:
+                    opts.append({"text": text, "correct": is_corr})
+            q_data = {"type": "fill", "options": opts, "answer": str(payload.get("answer") or "").strip()}
+        elif question.question_type == QuestionType.ESSAY and ui_type in ("dragdrop", "matching"):
+            pairs = _api_pair_rows(payload.get("pairs"))
+            if not pairs and payload.get("items") and payload.get("targets"):
+                pairs = [
+                    {
+                        "left": str(it.get("text") or "").strip(),
+                        "right": str(tg.get("label") or "").strip(),
+                    }
+                    for it, tg in zip(payload.get("items"), payload.get("targets"))
+                ]
+            q_data = {"type": ui_type, "pairs": pairs}
+        else:
+            q_data = {"type": "short", "answer": str(payload.get("answer") or "").strip()}
+
+        q_data.update(
+            {
+                "prompt": question.prompt_content,
+                "points": float(question.max_points),
+            }
+        )
+        q_media = media_by_question.get(question.pk)
+        if q_media:
+            q_data["media"] = q_media[0]
+        return q_data
+
+    serialized_sections = []
+    questions_by_section = {}
+    orphan_questions = []
+    for question in questions:
+        if question.section_id:
+            questions_by_section.setdefault(question.section_id, []).append(_serialize_question(question))
+        else:
+            orphan_questions.append(_serialize_question(question))
+
+    for section in sections:
+        sec_questions = questions_by_section.get(section.pk, [])
+        sec_media = media_by_section.get(section.pk, [])
+        sec_type = "multimedia" if sec_media else (sec_questions[0]["type"] if sec_questions else "simple")
+        serialized_sections.append(
+            {
+                "title": section.title,
+                "type": sec_type,
+                "media": sec_media,
+                "questions": sec_questions,
+            }
+        )
+
+    if orphan_questions:
+        serialized_sections.append(
+            {
+                "title": "General",
+                "type": orphan_questions[0]["type"],
+                "media": [],
+                "questions": orphan_questions,
+            }
+        )
+
+    local_start = timezone.localtime(exam.start_window)
+    return {
+        "id": exam.pk,
+        "title": exam.title,
+        "subject": exam.subject or "",
+        "grade": exam.grade or "",
+        "section": exam.section or "",
+        "date": local_start.strftime("%Y-%m-%d"),
+        "duration": exam.duration_minutes,
+        "allow_late": bool(exam.allow_late_submissions),
+        "state": exam.state,
+        "link_token": exam.link_token,
+        "has_submissions": exam.submissions.exists(),
+        "detail_url": reverse("assessments:exam_detail", args=[exam.pk]),
+        "sections": serialized_sections,
+    }
+
+
+def _educator_dashboard_context(request, *, edit_exam=None):
     exams = list(
         _annotated_exams(
             Exam.objects.filter(creator=request.user)
@@ -1544,11 +1697,20 @@ def educator_dashboard(request):
         scoped_student_count = sum(entry["student_count"] for entry in directory)
     educator_subject_summary = ", ".join(assigned_subjects)
     educator_grades_summary = _format_groups_summary(assigned_groups)
-    active_view = request.GET.get("view", "home")
+
+    if edit_exam is None:
+        raw_edit_id = (request.GET.get("edit") or request.GET.get("exam") or "").strip()
+        if raw_edit_id.isdigit():
+            edit_exam = Exam.objects.filter(pk=int(raw_edit_id), creator=request.user).first()
+
+    edit_exam_data = _serialize_exam_for_creator(edit_exam) if edit_exam is not None else None
+    active_view = "creator" if edit_exam_data is not None else request.GET.get("view", "home")
     active_subview = request.GET.get("subview", "history")
-    context = {
+    return {
         "active_view": active_view,
         "active_subview": active_subview,
+        "edit_exam": edit_exam,
+        "edit_exam_data": edit_exam_data,
         "exams": exams,
         "active_exams": active_exams,
         "active_exam": active_exams[0] if active_exams else None,
@@ -1581,6 +1743,7 @@ def educator_dashboard(request):
         "calendar_month": (
             f"{SPANISH_MONTHS[today.month - 1]} {today.year}"
         ),
+        "calendar_year_month": today.strftime("%Y-%m"),
         "calendar_weekdays": SPANISH_WEEKDAYS,
         "exam_count": len(exams),
         "active_exam_count": len(active_exams),
@@ -1597,6 +1760,11 @@ def educator_dashboard(request):
         "total_student_count": Student.objects.count(),
         "today": today,
     }
+
+
+@role_required(UserRole.EDUCATOR)
+def educator_dashboard(request):
+    context = _educator_dashboard_context(request)
     return render(request, "educator/dashboard.html", context)
 
 
@@ -1874,6 +2042,9 @@ def exam_edit(request, pk):
         pk=pk,
         creator=request.user,
     )
+    if request.method == "GET" and not request.GET.get("classic"):
+        context = _educator_dashboard_context(request, edit_exam=exam)
+        return render(request, "educator/dashboard.html", context)
     section_choices = _section_choices(exam)
     assigned_groups = _educator_assigned_groups(request.user)
     assigned_subjects = _educator_assigned_subject_names(request.user)
@@ -2405,89 +2576,130 @@ def exam_save_api(request):
     question_sections = [
         section_index for section_index, _raw in flat_questions
     ]
+    exam_id = data.get("exam_id")
+    existing_exam = None
+    if exam_id not in (None, ""):
+        try:
+            existing_exam = Exam.objects.get(pk=int(exam_id), creator=request.user)
+        except (TypeError, ValueError, Exam.DoesNotExist):
+            return JsonResponse(
+                {"ok": False, "error": "No se encontró la evaluación para editar."},
+                status=404,
+            )
+
     try:
-        exam = create_exam(
-            creator=request.user,
-            title=title,
-            subject=subject,
-            grade=grade,
-            section=section,
-            start_window=start_window,
-            end_window=end_window,
-            duration_minutes=duration,
-            allow_late_submissions=bool(data.get("allow_late", False)),
-            questions=questions_payload,
-            allow_empty_questions=True,
-        )
-
-        created_sections = list(
-            exam.sections.order_by("order_index", "pk")
-        )
-        base_section = created_sections[0]
-        section_objects = []
-        for section_index, spec in enumerate(section_specs):
-            if section_index == 0:
-                target = base_section
-                if spec["title"] and target.title != spec["title"]:
-                    target.title = spec["title"]
-                    target.save(update_fields=["title"])
+        if existing_exam is not None:
+            has_submissions = existing_exam.submissions.exists()
+            exam = update_exam(
+                exam=existing_exam,
+                educator=request.user,
+                title=title,
+                subject=subject,
+                grade=grade,
+                section=section,
+                start_window=start_window,
+                end_window=end_window,
+                duration_minutes=duration,
+                allow_late_submissions=bool(data.get("allow_late", False)),
+                questions=None if has_submissions else questions_payload,
+            )
+            if not has_submissions:
+                ExamMedia.objects.filter(exam=exam).delete()
+                ExamSection.objects.filter(exam=exam).delete()
+                section_objects = [
+                    ExamSection.objects.create(
+                        exam=exam,
+                        title=spec["title"],
+                        order_index=section_index + 1,
+                    )
+                    for section_index, spec in enumerate(section_specs)
+                ]
             else:
-                target = ExamSection.objects.create(
-                    exam=exam,
-                    title=spec["title"],
-                    order_index=section_index + 1,
-                )
-            section_objects.append(target)
+                section_objects = list(exam.sections.order_by("order_index", "pk"))
+        else:
+            exam = create_exam(
+                creator=request.user,
+                title=title,
+                subject=subject,
+                grade=grade,
+                section=section,
+                start_window=start_window,
+                end_window=end_window,
+                duration_minutes=duration,
+                allow_late_submissions=bool(data.get("allow_late", False)),
+                questions=questions_payload,
+                allow_empty_questions=True,
+            )
 
-        question_objects = list(
-            Question.objects.filter(exam=exam).order_by("order_index", "pk")
-        )
-        for question_object, section_index in zip(
-            question_objects, question_sections
-        ):
-            if 0 <= section_index < len(section_objects):
-                target_section = section_objects[section_index]
-                if question_object.section_id != target_section.pk:
-                    question_object.section = target_section
-                    question_object.save(update_fields=["section"])
-
-        for spec, target_section in zip(section_specs, section_objects):
-            for raw_media in spec["media"]:
-                media_spec = _api_media_spec(raw_media)
-                if media_spec is None:
-                    continue
-                try:
-                    create_media(
+            created_sections = list(
+                exam.sections.order_by("order_index", "pk")
+            )
+            base_section = created_sections[0]
+            section_objects = []
+            for section_index, spec in enumerate(section_specs):
+                if section_index == 0:
+                    target = base_section
+                    if spec["title"] and target.title != spec["title"]:
+                        target.title = spec["title"]
+                        target.save(update_fields=["title"])
+                else:
+                    target = ExamSection.objects.create(
                         exam=exam,
-                        educator=request.user,
-                        section_id=target_section.pk,
-                        media_type=media_spec["media_type"],
-                        title=media_spec["title"],
-                        url=media_spec["url"],
+                        title=spec["title"],
+                        order_index=section_index + 1,
                     )
-                except InvalidExam:
-                    continue
+                section_objects.append(target)
 
-        for question_object, (_section_index, raw_question) in zip(
-            question_objects, flat_questions
-        ):
-            raw_media = raw_question.get("media")
-            media_items = raw_media if isinstance(raw_media, list) else [raw_media]
-            for raw_item in media_items:
-                media_spec = _api_media_spec(raw_item)
-                if media_spec is None:
-                    continue
-                try:
-                    create_media(
-                        exam=exam,
-                        educator=request.user,
-                        question_id=question_object.pk,
-                        media_type=media_spec["media_type"],
-                        title=media_spec["title"],
-                        url=media_spec["url"],
-                    )
-                except InvalidExam:
-                    continue
+        if existing_exam is None or not existing_exam.submissions.exists():
+            question_objects = list(
+                Question.objects.filter(exam=exam).order_by("order_index", "pk")
+            )
+            for question_object, section_index in zip(
+                question_objects, question_sections
+            ):
+                if 0 <= section_index < len(section_objects):
+                    target_section = section_objects[section_index]
+                    if question_object.section_id != target_section.pk:
+                        question_object.section = target_section
+                        question_object.save(update_fields=["section"])
+
+            for spec, target_section in zip(section_specs, section_objects):
+                for raw_media in spec["media"]:
+                    media_spec = _api_media_spec(raw_media)
+                    if media_spec is None:
+                        continue
+                    try:
+                        create_media(
+                            exam=exam,
+                            educator=request.user,
+                            section_id=target_section.pk,
+                            media_type=media_spec["media_type"],
+                            title=media_spec["title"],
+                            url=media_spec["url"],
+                        )
+                    except InvalidExam:
+                        continue
+
+            for question_object, (_section_index, raw_question) in zip(
+                question_objects, flat_questions
+            ):
+                raw_media = raw_question.get("media")
+                media_items = raw_media if isinstance(raw_media, list) else [raw_media]
+                for raw_item in media_items:
+                    media_spec = _api_media_spec(raw_item)
+                    if media_spec is None:
+                        continue
+                    try:
+                        create_media(
+                            exam=exam,
+                            educator=request.user,
+                            question_id=question_object.pk,
+                            media_type=media_spec["media_type"],
+                            title=media_spec["title"],
+                            url=media_spec["url"],
+                        )
+                    except InvalidExam:
+                        continue
     except (InvalidExam, OperationNotAllowed) as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
     except Exception as exc:
@@ -3208,32 +3420,79 @@ def submission_grade(request, pk, submission_id):
         for answer in submission.answers.all()
     }
     answer_rows = []
+    auto_earned_total = Decimal("0.00")
+    auto_max_total = Decimal("0.00")
+    manual_max_total = Decimal("0.00")
+    manual_question_count = 0
+
     for index, question in enumerate(exam.questions.all(), start=1):
         answer = answers.get(question.pk)
         response_payload = (
             answer.student_response_payload if answer is not None else {}
         )
+        payload = question.correct_answer_payload if isinstance(question.correct_answer_payload, dict) else {}
+        ui_type = str(payload.get("ui_type") or "").strip().lower()
+        type_display = question.get_question_type_display()
+        if question.question_type == QuestionType.MULTIPLE_CHOICE:
+            type_display = "Selección múltiple" if choice_is_multi(payload) else "Selección simple"
+        elif question.question_type == QuestionType.SHORT_ANSWER and ui_type == "fill":
+            type_display = "Rellenar espacios"
+        elif question.question_type == QuestionType.ESSAY and ui_type == "dragdrop":
+            type_display = "Arrastrar y soltar"
+        elif question.question_type == QuestionType.ESSAY and ui_type == "matching":
+            type_display = "Emparejamiento"
+
+        eval_result = evaluate_question_answer(
+            question.question_type,
+            question.correct_answer_payload,
+            response_payload,
+            question.max_points,
+        )
+        if eval_result["auto_graded"]:
+            auto_earned_total += eval_result["earned_points"] or Decimal("0.00")
+            auto_max_total += question.max_points
+        else:
+            manual_max_total += question.max_points
+            manual_question_count += 1
+
         answer_rows.append(
             {
                 "number": index,
                 "question": question,
+                "type_display": type_display,
                 "response": response_display(
                     question.question_type,
                     question.correct_answer_payload,
                     response_payload,
                 ),
-                "has_response": bool(response_value(response_payload)),
+                "has_response": bool(
+                    response_display(
+                        question.question_type,
+                        question.correct_answer_payload,
+                        response_payload,
+                    )
+                    or response_value(response_payload)
+                ),
                 "correct_answer": correct_answer_display(
                     question.question_type,
                     question.correct_answer_payload,
                 ),
+                "auto_graded": eval_result["auto_graded"],
+                "is_correct": eval_result["is_correct"],
+                "earned_points": eval_result["earned_points"],
+                "needs_manual": not eval_result["auto_graded"],
             }
         )
 
+    initial_score = (
+        submission.final_score
+        if submission.final_score is not None
+        else auto_earned_total
+    )
     form = GradeSubmissionForm(
         request.POST or None,
         initial={
-            "final_score": submission.final_score,
+            "final_score": initial_score,
             "feedback": submission.feedback,
         },
         max_score=total_points,
@@ -3259,6 +3518,10 @@ def submission_grade(request, pk, submission_id):
         "answer_rows": answer_rows,
         "form": form,
         "total_points": total_points,
+        "auto_earned_total": auto_earned_total,
+        "auto_max_total": auto_max_total,
+        "manual_max_total": manual_max_total,
+        "manual_question_count": manual_question_count,
     }
     return render(request, "educator/submission_grade.html", context)
 
@@ -3332,7 +3595,7 @@ def student_entry(request, link_token):
             return redirect("assessments:student_complete", link_token=exam.link_token)
         return redirect("assessments:student_take", link_token=exam.link_token)
 
-    if not exam.is_active:
+    if not exam.is_active or timezone.now() >= exam_global_deadline(exam):
         return _render_unavailable(
             request,
             _unavailable_reason(exam),
@@ -3501,6 +3764,10 @@ def student_take(request, link_token):
                 {**target, "filled_item": filled_items.get(target.get("id"))}
                 for target in targets
             ]
+            row_data["dragdrop_total"] = len(targets)
+            row_data["dragdrop_placed_count"] = sum(
+                1 for target in row_data["dragdrop_targets"] if target.get("filled_item")
+            )
 
         # Add matching data
         elif ui_type == "matching":
@@ -3533,13 +3800,82 @@ def student_take(request, link_token):
             row_data["options"] = options
         
         question_rows.append(row_data)
+    section_media_map = {}
+    for section in exam.sections.order_by("order_index", "pk"):
+        section_media_map[section.pk] = [
+            media
+            for media in media_rows
+            if media.section_id == section.pk and media.question_id is None
+        ]
     section_rows = [
         {
             "section": section,
-            "media": [media for media in media_rows if media.section_id == section.pk],
+            "media": section_media_map.get(section.pk, []),
         }
         for section in exam.sections.order_by("order_index", "pk")
     ]
+    general_media = [
+        media
+        for media in media_rows
+        if media.section_id is None and media.question_id is None
+    ]
+
+    # Collect any media from sections that have no questions of their own and attach it
+    # to the immediately following question in section order.
+    section_ids_with_questions = {row["section_id"] for row in question_rows}
+    ordered_sections = list(exam.sections.order_by("order_index", "pk"))
+    orphan_media_before_section = {}
+    pending_orphan_media = []
+    for section in ordered_sections:
+        sec_media = section_media_map.get(section.pk, [])
+        if section.pk not in section_ids_with_questions:
+            if sec_media:
+                pending_orphan_media.extend(sec_media)
+        elif pending_orphan_media:
+            orphan_media_before_section[section.pk] = list(pending_orphan_media)
+            pending_orphan_media = []
+
+    # Attach section-level (and general / preceding orphan) multimedia seamlessly to its following question(s)
+    # so questions referencing a multimedia resource remain visually connected to it.
+    total_q = len(question_rows)
+    for idx, row in enumerate(question_rows):
+        prev_sec = question_rows[idx - 1]["section_id"] if idx > 0 else object()
+        next_sec = question_rows[idx + 1]["section_id"] if idx + 1 < total_q else object()
+        is_first_in_section = row["section_id"] != prev_sec
+
+        sec_media = section_media_map.get(row["section_id"], [])
+        carried_media = orphan_media_before_section.get(row["section_id"], []) if is_first_in_section else []
+        leading_media = []
+        if idx == 0 and general_media:
+            leading_media.extend(general_media)
+        if carried_media:
+            leading_media.extend(carried_media)
+        if is_first_in_section and sec_media:
+            leading_media.extend(sec_media)
+        if idx == total_q - 1 and pending_orphan_media:
+            leading_media.extend(pending_orphan_media)
+
+        has_group_media = (
+            bool(sec_media)
+            or bool(carried_media)
+            or (idx == 0 and bool(general_media))
+            or (idx == total_q - 1 and bool(pending_orphan_media))
+        )
+        prev_has_sec_media = (
+            idx > 0
+            and question_rows[idx - 1]["section_id"] == row["section_id"]
+            and bool(sec_media)
+        )
+        next_has_sec_media = (
+            idx + 1 < total_q
+            and question_rows[idx + 1]["section_id"] == row["section_id"]
+            and bool(sec_media)
+        )
+
+        row["leading_media"] = leading_media
+        row["in_media_group"] = has_group_media
+        row["starts_media_group"] = has_group_media and not prev_has_sec_media
+        row["ends_media_group"] = has_group_media and not next_has_sec_media
 
     now = timezone.now()
     deadline = effective_deadline(submission)
@@ -3552,15 +3888,12 @@ def student_take(request, link_token):
         "submission": submission,
         "question_rows": question_rows,
         "section_rows": section_rows,
-        "general_media": [
-            media
-            for media in media_rows
-            if media.section_id is None and media.question_id is None
-        ],
+        "general_media": general_media,
         "question_count": len(question_rows),
         "answered_count": sum(1 for row in question_rows if row["value"]),
         "total_points": total_points,
         "deadline": deadline,
+        "server_now": now,
         "remaining_seconds": seconds_remaining(submission, now),
         "heartbeat_url": reverse(
             "assessments:student_heartbeat",

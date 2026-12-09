@@ -296,10 +296,11 @@ class AttemptFlowTests(TestCase):
 
     def test_expired_attempt_is_closed_on_take(self):
         self.start_attempt()
-        Submission.objects.filter(
-            exam=self.exam,
-            student=self.student,
-        ).update(started_at=timezone.now() - timedelta(hours=2))
+        two_hours_ago = timezone.now() - timedelta(hours=2)
+        Exam.objects.filter(pk=self.exam.pk).update(
+            start_window=two_hours_ago,
+            deployed_at=two_hours_ago,
+        )
         response = self.client.get(self.take_url)
         self.assertRedirects(
             response,
@@ -312,6 +313,154 @@ class AttemptFlowTests(TestCase):
         )
         self.assertEqual(submission.status, SubmissionStatus.SUBMITTED)
         self.assertIsNotNone(submission.submitted_at)
+
+    def test_global_synchronized_exam_clock_for_late_entry(self):
+        now = timezone.now()
+        Exam.objects.filter(pk=self.exam.pk).update(
+            duration_minutes=50,
+            start_window=now - timedelta(minutes=20),
+            deployed_at=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+        )
+        self.exam.refresh_from_db()
+
+        student_two = Student.objects.create(
+            id_number="10001002",
+            first_name="Luis",
+            last_name="Pérez",
+            grade="10",
+            section="A",
+        )
+        ExamList.objects.create(exam=self.exam, cedula=student_two)
+
+        self.start_attempt()
+        resp_one = self.client.get(self.take_url)
+        client_two = Client()
+        client_two.post(self.entry_url, {"cedula": student_two.id_number})
+        resp_two = client_two.get(self.take_url)
+
+        rem_one = resp_one.context["remaining_seconds"]
+        rem_two = resp_two.context["remaining_seconds"]
+        self.assertAlmostEqual(rem_one, 40 * 60, delta=15)
+        self.assertAlmostEqual(rem_two, 40 * 60, delta=15)
+        self.assertEqual(resp_one.context["deadline"], resp_two.context["deadline"])
+
+    def test_submitted_cedula_shows_examen_entregado(self):
+        self.start_attempt()
+        self.client.post(
+            self.submit_url,
+            data=json.dumps({"answers": {str(self.question.pk): "Respuesta 123"}}),
+            content_type="application/json",
+        )
+        other_client = Client()
+        response = other_client.post(
+            self.entry_url,
+            {"cedula": self.student.id_number},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Examen entregado")
+
+    def test_short_answer_allows_letters_and_numbers_and_strips_specials(self):
+        self.start_attempt()
+        response = self.client.post(
+            self.heartbeat_url,
+            data=json.dumps(
+                {"answers": {str(self.question.pk): "Fase 1 año 2026 @#$!"}}
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        answer = StudentAnswer.objects.get(
+            submission__exam=self.exam,
+            question=self.question,
+        )
+        self.assertEqual(
+            answer.student_response_payload,
+            {"value": "Fase 1 año 2026"},
+        )
+
+    def test_complete_screen_hides_top_header_and_shows_exact_submission_time(self):
+        self.start_attempt()
+        self.client.post(
+            self.submit_url,
+            data=json.dumps({"answers": {str(self.question.pk): "Mi respuesta 2026"}}),
+            content_type="application/json",
+        )
+        response = self.client.get(self.complete_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, '<header class="site-header">')
+        self.assertNotContains(response, "Evaluación del estudiante")
+        self.assertContains(response, "Hora exacta de entrega")
+        self.assertContains(response, "Entregada")
+
+    def test_auto_grading_scores_objective_questions_and_leaves_short_manual(self):
+        q_mc = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.MULTIPLE_CHOICE,
+            prompt_content="Capital de Venezuela",
+            max_points=Decimal("4.00"),
+            correct_answer_payload={
+                "ui_type": "simple",
+                "options": [
+                    {"key": "A", "text": "Caracas"},
+                    {"key": "B", "text": "Lima"},
+                ],
+                "answer": "A",
+            },
+            order_index=2,
+        )
+        q_tf = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.TRUE_FALSE,
+            prompt_content="El agua hierve a 100 C",
+            max_points=Decimal("3.00"),
+            correct_answer_payload={"ui_type": "truefalse", "answer": "true"},
+            order_index=3,
+        )
+        q_fill = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.SHORT_ANSWER,
+            prompt_content="La _____ es clave.",
+            max_points=Decimal("3.00"),
+            correct_answer_payload={
+                "ui_type": "fill",
+                "options": [
+                    {"text": "innovación", "correct": True},
+                    {"text": "rutina", "correct": False},
+                ],
+                "answer": "innovación",
+            },
+            order_index=4,
+        )
+        self.start_attempt()
+        response = self.client.post(
+            self.submit_url,
+            data=json.dumps(
+                {
+                    "answers": {
+                        str(self.question.pk): "Evaporación y condensación 100",
+                        str(q_mc.pk): "A",
+                        str(q_tf.pk): "false",
+                        str(q_fill.pk): "innovación",
+                    }
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        submission = Submission.objects.get(exam=self.exam, student=self.student)
+        # q_mc (+4) + q_fill (+3) = 7.00; q_tf (0); self.question (short_answer -> manual)
+        self.assertEqual(submission.status, SubmissionStatus.SUBMITTED)
+        self.assertEqual(submission.final_score, Decimal("7.00"))
+
+        self.client.force_login(self.educator)
+        grade_resp = self.client.get(
+            reverse("assessments:submission_grade", args=[self.exam.pk, submission.pk])
+        )
+        self.assertEqual(grade_resp.status_code, 200)
+        self.assertContains(grade_resp, "bg-emerald-50/75")
+        self.assertContains(grade_resp, "bg-red-50/75")
+        self.assertContains(grade_resp, "Calificación manual")
 
     def test_heartbeat_rejects_invalid_answer_type(self):
         self.start_attempt()

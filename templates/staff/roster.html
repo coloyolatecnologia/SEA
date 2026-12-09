@@ -101,11 +101,11 @@
                                 <span class="h-1.5 w-1.5 rounded-full bg-neutral-500"></span> Activo
                             </span>
                             {% else %}
-                            <span class="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-loyola">
-                                <span class="h-1.5 w-1.5 rounded-full bg-loyola"></span> Pendiente
+                            <span class="loyola-status-pill loyola-status-pill-pending inline-flex items-center gap-1.5 rounded-full bg-loyola px-2.5 py-1 text-xs font-bold text-white">
+                                <span class="h-1.5 w-1.5 rounded-full bg-white"></span> Pendiente
                             </span>
                             {% endif %}
-                            <form method="post" action="{% url 'assessments:student_delete' form.student_id.value %}" data-confirm="¿Eliminar a {{ student.name }}?">
+                            <form method="post" action="{% url 'assessments:student_delete' form.student_id.value %}" data-confirm-title="Eliminar estudiante" data-confirm-label="Eliminar" data-confirm="Se eliminará a {{ student.name }} del directorio de estudiantes. Esta acción no se puede deshacer.">
                                 {% csrf_token %}
                                 <button type="submit" class="text-xs font-bold text-red-700 hover:text-red-900">Eliminar</button>
                             </form>

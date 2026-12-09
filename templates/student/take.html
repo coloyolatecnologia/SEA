@@ -13,6 +13,8 @@
     data-submit-url="{{ submit_url }}"
     data-complete-url="{{ complete_url }}"
     data-remaining-seconds="{{ remaining_seconds }}"
+    data-deadline-iso="{{ deadline|date:'c' }}"
+    data-server-now-iso="{{ server_now|date:'c' }}"
     data-question-count="{{ question_count }}"
     data-local-storage-key="{{ local_storage_key }}"
     data-server-saved-at="{{ server_saved_at }}"
@@ -32,27 +34,54 @@
     <div class="exam-content">
         <form class="exam-form" id="exam-form" novalidate>
             {% csrf_token %}
-            {% for media in general_media %}{% include "student/_media.html" with media=media %}{% endfor %}
             <div class="question-list">
                 {% for row in question_rows %}
-                    {% ifchanged row.section_id %}
-                        <div class="section-heading" style="margin: 1.25rem 0 0.5rem; font-weight: 700; color: #262626;">
-                            <h2 style="font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.08em;">{{ row.section_title }}</h2>
-                            {% for section_row in section_rows %}
-                                {% if section_row.section.pk == row.section_id %}
-                                    {% for media in section_row.media %}{% include "student/_media.html" with media=media %}{% endfor %}
-                                {% endif %}
-                            {% endfor %}
-                        </div>
-                    {% endifchanged %}
-                    <article class="question-card" data-question-id="{{ row.id }}" data-question-type="{{ row.type }}" {% if row.ui_type %}data-ui-type="{{ row.ui_type }}"{% endif %}>
+                    {% if row.starts_media_group %}
+                        <div class="media-question-group">
+                            {% if row.leading_media %}
+                                <div class="attached-media-panel">
+                                    <div class="attached-media-header">
+                                        <span class="attached-media-badge">
+                                            <i class="fa-solid fa-photo-film" aria-hidden="true"></i>
+                                            Material de apoyo
+                                        </span>
+                                        <span class="attached-media-hint">Observa este recurso para responder la siguiente pregunta</span>
+                                    </div>
+                                    <div class="attached-media-items">
+                                        {% for media in row.leading_media %}
+                                            {% include "student/_media.html" with media=media %}
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                            {% endif %}
+                    {% endif %}
+
+                    <article class="question-card{% if row.in_media_group %} question-card-attached{% endif %}" data-question-id="{{ row.id }}" data-question-type="{{ row.type }}" {% if row.ui_type %}data-ui-type="{{ row.ui_type }}"{% endif %}>
                         <div class="question-card-head">
                             <span class="question-number">{{ row.number }}</span>
                             <span class="points-pill">{{ row.max_points }} pts</span>
                             <span class="question-type-badge"><i class="{{ row.type|question_type_icon }} mr-1.5 text-loyola" aria-hidden="true"></i>{{ row.type_display }}</span>
                         </div>
-                        <div class="question-prompt">{{ row.prompt|linebreaksbr }}</div>
-                        {% for media in row.media %}{% include "student/_media.html" with media=media %}{% endfor %}
+                        {% if row.section_title and row.section_title != "General" %}
+                            <h2 class="question-topic-title">{{ row.section_title }}</h2>
+                        {% endif %}
+                        {% if row.media %}
+                            <div class="attached-media-inline">
+                                <div class="attached-media-header">
+                                    <span class="attached-media-badge">
+                                        <i class="fa-solid fa-photo-film" aria-hidden="true"></i>
+                                        Material de apoyo
+                                    </span>
+                                    <span class="attached-media-hint">Recurso asociado a esta pregunta</span>
+                                </div>
+                                <div class="attached-media-items">
+                                    {% for media in row.media %}
+                                        {% include "student/_media.html" with media=media %}
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        {% endif %}
+                        <div class="question-prompt{% if row.type == 'short_answer' and row.ui_type == 'fill' %} fill-source-prompt{% endif %}" {% if row.type == "short_answer" and row.ui_type == "fill" %}data-fill-prompt{% endif %}>{{ row.prompt|linebreaksbr }}</div>
 
                         {% if row.type == "multiple_choice" and row.ui_type == "multiple" %}
                             <div class="choice-list">
@@ -106,34 +135,66 @@
                                 </label>
                             </div>
                         {% elif row.type == "essay" and row.ui_type == "dragdrop" %}
-                            <div class="dragdrop-question">
+                            <div class="dragdrop-question" data-dragdrop-question data-dragdrop-total="{{ row.dragdrop_total|default:0 }}">
                                 <input type="hidden" name="question_{{ row.id }}" class="dragdrop-answer" value="{{ row.value|default:'' }}">
-                                <div class="dragdrop-container">
-                                    <div class="dragdrop-sources" data-dragdrop-sources>
-                                        {% for item in row.dragdrop_items %}
-                                            <div class="dragdrop-item" draggable="true" data-dragdrop-item data-item-id="{{ item.id }}" data-item-text="{{ item.text }}">
-                                                <i class="fa-solid fa-grip-vertical drag-handle"></i>
-                                                <span>{{ item.text }}</span>
-                                            </div>
-                                        {% endfor %}
+                                <div class="didactic-guide">
+                                    <div class="didactic-guide-copy">
+                                        <span class="didactic-guide-title"><i class="fa-solid fa-hand-pointer" aria-hidden="true"></i> ¿Cómo responder?</span>
+                                        <p>Arrastra cada tarjeta de la izquierda hacia el cuadro que le corresponde (o haz clic en una tarjeta y luego en su cuadro). Puedes quitarla en cualquier momento con el botón <strong>×</strong>.</p>
                                     </div>
-                                    <div class="dragdrop-targets" data-dragdrop-targets>
-                                        {% for target in row.dragdrop_targets %}
-                                            <div class="dragdrop-target" data-dragdrop-target data-target-id="{{ target.id }}">
-                                                <span class="target-label">{{ target.label }}</span>
-                                                <div class="target-dropzone" data-dropzone>
-                                                    {% if target.filled_item %}
-                                                        <div class="dragdrop-item placed" data-dragdrop-item data-item-id="{{ target.filled_item.id }}" data-item-text="{{ target.filled_item.text }}">
-                                                            <i class="fa-solid fa-grip-vertical drag-handle"></i>
-                                                            <span>{{ target.filled_item.text }}</span>
-                                                            <button type="button" class="remove-item" data-remove-item>&times;</button>
-                                                        </div>
-                                                    {% else %}
-                                                        <span class="drop-placeholder">Suelta aquí</span>
-                                                    {% endif %}
-                                                </div>
+                                    <span class="didactic-progress-pill" data-dragdrop-counter>{{ row.dragdrop_placed_count|default:0 }} / {{ row.dragdrop_total|default:0 }} ubicadas</span>
+                                </div>
+                                <div class="dragdrop-container">
+                                    <div class="dragdrop-column">
+                                        <div class="dragdrop-column-head">
+                                            <span class="dragdrop-step-num">1</span>
+                                            <div>
+                                                <h4>Tarjetas disponibles</h4>
+                                                <p>Arrastra o haz clic en una tarjeta para elegirla</p>
                                             </div>
-                                        {% endfor %}
+                                        </div>
+                                        <div class="dragdrop-sources" data-dragdrop-sources>
+                                            {% for item in row.dragdrop_items %}
+                                                <div class="dragdrop-item" draggable="true" tabindex="0" role="button" data-dragdrop-item data-item-id="{{ item.id }}" data-item-text="{{ item.text }}">
+                                                    <i class="fa-solid fa-grip-vertical drag-handle" aria-hidden="true"></i>
+                                                    <span class="dragdrop-item-label">{{ item.text }}</span>
+                                                </div>
+                                            {% endfor %}
+                                            <p class="dragdrop-empty-note" data-dragdrop-empty hidden>
+                                                <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+                                                ¡Todas las tarjetas están ubicadas! Puedes quitar cualquiera con × para cambiarla.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div class="dragdrop-column">
+                                        <div class="dragdrop-column-head">
+                                            <span class="dragdrop-step-num">2</span>
+                                            <div>
+                                                <h4>Espacios de respuesta</h4>
+                                                <p>Suelta o haz clic en el cuadro que corresponde</p>
+                                            </div>
+                                        </div>
+                                        <div class="dragdrop-targets" data-dragdrop-targets>
+                                            {% for target in row.dragdrop_targets %}
+                                                <div class="dragdrop-target" data-dragdrop-target data-target-id="{{ target.id }}">
+                                                    <div class="target-label-row">
+                                                        <span class="target-index">{{ forloop.counter }}</span>
+                                                        <span class="target-label">{{ target.label }}</span>
+                                                    </div>
+                                                    <div class="target-dropzone" data-dropzone tabindex="0">
+                                                        {% if target.filled_item %}
+                                                            <div class="dragdrop-item placed" draggable="true" data-dragdrop-item data-item-id="{{ target.filled_item.id }}" data-item-text="{{ target.filled_item.text }}">
+                                                                <i class="fa-solid fa-circle-check placed-check" aria-hidden="true"></i>
+                                                                <span class="dragdrop-item-label">{{ target.filled_item.text }}</span>
+                                                                <button type="button" class="remove-item" data-remove-item aria-label="Quitar tarjeta" title="Quitar tarjeta">&times;</button>
+                                                            </div>
+                                                        {% else %}
+                                                            <span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>
+                                                        {% endif %}
+                                                    </div>
+                                                </div>
+                                            {% endfor %}
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -168,17 +229,30 @@
                         {% elif row.type == "short_answer" and row.ui_type == "fill" %}
                             <div class="fill-question" data-fill-question>
                                 <input type="hidden" name="question_{{ row.id }}" class="fill-answer" value="{{ row.value|default:'' }}">
-                                <div class="fill-words" data-fill-words>
-                                    {% for option in row.options %}
-                                        <button type="button" class="fill-word" data-fill-word data-word="{{ option.text }}">{{ option.text }}</button>
-                                    {% endfor %}
+                                <div class="didactic-guide">
+                                    <div class="didactic-guide-copy">
+                                        <span class="didactic-guide-title"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> ¿Cómo responder?</span>
+                                        <p>Lee la oración y haz clic en la opción que completa correctamente el espacio en blanco. Verás cómo queda la oración al instante.</p>
+                                    </div>
+                                    <span class="didactic-progress-pill" data-fill-status>{% if row.value %}Completado{% else %}Sin completar{% endif %}</span>
+                                </div>
+                                <div class="fill-sentence-preview" data-fill-sentence aria-live="polite" hidden></div>
+                                <div class="fill-bank">
+                                    <p class="fill-bank-label">Banco de palabras — Elige la opción correcta:</p>
+                                    <div class="fill-words" data-fill-words>
+                                        {% for option in row.options %}
+                                            <button type="button" class="fill-word" data-fill-word data-word="{{ option.text }}">
+                                                <span class="fill-word-key">{{ option.key }}</span>
+                                                <span class="fill-word-text">{{ option.text }}</span>
+                                            </button>
+                                        {% endfor %}
+                                    </div>
                                 </div>
                                 <div class="fill-preview" aria-live="polite">
-                                    <span class="fill-preview-label">Tu respuesta en el espacio:</span>
-                                    <div class="fill-blank-slot" data-fill-slot>{% if row.value %}<span class="fill-placed">{{ row.value }}</span>{% else %}<span class="fill-blank-text">_____</span>{% endif %}</div>
-                                    <button type="button" class="fill-clear" data-fill-clear {% if not row.value %}hidden{% endif %}>Quitar</button>
+                                    <span class="fill-preview-label">Tu respuesta seleccionada:</span>
+                                    <div class="fill-blank-slot" data-fill-slot>{% if row.value %}<span class="fill-placed">{{ row.value }}</span>{% else %}<span class="fill-blank-text">Elige una opción arriba</span>{% endif %}</div>
+                                    <button type="button" class="fill-clear" data-fill-clear {% if not row.value %}hidden{% endif %}>Quitar selección</button>
                                 </div>
-                                <p class="small-note">Selecciona la palabra correcta para completar el espacio en blanco.</p>
                             </div>
                         {% elif row.type == "short_answer" %}
                             <input
@@ -188,8 +262,10 @@
                                 value="{{ row.value }}"
                                 maxlength="2000"
                                 autocomplete="off"
-                                placeholder="Escribe tu respuesta"
+                                placeholder="Escribe tu respuesta (solo letras y números)"
+                                data-alnum-only
                             >
+                            <p class="alnum-feedback" data-alnum-feedback hidden role="status" aria-live="polite">Solo se permiten letras y números (sin caracteres especiales).</p>
                         {% else %}
                             <textarea
                                 class="answer-input answer-textarea"
@@ -197,9 +273,15 @@
                                 maxlength="20000"
                                 rows="8"
                                 placeholder="Escribe tu respuesta"
+                                data-alnum-only
                             >{{ row.value }}</textarea>
+                            <p class="alnum-feedback" data-alnum-feedback hidden role="status" aria-live="polite">Solo se permiten letras y números (sin caracteres especiales).</p>
                         {% endif %}
                     </article>
+
+                    {% if row.ends_media_group %}
+                        </div>
+                    {% endif %}
                 {% endfor %}
             </div>
         </form>
@@ -221,7 +303,7 @@
                 </div>
                 <p class="save-status" data-save-status>Todos los cambios guardados</p>
                 <button type="button" class="button button-wide" data-submit-exam>Enviar evaluación</button>
-                <p class="small-note">Cerrar o actualizar la página no detiene el cronómetro. Las respuestas se guardan automáticamente.</p>
+                <p class="small-note">El cronómetro está sincronizado con el inicio de la evaluación. Cerrar o actualizar la página no lo detiene.</p>
             </div>
             <div class="card sidebar-note">
                 <span class="stat-label">Cierre de la evaluación</span>
@@ -239,5 +321,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/student_exam.js' %}" defer></script>
+<script src="{% static 'js/student_exam.js' %}?v=20261209a" defer></script>
 {% endblock %}

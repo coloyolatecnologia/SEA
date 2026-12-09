@@ -7,9 +7,10 @@
         });
         document.querySelectorAll("[data-eval-tab]").forEach((button) => {
             const active = button.dataset.evalTab === tab;
+            const spanClass = button.dataset.evalTab === "roster" ? "col-span-2 " : "";
             button.className = active
-                ? "text-xs font-bold px-3.5 py-2 rounded-lg bg-charcoal text-white"
-                : "text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50";
+                ? spanClass + "text-xs font-bold px-3.5 py-2.5 rounded-lg bg-charcoal text-white text-left"
+                : spanClass + "text-xs font-bold px-3.5 py-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 text-left";
         });
         if (tab === "monitor") {
             loadMonitor();

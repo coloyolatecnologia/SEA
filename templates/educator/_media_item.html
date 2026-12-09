@@ -5,7 +5,7 @@
             <h4 class="text-xs font-black text-neutral-900">{{ item.media.title|default:"Material sin título" }}</h4>
             <p class="text-[10px] text-neutral-500">{% if item.media.section %}Sección: {{ item.media.section.title }}{% elif item.media.question %}Pregunta: {{ item.media.question.order_index }}{% else %}General{% endif %}</p>
         </div>
-        <form method="post" action="{% url 'assessments:media_delete' item.media.pk %}" data-confirm="¿Eliminar este material?">
+        <form method="post" action="{% url 'assessments:media_delete' item.media.pk %}" data-confirm-title="Eliminar material" data-confirm-label="Eliminar" data-confirm="Se eliminará el material multimedia «{{ item.media.title|default:'Material sin título' }}» de esta evaluación. Esta acción no se puede deshacer.">
             {% csrf_token %}
             <button type="submit" class="text-[11px] font-bold text-red-700 hover:text-red-900">Eliminar</button>
         </form>

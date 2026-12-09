@@ -78,9 +78,25 @@
                 if (!deleteInput) {
                     return;
                 }
-                deleteInput.checked = true;
-                form.hidden = true;
-                syncNumbers();
+                const numberEl = form.querySelector("[data-question-number]");
+                const numberText = numberEl ? ` ${numberEl.textContent.trim()}` : "";
+                const confirmFn = typeof window.loyolaConfirm === "function"
+                    ? window.loyolaConfirm
+                    : (opts) => Promise.resolve(window.confirm(opts.message));
+                confirmFn({
+                    title: "Eliminar pregunta",
+                    message: `Se eliminará la pregunta${numberText} de esta evaluación al guardar los cambios.`,
+                    confirmLabel: "Eliminar",
+                    cancelLabel: "Cancelar",
+                    danger: true,
+                }).then((confirmed) => {
+                    if (!confirmed) {
+                        return;
+                    }
+                    deleteInput.checked = true;
+                    form.hidden = true;
+                    syncNumbers();
+                });
             });
         }
 

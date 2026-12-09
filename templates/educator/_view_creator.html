@@ -4,6 +4,7 @@
          data-detail-url="{% url 'assessments:exam_detail' 0 %}"
          data-today="{% now 'Y-m-d' %}">
     {{ sections_by_year|json_script:"creator-sections-by-grade" }}
+    {% if edit_exam_data %}{{ edit_exam_data|json_script:"creator-edit-exam-data" }}{% endif %}
     <style>
         body:not(.student-mode) .student-only { display: none !important; }
         .student-mode .teacher-only,
@@ -54,10 +55,13 @@
     <div class="max-w-7xl mx-auto space-y-5">
         <div class="flex flex-wrap justify-between items-start gap-4 border-b border-neutral-200 pb-4">
             <div class="min-w-0">
-                <h2 class="creator-header-title text-2xl font-black text-neutral-900 tracking-tight">Creador de Exámenes</h2>
-                <p class="creator-header-title text-xs text-neutral-500 mt-0.5">Diseña la evaluación por secciones, con ocho tipos de pregunta y simulación del estudiante.</p>
+                {% if edit_exam_data %}
+                    <a href="{{ edit_exam_data.detail_url }}" class="text-xs font-bold text-loyola hover:underline mb-1 inline-flex items-center gap-1.5"><i class="fa-solid fa-arrow-left"></i> Volver a la evaluación</a>
+                {% endif %}
+                <h2 id="creator-page-heading" class="creator-header-title text-2xl font-black text-neutral-900 tracking-tight">{% if edit_exam_data %}Editar Evaluación{% else %}Creador de Exámenes{% endif %}</h2>
+                <p id="creator-page-subtitle" class="creator-header-title text-xs text-neutral-500 mt-0.5">{% if edit_exam_data %}Modifica la configuración, secciones y preguntas de esta evaluación en el creador integrado.{% else %}Diseña la evaluación por secciones, con ocho tipos de pregunta y simulación del estudiante.{% endif %}</p>
                 <div class="creator-student-banner items-center gap-2 mt-1">
-                    <span class="bg-amber-100 text-amber-800 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full">Modo Estudiante</span>
+                    <span class="bg-charcoal text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full">Modo Estudiante</span>
                     <span class="text-xs text-neutral-500">La vista se actualiza en tiempo real con lo que configuraste.</span>
                 </div>
             </div>
@@ -222,10 +226,10 @@
 
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button" data-action="save-draft" class="bg-white border border-neutral-300 text-neutral-900 text-xs font-bold py-3 rounded-xl transition-colors flex items-center justify-center gap-2 hover:bg-neutral-50">
-                            <i class="fa-solid fa-floppy-disk"></i> Guardar borrador
+                            <i class="fa-solid fa-floppy-disk"></i> {% if edit_exam_data %}Guardar cambios{% else %}Guardar borrador{% endif %}
                         </button>
                         <button type="button" data-action="save-publish" class="bg-loyola hover:bg-red-800 text-white text-xs font-bold py-3 rounded-xl transition-colors flex items-center justify-center gap-2">
-                            <i class="fa-solid fa-paper-plane"></i> Guardar y publicar
+                            <i class="fa-solid fa-paper-plane"></i> {% if edit_exam_data and edit_exam_data.state == "deployed" %}Guardar y mantener activa{% else %}Guardar y publicar{% endif %}
                         </button>
                     </div>
                 </div>

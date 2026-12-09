@@ -2,10 +2,12 @@
 {% load static %}
 
 {% block title %}Intento enviado | Loyola Gumilla{% endblock %}
-{% block body_class %}exam-page{% endblock %}
+{% block body_class %}exam-page completion-page{% endblock %}
+
+{% block header %}{% endblock %}
 
 {% block content %}
-<div class="student-shell student-shell-narrow">
+<div class="student-shell student-shell-narrow completion-shell">
     <section class="card completion-card">
         <div class="completion-mark" aria-hidden="true">&#10003;</div>
         <p class="eyebrow">Intento enviado</p>
@@ -19,6 +21,10 @@
                 <span>{{ submission.final_score }}</span>
                 <small>de {{ total_points }}</small>
             </div>
+            <div class="receipt-row">
+                <span>Estado</span>
+                <strong>Entregado · {{ submission.get_status_display }}</strong>
+            </div>
         {% else %}
             <p class="lead">Recibimos tus respuestas. Tu docente revisará y calificará la entrega.</p>
             <div class="receipt-row">
@@ -28,7 +34,11 @@
         {% endif %}
         <div class="receipt-row">
             <span>Fecha de entrega</span>
-            <strong>{% if submission.submitted_at %}{{ submission.submitted_at|date:"d/m/Y H:i" }} UTC{% else %}Procesando{% endif %}</strong>
+            <strong>{% if submission.submitted_at %}<time data-local-date datetime="{{ submission.submitted_at|date:'c' }}">{{ submission.submitted_at|date:"d/m/Y" }}</time>{% else %}Procesando{% endif %}</strong>
+        </div>
+        <div class="receipt-row">
+            <span>Hora exacta de entrega</span>
+            <strong>{% if submission.submitted_at %}<time data-local-time datetime="{{ submission.submitted_at|date:'c' }}">{{ submission.submitted_at|date:"H:i:s" }} UTC</time>{% else %}Procesando{% endif %}</strong>
         </div>
         {% if submission.feedback %}
             <div class="receipt-row" style="align-items: flex-start;">
@@ -39,4 +49,31 @@
         <p class="small-note">Puedes cerrar esta ventana. Contacta a tu docente si tienes preguntas sobre el resultado.</p>
     </section>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+    const dateEl = document.querySelector("time[data-local-date]");
+    const timeEl = document.querySelector("time[data-local-time]");
+    const raw = (timeEl && timeEl.getAttribute("datetime")) || (dateEl && dateEl.getAttribute("datetime"));
+    if (!raw) return;
+    const dt = new Date(raw);
+    if (Number.isNaN(dt.getTime())) return;
+    if (dateEl) {
+        dateEl.textContent = dt.toLocaleDateString("es", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+        });
+    }
+    if (timeEl) {
+        timeEl.textContent = dt.toLocaleTimeString("es", {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+        });
+    }
+})();
+</script>
 {% endblock %}

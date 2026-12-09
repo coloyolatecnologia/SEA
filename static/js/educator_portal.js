@@ -222,28 +222,79 @@
         el.textContent = prefix + ", profesor " + firstName + ". ¿Cómo estás?";
     }
 
+    function getDefaultEducatorSubject() {
+        var home = byId("view-home");
+        var evals = byId("view-evaluations");
+        var fromAttr = (home && home.getAttribute("data-default-subject")) ||
+            (evals && evals.getAttribute("data-default-subject")) || "";
+        if (fromAttr) return fromAttr;
+        var subjectEl = byId("creator-subject");
+        if (subjectEl && subjectEl.options && subjectEl.options.length) {
+            return subjectEl.options[0].value || "";
+        }
+        return "";
+    }
+
     function openCreatorWithContext(ctx) {
         var context = ctx || window._creatorContext || {};
+        if (typeof window.creatorResetForNew === "function") {
+            window.creatorResetForNew();
+        }
         if (typeof switchTopView === "function") {
             switchTopView("creator");
         }
+        var subjectEl = byId("creator-subject");
         var gradeEl = byId("creator-grade");
         var sectionEl = byId("creator-section");
         var dateEl = byId("creator-date");
+        var creatorRoot = byId("view-creator");
+        var today = (creatorRoot && creatorRoot.getAttribute("data-today")) || "";
+
+        var chosenSubject = context.subject || getDefaultEducatorSubject();
+        if (subjectEl && chosenSubject) {
+            setFilterValue("creator-subject", chosenSubject);
+        }
         if (gradeEl && context.grade) {
-            gradeEl.value = context.grade;
-            refreshCreatorSections(false);
+            setFilterValue("creator-grade", context.grade);
+            if (typeof window.creatorSyncSectionsForGrade === "function") {
+                window.creatorSyncSectionsForGrade();
+            } else {
+                gradeEl.dispatchEvent(new Event("change", { bubbles: true }));
+            }
         }
         if (sectionEl && context.section) {
-            sectionEl.value = context.section;
+            sectionEl.disabled = false;
+            setFilterValue("creator-section", context.section);
+            sectionEl.dispatchEvent(new Event("change", { bubbles: true }));
         }
         if (dateEl && context.date) {
-            dateEl.value = context.date;
+            if (today && context.date < today) {
+                dateEl.value = today;
+                var feedback = byId("creator-feedback");
+                if (feedback) {
+                    feedback.textContent = "La fecha seleccionada en el calendario ya pasó. Se ajustó a hoy (" + formatDateDisplay(today) + ") — elige hoy o una fecha futura.";
+                    feedback.className = "text-xs font-bold px-3.5 py-2.5 rounded-lg border bg-red-50 border-red-200 text-red-700";
+                }
+            } else {
+                dateEl.value = context.date;
+                dateEl.dispatchEvent(new Event("change", { bubbles: true }));
+            }
         }
     }
 
     function openSectionEvaluations(grade, section, initialSubtab) {
-        window._creatorContext = { grade: grade || "", section: section || "", date: "" };
+        var defaultSubject = getDefaultEducatorSubject();
+        window._creatorContext = {
+            subject: defaultSubject,
+            grade: grade || "",
+            section: section || "",
+            date: ""
+        };
+        var confirmMsg = byId("confirm-create-msg");
+        if (confirmMsg && grade && section) {
+            var subjectPart = defaultSubject ? (" · " + defaultSubject) : "";
+            confirmMsg.textContent = "¿Desea crear una nueva prueba para " + grade + " - Sección " + section + subjectPart + "?";
+        }
         var heading = byId("eval-section-heading");
         if (heading) heading.textContent = "Evaluaciones · " + (grade || "General") + " - Sección " + (section || "—");
         setFilterValue("grading-year-filter", grade || "ALL");
@@ -278,29 +329,51 @@
         var day = button.getAttribute("data-day") || "";
         var grid = byId("calendar-days-grid");
         var month = (grid && grid.getAttribute("data-month")) || "";
-        var selectedDate = month && day ? (month.slice(0, 7) + "-" + String(day).padStart(2, "0")) : "";
-        window._creatorContext = { grade: "", section: "", date: selectedDate };
+        var yearMonth = (grid && grid.getAttribute("data-year-month")) || "";
+        var selectedDate = button.getAttribute("data-date") ||
+            (yearMonth && day ? (yearMonth + "-" + String(day).padStart(2, "0")) : "");
+        var isPastDate = button.getAttribute("data-is-past") === "true";
+        var prevCtx = window._creatorContext || {};
+        var allCalExams = readCalendarExamsData();
+        var matchingDayExam = Array.isArray(allCalExams)
+            ? allCalExams.find(function (e) { return e && selectedDate && e.date === selectedDate; })
+            : null;
+        window._creatorContext = {
+            subject: (matchingDayExam && matchingDayExam.subject && matchingDayExam.subject !== "General" ? matchingDayExam.subject : "") || prevCtx.subject || getDefaultEducatorSubject(),
+            grade: (matchingDayExam && matchingDayExam.grade) || prevCtx.grade || "",
+            section: (matchingDayExam && matchingDayExam.section) || prevCtx.section || "",
+            date: selectedDate
+        };
         var title = byId("cal-modal-title");
-        if (title) title.textContent = day + " de " + month;
+        if (title) title.textContent = selectedDate ? formatDateDisplay(selectedDate) : (day + " de " + month);
         var subtitle = byId("cal-modal-subtitle");
         var list = byId("cal-modal-list");
         var data = readJson("calendar-evaluations-data") || {};
-        var suffix = "-" + String(day).padStart(2, "0");
         var items = [];
-        Object.keys(data).forEach(function (key) {
-            if (key.endsWith(suffix) && Array.isArray(data[key])) items = items.concat(data[key]);
-        });
+        if (selectedDate && Array.isArray(data[selectedDate])) {
+            items = data[selectedDate].slice();
+        } else {
+            var suffix = "-" + String(day).padStart(2, "0");
+            Object.keys(data).forEach(function (key) {
+                if (key.endsWith(suffix) && Array.isArray(data[key])) items = items.concat(data[key]);
+            });
+        }
         if (subtitle) {
-            subtitle.textContent = items.length
-                ? items.length + " evaluación(es) programada(s) en este día"
-                : "No hay evaluaciones registradas para este día";
+            if (isPastDate) {
+                subtitle.textContent = items.length
+                    ? items.length + " evaluación(es) en esta fecha (fecha pasada)"
+                    : "Fecha pasada · Para crear una prueba elige hoy o una fecha futura";
+            } else {
+                subtitle.textContent = items.length
+                    ? items.length + " evaluación(es) programada(s) en este día"
+                    : "No hay evaluaciones registradas para este día";
+            }
         }
         if (list) {
             list.innerHTML = "";
             if (!items.length) {
-                list.appendChild(textNode("p", "text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl p-4 text-center", "Día sin evaluaciones programadas."));
+                list.appendChild(textNode("p", "text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl p-4 text-center", isPastDate ? "Esta fecha ya pasó. Si creas una nueva evaluación, deberás elegir hoy o una fecha futura." : "Día sin evaluaciones programadas."));
             } else {
-                var allCalExams = readCalendarExamsData();
                 items.forEach(function (item) {
                     var label = typeof item === "string" ? item : (item.title || "");
                     var examObj = (item && typeof item === "object" && item.id) ? item : null;
@@ -390,9 +463,9 @@
         stateEl.textContent = stateLabels[exam.state] || exam.state;
         
         var stateDot = byId("exam-detail-status-dot");
-        stateDot.className = "w-3 h-3 rounded-full " + 
-            (exam.state === "deployed" && exam.is_active ? "bg-red-500" : 
-             exam.state === "deployed" ? "bg-amber-500" : "bg-emerald-500");
+        stateDot.className = "w-3 h-3 rounded-full " +
+            (exam.state === "deployed" && exam.is_active ? "bg-loyola" :
+             exam.state === "deployed" ? "bg-charcoal" : "bg-neutral-400");
 
         byId("exam-detail-submissions").textContent = 
             exam.submission_count + " enviadas, " + exam.graded_count + " calificadas, " + exam.in_progress_count + " en curso";
@@ -635,7 +708,16 @@
         // Check if exam has submissions
         if (exam.submission_count > 0 || exam.in_progress_count > 0) {
             var confirmMsg = "Esta evaluación tiene " + exam.submission_count + " entrega(s) enviada(s) y " + exam.in_progress_count + " en curso. ¿Está seguro de querer moverla?";
-            if (!confirm(confirmMsg)) return;
+            var confirmed = typeof window.loyolaConfirm === "function"
+                ? await window.loyolaConfirm({
+                    title: "Mover evaluación",
+                    message: confirmMsg,
+                    confirmLabel: "Confirmar",
+                    cancelLabel: "Cancelar",
+                    danger: false,
+                })
+                : confirm(confirmMsg);
+            if (!confirmed) return;
         }
 
         // Preserve time of day, just change date
@@ -944,7 +1026,7 @@
             info.appendChild(textNode("p", "text-sm font-black text-neutral-900", student.name));
             info.appendChild(textNode("p", "text-[11px] text-neutral-500", (student.id || "") + " · Tiempo: " + (student.time_used || "")));
             head.appendChild(info);
-            head.appendChild(textNode("span", "text-[10px] font-bold " + (pending ? "bg-red-50 text-loyola border border-red-200" : "bg-neutral-100 text-neutral-700 border border-neutral-200") + " px-2.5 py-0.5 rounded-full", student.status));
+            head.appendChild(textNode("span", "text-[10px] font-bold " + (pending ? "loyola-status-pill loyola-status-pill-pending bg-loyola text-white" : "bg-neutral-100 text-neutral-700 border border-neutral-200") + " px-2.5 py-0.5 rounded-full", student.status));
             card.appendChild(head);
             var foot = textNode("div", "flex items-end justify-between pt-3 border-t border-neutral-100");
             var scoreWrap = textNode("div");

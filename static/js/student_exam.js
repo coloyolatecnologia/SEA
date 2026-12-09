@@ -4,18 +4,29 @@
         return;
     }
 
-    const LETTERS_ONLY_RE = /[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]/g;
-    const hasDisallowedChars = (value) => /[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]/.test(String(value || ""));
-    const sanitizeLettersOnly = (value) => String(value || "").replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]/g, "").replace(/\s{2,}/g, " ");
+    const hasDisallowedChars = (value) => /[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ\s]/.test(String(value || ""));
+    const sanitizeAlnumOnly = (value) => String(value || "").replace(/[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ\s]/g, "").replace(/\s{2,}/g, " ");
 
-    const bindLettersOnlyInput = (field) => {
-        if (!field || field.dataset.lettersOnlyBound === "1") return;
-        field.dataset.lettersOnlyBound = "1";
+    const showAlnumWarning = (field) => {
+        const card = field.closest("[data-question-id]");
+        const feedback = card ? card.querySelector("[data-alnum-feedback]") : null;
+        if (!feedback) return;
+        feedback.hidden = false;
+        window.clearTimeout(Number(feedback.dataset.hideTimer || 0));
+        feedback.dataset.hideTimer = String(window.setTimeout(() => {
+            feedback.hidden = true;
+        }, 3200));
+    };
 
-        const apply = () => {
+    const bindAlnumOnlyInput = (field) => {
+        if (!field || field.dataset.alnumOnlyBound === "1") return;
+        field.dataset.alnumOnlyBound = "1";
+
+        const apply = (warn) => {
             const old = field.value;
-            const next = sanitizeLettersOnly(old);
+            const next = sanitizeAlnumOnly(old);
             if (old !== next) {
+                if (warn) showAlnumWarning(field);
                 const start = typeof field.selectionStart === "number" ? field.selectionStart : next.length;
                 let kept = 0;
                 for (let i = 0; i < Math.min(start, old.length); i += 1) {
@@ -29,34 +40,38 @@
 
         field.addEventListener("beforeinput", (event) => {
             if (event.inputType === "insertText" && typeof event.data === "string") {
-                if (hasDisallowedChars(event.data)) event.preventDefault();
+                if (hasDisallowedChars(event.data)) {
+                    event.preventDefault();
+                    showAlnumWarning(field);
+                }
             }
         });
 
         field.addEventListener("paste", (event) => {
             event.preventDefault();
             const text = (event.clipboardData || window.clipboardData)?.getData("text") || "";
-            const clean = sanitizeLettersOnly(text);
+            if (hasDisallowedChars(text)) showAlnumWarning(field);
+            const clean = sanitizeAlnumOnly(text);
             const start = field.selectionStart ?? field.value.length;
             const end = field.selectionEnd ?? field.value.length;
             const before = field.value.slice(0, start);
             const after = field.value.slice(end);
-            field.value = sanitizeLettersOnly(before + clean + after);
-            const pos = Math.min(field.value.length, sanitizeLettersOnly(before + clean).length);
+            field.value = sanitizeAlnumOnly(before + clean + after);
+            const pos = Math.min(field.value.length, sanitizeAlnumOnly(before + clean).length);
             try { field.setSelectionRange(pos, pos); } catch (_) { /* noop */ }
             field.dispatchEvent(new Event("input", { bubbles: true }));
         });
 
-        field.addEventListener("input", apply);
+        field.addEventListener("input", () => apply(true));
         field.addEventListener("blur", () => {
-            const trimmed = sanitizeLettersOnly(field.value).trim();
+            const trimmed = sanitizeAlnumOnly(field.value).trim();
             if (field.value !== trimmed) field.value = trimmed;
         });
-        apply();
+        apply(false);
     };
 
     const initLettersOnlyInputs = () => {
-        app.querySelectorAll(".answer-input:not(.dragdrop-answer):not(.matching-answer):not(.fill-answer)").forEach(bindLettersOnlyInput);
+        app.querySelectorAll(".answer-input:not(.dragdrop-answer):not(.matching-answer):not(.fill-answer)").forEach(bindAlnumOnlyInput);
     };
 
     const initRadioDeselect = () => {
@@ -148,8 +163,13 @@
     const completeUrl = app.dataset.completeUrl;
     const questionCount = Number.parseInt(app.dataset.questionCount || "0", 10);
 
+    const initialDeadlineMs = Date.parse(app.dataset.deadlineIso || "");
+    const initialServerNowMs = Date.parse(app.dataset.serverNowIso || "");
     let remainingSeconds = Number.parseInt(app.dataset.remainingSeconds || "0", 10);
-    let localDeadline = Date.now() + remainingSeconds * 1000;
+    let localDeadline =
+        !Number.isNaN(initialDeadlineMs) && !Number.isNaN(initialServerNowMs)
+            ? Date.now() + Math.max(0, initialDeadlineMs - initialServerNowMs)
+            : Date.now() + remainingSeconds * 1000;
     let saveTimer = null;
     let saving = false;
     let saveQueued = false;
@@ -336,7 +356,12 @@
                 throw new Error(data.error || "No se pudo guardar.");
             }
 
-            if (typeof data.remaining_seconds === "number") {
+            const syncedDeadlineMs = Date.parse(data.deadline || "");
+            const syncedServerMs = Date.parse(data.server_time || "");
+            if (!Number.isNaN(syncedDeadlineMs) && !Number.isNaN(syncedServerMs)) {
+                localDeadline = Date.now() + Math.max(0, syncedDeadlineMs - syncedServerMs);
+                updateTimer();
+            } else if (typeof data.remaining_seconds === "number") {
                 localDeadline = Date.now() + data.remaining_seconds * 1000;
                 updateTimer();
             }
@@ -392,7 +417,7 @@
     };
 
     async function submitExam(askForConfirmation = true) {
-        if (countAnswered(collectAnswers()) === 0) {
+        if (askForConfirmation && countAnswered(collectAnswers()) === 0) {
             setStatus("Debes responder al menos una pregunta antes de enviar.", "error");
             window.alert("Debes responder al menos una pregunta antes de enviar la evaluación.");
             return;
@@ -400,8 +425,19 @@
         if (submitted || submitting) {
             return;
         }
-        if (askForConfirmation && !window.confirm("¿Enviar la evaluación ahora? No podrás cambiar tus respuestas.")) {
-            return;
+        if (askForConfirmation) {
+            const confirmed = typeof window.loyolaConfirm === "function"
+                ? await window.loyolaConfirm({
+                    title: "Enviar evaluación",
+                    message: "¿Enviar la evaluación ahora? Una vez enviada no podrás cambiar tus respuestas.",
+                    confirmLabel: "Enviar evaluación",
+                    cancelLabel: "Seguir revisando",
+                    danger: false,
+                })
+                : window.confirm("¿Enviar la evaluación ahora? No podrás cambiar tus respuestas.");
+            if (!confirmed) {
+                return;
+            }
         }
 
         submitting = true;
@@ -443,11 +479,9 @@
     });
 
     document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") {
+        if (document.visibilityState === "visible" && !submitted && !submitting) {
             updateTimer();
-            if (dirty) {
-                save(false);
-            }
+            save(!dirty);
         }
     });
     const restoredLocalDraft = restoreLocalDraft();
@@ -505,22 +539,46 @@ function initDragDropQuestions() {
         const sources = question.querySelector("[data-dragdrop-sources]");
         const targets = question.querySelector("[data-dragdrop-targets]");
         const answerInput = question.querySelector(".dragdrop-answer");
+        const counterEl = question.querySelector("[data-dragdrop-counter]");
+        const emptyNote = question.querySelector("[data-dragdrop-empty]");
 
         if (!sources || !targets || !answerInput) return;
 
+        const totalZones = targets.querySelectorAll("[data-dragdrop-target]").length;
         let draggedItem = null;
+        let draggedFromZone = null;
         let selectedSource = null;
+
+        const syncDragDropUI = () => {
+            const placedCount = targets.querySelectorAll("[data-dropzone] [data-dragdrop-item]").length;
+            if (counterEl) {
+                counterEl.textContent = `${placedCount} / ${totalZones} ubicadas`;
+                counterEl.classList.toggle("is-complete", totalZones > 0 && placedCount >= totalZones);
+            }
+            if (emptyNote) {
+                const remaining = sources.querySelectorAll("[data-dragdrop-item]").length;
+                emptyNote.hidden = remaining > 0;
+            }
+            question.classList.toggle("has-selected-card", Boolean(selectedSource));
+            targets.querySelectorAll("[data-dropzone]").forEach((zone) => {
+                const isFilled = Boolean(zone.querySelector("[data-dragdrop-item]"));
+                zone.classList.toggle("is-filled", isFilled);
+                zone.classList.toggle("is-ready", Boolean(selectedSource) && !isFilled);
+            });
+        };
 
         const clearSelected = () => {
             if (selectedSource) {
                 selectedSource.classList.remove("selected");
                 selectedSource = null;
             }
+            syncDragDropUI();
         };
 
         const bindSourceItem = (item) => {
             item.addEventListener("dragstart", (e) => {
                 draggedItem = item;
+                draggedFromZone = item.closest("[data-dropzone]");
                 item.classList.add("dragging");
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", item.dataset.itemId || "");
@@ -528,8 +586,9 @@ function initDragDropQuestions() {
             item.addEventListener("dragend", () => {
                 item.classList.remove("dragging");
                 draggedItem = null;
+                draggedFromZone = null;
             });
-            item.addEventListener("click", () => {
+            const toggleSelect = () => {
                 if (item.closest("[data-dropzone]")) return;
                 if (selectedSource === item) {
                     clearSelected();
@@ -538,7 +597,20 @@ function initDragDropQuestions() {
                 clearSelected();
                 selectedSource = item;
                 item.classList.add("selected");
+                syncDragDropUI();
+            };
+            item.addEventListener("click", toggleSelect);
+            item.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    toggleSelect();
+                }
             });
+        };
+
+        const resetDropzonePlaceholder = (zone) => {
+            if (!zone) return;
+            zone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>';
         };
 
         const placeInZone = (dropzone, itemId, itemText) => {
@@ -548,23 +620,27 @@ function initDragDropQuestions() {
             }
             const placedItem = document.createElement("div");
             placedItem.className = "dragdrop-item placed";
+            placedItem.draggable = true;
             placedItem.dataset.dragdropItem = "";
             placedItem.dataset.itemId = itemId;
             placedItem.dataset.itemText = itemText;
             placedItem.innerHTML = `
-                <i class="fa-solid fa-grip-vertical drag-handle"></i>
-                <span>${escapeHtml(itemText)}</span>
-                <button type="button" class="remove-item" data-remove-item>&times;</button>
+                <i class="fa-solid fa-circle-check placed-check" aria-hidden="true"></i>
+                <span class="dragdrop-item-label">${escapeHtml(itemText)}</span>
+                <button type="button" class="remove-item" data-remove-item aria-label="Quitar tarjeta" title="Quitar tarjeta">&times;</button>
             `;
             dropzone.innerHTML = "";
             dropzone.appendChild(placedItem);
+            bindSourceItem(placedItem);
             placedItem.querySelector("[data-remove-item]").addEventListener("click", () => {
-                removeDragDropItem(placedItem, sources, itemId, itemText, bindSourceItem);
+                removeDragDropItem(placedItem, sources, itemId, itemText, bindSourceItem, syncDragDropUI);
             });
             updateDragDropAnswer(answerInput, targets);
+            syncDragDropUI();
         };
 
         sources.querySelectorAll("[data-dragdrop-item]").forEach(bindSourceItem);
+        targets.querySelectorAll("[data-dropzone] [data-dragdrop-item]").forEach(bindSourceItem);
 
         targets.querySelectorAll("[data-dropzone]").forEach((dropzone) => {
             dropzone.addEventListener("dragover", (e) => {
@@ -579,13 +655,18 @@ function initDragDropQuestions() {
                 e.preventDefault();
                 dropzone.classList.remove("drag-over");
                 if (!draggedItem) return;
+                if (draggedFromZone === dropzone) return;
                 const itemId = draggedItem.dataset.itemId;
                 const itemText = draggedItem.dataset.itemText;
+                const originZone = draggedFromZone;
                 draggedItem.remove();
+                if (originZone) {
+                    resetDropzonePlaceholder(originZone);
+                }
                 clearSelected();
                 placeInZone(dropzone, itemId, itemText);
             });
-            dropzone.addEventListener("click", (e) => {
+            const handleZoneClick = (e) => {
                 if (e.target.closest("[data-remove-item]")) return;
                 if (!selectedSource) return;
                 const itemId = selectedSource.dataset.itemId;
@@ -593,6 +674,13 @@ function initDragDropQuestions() {
                 selectedSource.remove();
                 clearSelected();
                 placeInZone(dropzone, itemId, itemText);
+            };
+            dropzone.addEventListener("click", handleZoneClick);
+            dropzone.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleZoneClick(e);
+                }
             });
         });
 
@@ -600,20 +688,52 @@ function initDragDropQuestions() {
             btn.addEventListener("click", () => {
                 const placedItem = btn.closest("[data-dragdrop-item]");
                 if (!placedItem) return;
-                removeDragDropItem(placedItem, sources, placedItem.dataset.itemId, placedItem.dataset.itemText, bindSourceItem);
+                removeDragDropItem(placedItem, sources, placedItem.dataset.itemId, placedItem.dataset.itemText, bindSourceItem, syncDragDropUI);
             });
         });
 
-        // Reconcile prefilled state: remove used items from source bank.
+        // Reconcile prefilled or restored state: place saved items & remove used items from source bank.
         try {
             const saved = JSON.parse(answerInput.value || "{}");
+            const itemTexts = {};
+            sources.querySelectorAll("[data-dragdrop-item]").forEach((item) => {
+                itemTexts[item.dataset.itemId] = item.dataset.itemText;
+            });
+            targets.querySelectorAll("[data-dragdrop-item]").forEach((item) => {
+                itemTexts[item.dataset.itemId] = item.dataset.itemText;
+            });
             const used = new Set(Object.values(saved || {}));
+            Object.entries(saved || {}).forEach(([targetId, itemId]) => {
+                const target = targets.querySelector(`[data-target-id="${CSS.escape(String(targetId))}"]`);
+                const dropzone = target ? target.querySelector("[data-dropzone]") : null;
+                if (dropzone && !dropzone.querySelector(`[data-item-id="${CSS.escape(String(itemId))}"]`) && itemTexts[itemId]) {
+                    const placedItem = document.createElement("div");
+                    placedItem.className = "dragdrop-item placed";
+                    placedItem.draggable = true;
+                    placedItem.dataset.dragdropItem = "";
+                    placedItem.dataset.itemId = itemId;
+                    placedItem.dataset.itemText = itemTexts[itemId];
+                    placedItem.innerHTML = `
+                        <i class="fa-solid fa-circle-check placed-check" aria-hidden="true"></i>
+                        <span class="dragdrop-item-label">${escapeHtml(itemTexts[itemId])}</span>
+                        <button type="button" class="remove-item" data-remove-item aria-label="Quitar tarjeta" title="Quitar tarjeta">&times;</button>
+                    `;
+                    dropzone.innerHTML = "";
+                    dropzone.appendChild(placedItem);
+                    bindSourceItem(placedItem);
+                    placedItem.querySelector("[data-remove-item]").addEventListener("click", () => {
+                        removeDragDropItem(placedItem, sources, itemId, itemTexts[itemId], bindSourceItem, syncDragDropUI);
+                    });
+                }
+            });
             sources.querySelectorAll("[data-dragdrop-item]").forEach((item) => {
                 if (used.has(item.dataset.itemId)) item.remove();
             });
         } catch (e) {
             // ignore invalid saved state
         }
+
+        syncDragDropUI();
     });
 }
 
@@ -622,25 +742,35 @@ function returnSourceItem(sources, itemId, itemText, bindSourceItem) {
     const sourceItem = document.createElement("div");
     sourceItem.className = "dragdrop-item";
     sourceItem.draggable = true;
+    sourceItem.tabIndex = 0;
+    sourceItem.setAttribute("role", "button");
     sourceItem.dataset.dragdropItem = "";
     sourceItem.dataset.itemId = itemId;
     sourceItem.dataset.itemText = itemText || "";
     sourceItem.innerHTML = `
-        <i class="fa-solid fa-grip-vertical drag-handle"></i>
-        <span>${escapeHtml(itemText || "")}</span>
+        <i class="fa-solid fa-grip-vertical drag-handle" aria-hidden="true"></i>
+        <span class="dragdrop-item-label">${escapeHtml(itemText || "")}</span>
     `;
-    sources.appendChild(sourceItem);
+    const emptyNote = sources.querySelector("[data-dragdrop-empty]");
+    if (emptyNote) {
+        sources.insertBefore(sourceItem, emptyNote);
+    } else {
+        sources.appendChild(sourceItem);
+    }
     if (typeof bindSourceItem === "function") bindSourceItem(sourceItem);
 }
 
-function removeDragDropItem(placedItem, sources, itemId, itemText, bindSourceItem) {
+function removeDragDropItem(placedItem, sources, itemId, itemText, bindSourceItem, onAfter) {
     const dropzone = placedItem.closest("[data-dropzone]");
     const question = placedItem.closest(".dragdrop-question");
     const answerInput = question ? question.querySelector(".dragdrop-answer") : null;
     const targets = placedItem.closest("[data-dragdrop-targets]");
     returnSourceItem(sources, itemId, itemText, bindSourceItem);
-    if (dropzone) dropzone.innerHTML = '<span class="drop-placeholder">Suelta aquí</span>';
+    if (dropzone) {
+        dropzone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>';
+    }
     if (answerInput && targets) updateDragDropAnswer(answerInput, targets);
+    if (typeof onAfter === "function") onAfter();
 }
 
 function updateDragDropAnswer(answerInput, targets) {
@@ -833,37 +963,107 @@ window.addEventListener("resize", () => {
 
 function initFillQuestions() {
     document.querySelectorAll("[data-fill-question]").forEach((question) => {
+        const card = question.closest("[data-question-id]");
+        const promptEl = card ? card.querySelector("[data-fill-prompt]") : null;
+        const sentencePreview = question.querySelector("[data-fill-sentence]");
+        const statusEl = question.querySelector("[data-fill-status]");
         const answerInput = question.querySelector(".fill-answer");
         const slot = question.querySelector("[data-fill-slot]");
         const clearBtn = question.querySelector("[data-fill-clear]");
         if (!answerInput || !slot) return;
 
+        const rawPrompt = promptEl ? promptEl.textContent || "" : "";
+        const blankPattern = /_{3,}/g;
+        const promptParts = rawPrompt.split(blankPattern);
+        const blankCount = Math.max(0, promptParts.length - 1);
+
+        const wordButtons = Array.from(question.querySelectorAll("[data-fill-word]"));
+
+        const findMatchingRawWord = (cleanVal) => {
+            if (!cleanVal) return "";
+            const normTarget = normalizeFillKey(cleanVal);
+            for (const btn of wordButtons) {
+                const candidate = btn.dataset.word || "";
+                if (normalizeFillKey(candidate) === normTarget) {
+                    return candidate;
+                }
+            }
+            return cleanVal;
+        };
+
+        const renderSentence = (displayWord) => {
+            if (!sentencePreview || blankCount === 0) return;
+            sentencePreview.hidden = false;
+            if (promptEl) promptEl.classList.add("fill-source-prompt-replaced");
+            const segments = displayWord
+                ? displayWord.split(/\s*\/\s*/).map((s) => s.trim()).filter(Boolean)
+                : [];
+            sentencePreview.innerHTML = "";
+            promptParts.forEach((part, idx) => {
+                if (part) {
+                    sentencePreview.appendChild(document.createTextNode(part));
+                }
+                if (idx < blankCount) {
+                    const pill = document.createElement("span");
+                    const fillPiece =
+                        segments.length === blankCount
+                            ? segments[idx]
+                            : (idx === 0 && displayWord ? displayWord : "");
+                    if (fillPiece) {
+                        pill.className = "fill-inline-slot is-filled";
+                        pill.textContent = fillPiece;
+                    } else {
+                        pill.className = "fill-inline-slot";
+                        pill.textContent = blankCount > 1 ? `Espacio ${idx + 1}` : "Espacio en blanco";
+                    }
+                    sentencePreview.appendChild(pill);
+                }
+            });
+        };
+
         const render = (value) => {
             const clean = sanitizeFillText(value || "");
+            const displayWord = findMatchingRawWord(clean);
             answerInput.value = clean;
             slot.innerHTML = "";
             if (clean) {
                 const span = document.createElement("span");
                 span.className = "fill-placed";
-                span.textContent = clean;
+                span.textContent = displayWord || clean;
                 slot.appendChild(span);
+                slot.classList.add("is-filled");
                 if (clearBtn) clearBtn.hidden = false;
+                if (statusEl) {
+                    statusEl.textContent = "Completado";
+                    statusEl.classList.add("is-complete");
+                }
             } else {
                 const blank = document.createElement("span");
                 blank.className = "fill-blank-text";
-                blank.textContent = "_____";
+                blank.textContent = "Elige una opción arriba";
                 slot.appendChild(blank);
+                slot.classList.remove("is-filled");
                 if (clearBtn) clearBtn.hidden = true;
+                if (statusEl) {
+                    statusEl.textContent = "Sin completar";
+                    statusEl.classList.remove("is-complete");
+                }
             }
-            question.querySelectorAll("[data-fill-word]").forEach((btn) => {
-                btn.classList.toggle("selected", sanitizeFillText(btn.dataset.word || "") === clean && clean !== "");
+            const activeKey = normalizeFillKey(clean);
+            wordButtons.forEach((btn) => {
+                const isSelected = Boolean(activeKey) && normalizeFillKey(btn.dataset.word || "") === activeKey;
+                btn.classList.toggle("selected", isSelected);
+                btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
             });
+            renderSentence(clean ? (displayWord || clean) : "");
         };
 
-        question.querySelectorAll("[data-fill-word]").forEach((btn) => {
+        wordButtons.forEach((btn) => {
             btn.addEventListener("click", () => {
-                const word = sanitizeFillText(btn.dataset.word || btn.textContent || "");
-                render(word);
+                const rawWord = btn.dataset.word || btn.textContent || "";
+                const word = sanitizeFillText(rawWord);
+                const isSame = Boolean(word) && normalizeFillKey(answerInput.value) === normalizeFillKey(word);
+                render(isSame ? "" : word);
                 answerInput.dispatchEvent(new Event("change", { bubbles: true }));
             });
         });
@@ -879,10 +1079,19 @@ function initFillQuestions() {
     });
 }
 
+function normalizeFillKey(value) {
+    return String(value || "")
+        .normalize("NFC")
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
 function sanitizeFillText(value) {
     return String(value || "")
         .normalize("NFC")
-        .replace(/[^\p{L}\p{N}\s]/gu, "")
+        .replace(/[^\p{L}\p{N}\s/]/gu, "")
         .replace(/\s+/g, " ")
         .trim();
 }
