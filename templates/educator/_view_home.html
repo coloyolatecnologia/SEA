@@ -15,7 +15,7 @@
                 <button type="button" onclick="handleSummaryBadgeClick('drafts')" id="badge-drafts" class="px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-lg text-xs font-bold transition-colors cursor-pointer">Borradores</button>
                 <button type="button" onclick="handleSummaryBadgeClick('grading')" id="badge-grading" class="px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-lg text-xs font-bold transition-colors cursor-pointer">Por Calificar</button>
             </div>
-            <a href="#confirm-create-modal" class="w-full sm:w-auto bg-loyola hover:bg-red-800 text-white text-xs font-bold px-4 py-3 rounded-xl transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer">
+            <a href="#confirm-create-modal" onclick="if(typeof openGeneralCreateModal==='function'){openGeneralCreateModal(event);}" class="w-full sm:w-auto bg-loyola hover:bg-red-800 text-white text-xs font-bold px-4 py-3 rounded-xl transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer">
                 <i class="fa-solid fa-plus"></i> Crear Nueva Prueba
             </a>
         </div>
@@ -54,9 +54,9 @@
                                 {% for entry in group.sections %}
                                     <div class="px-4 py-3 flex items-center justify-between hover:bg-neutral-50/70 transition-colors" title="Año y sección asignados: {{ entry.grade }} - Sección {{ entry.section }}">
                                         <div class="flex items-center gap-3">
-                                            <span class="w-8 text-center font-black text-xs {% if active_exam_grades and entry.grade in active_exam_grades and entry.section in active_exam_sections %}text-loyola{% else %}text-neutral-900{% endif %}">{{ entry.section }}</span>
+                                            <span class="w-8 text-center font-black text-xs {% if entry.active_exam_count %}text-loyola{% else %}text-neutral-900{% endif %}">{{ entry.section }}</span>
                                             <div>
-                                                <span class="text-xs font-bold text-neutral-800 block">{{ entry.grade }} - Sección {{ entry.section }}{% if active_exam_grades and entry.grade in active_exam_grades and entry.section in active_exam_sections %} · <span class="text-loyola">{{ active_exam_count|default:0 }} En Curso</span>{% endif %}</span>
+                                                <span class="text-xs font-bold text-neutral-800 block">{{ entry.grade }} - Sección {{ entry.section }}{% if entry.active_exam_count %} · <span class="text-loyola">{{ entry.active_exam_count }} En Curso</span>{% endif %}</span>
                                                 <span class="text-[11px] text-neutral-500 font-medium">{{ entry.student_count|default:0 }} estudiantes inscritos</span>
                                             </div>
                                         </div>

@@ -5,22 +5,46 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token }}">
+    <link rel="icon" type="image/png" href="{% static 'img/logo-loyola.png' %}">
     <title>{% block title %}Loyola Gumilla{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'css/base.css' %}">
+    <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261209h">
     {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
+    <div id="loyola-page-loader" class="loyola-page-loader" role="status" aria-live="polite" aria-label="Cargando">
+        <div class="loyola-split-spinner" aria-hidden="true">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tl">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tr">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-bl">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-br">
+        </div>
+    </div>
+    <script>
+        (function () {
+            var hide = function () {
+                var el = document.getElementById("loyola-page-loader");
+                if (el) el.classList.add("is-hidden");
+            };
+            var scheduleHide = function () { window.setTimeout(hide, 520); };
+            if (document.readyState !== "loading") {
+                scheduleHide();
+            } else {
+                document.addEventListener("DOMContentLoaded", scheduleHide, { once: true });
+            }
+            window.setTimeout(hide, 1800);
+        })();
+    </script>
     <a class="skip-link" href="#main-content">Ir al contenido</a>
     <header class="site-header">
         <div class="container header-inner">
             {% if request.path|slice:':6' == '/exam/' %}
                 <div class="brand">
-                    <span class="brand-mark">LG</span>
+                    <img src="{% static 'img/logo-loyola.png' %}" alt="Loyola Gumilla" class="brand-logo">
                     <span class="brand-text">Loyola Gumilla</span>
                 </div>
             {% else %}
                 <a class="brand" href="{% url 'assessments:home' %}">
-                    <span class="brand-mark">LG</span>
+                    <img src="{% static 'img/logo-loyola.png' %}" alt="Loyola Gumilla" class="brand-logo">
                     <span class="brand-text">Loyola Gumilla</span>
                 </a>
             {% endif %}
@@ -67,7 +91,7 @@
         </div>
     </footer>
 
-    <script src="{% static 'js/app.js' %}" defer></script>
+    <script src="{% static 'js/app.js' %}?v=20261209f" defer></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

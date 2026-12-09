@@ -5,6 +5,7 @@ from django import forms
 
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from assessments.domain.question_payloads import (
     build_choice_payload,
@@ -258,6 +259,9 @@ class ExamForm(forms.ModelForm):
                     choices.append((value, value))
                     known.add(value)
             self.fields[field_name].choices = choices
+        min_dt = timezone.localtime(timezone.now()).strftime("%Y-%m-%dT00:00")
+        self.fields["start_window"].widget.attrs["min"] = min_dt
+        self.fields["end_window"].widget.attrs["min"] = min_dt
 
     class Meta:
         model = Exam
@@ -326,6 +330,18 @@ class ExamForm(forms.ModelForm):
 
         start_window = cleaned_data.get("start_window")
         end_window = cleaned_data.get("end_window")
+
+        if start_window:
+            start_date = (
+                timezone.localtime(start_window).date()
+                if timezone.is_aware(start_window)
+                else start_window.date()
+            )
+            if start_date < timezone.localdate():
+                self.add_error(
+                    "start_window",
+                    "La fecha de la evaluación no puede ser anterior a hoy.",
+                )
 
         if start_window and end_window and end_window <= start_window:
             self.add_error(
@@ -524,6 +540,7 @@ class GradeSubmissionForm(forms.Form):
         super().__init__(*args, **kwargs)
         if max_score is not None:
             self.fields["final_score"].help_text = f"Máximo: {max_score}"
+            self.fields["final_score"].widget.attrs["max"] = str(max_score)
 
     def clean_final_score(self):
         score = self.cleaned_data["final_score"]

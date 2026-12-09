@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="{% static 'img/logo-loyola.png' %}">
     <title>Loyola Gumilla - Portal Administrador</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29,13 +30,99 @@
         .admin-nav-link:hover { background: rgba(39, 39, 42, 0.6); color: #ffffff; border-left-color: #b91c1c; }
         .admin-nav-link.active { background: #b91c1c; color: #ffffff; border-left-color: #b91c1c; }
         .admin-nav-link.active i { color: #ffffff !important; }
+        @keyframes loyolaSpinWhole {
+            0%, 10% { transform: rotate(0deg) scale(1); }
+            50% { transform: rotate(180deg) scale(1.04); }
+            88%, 100% { transform: rotate(360deg) scale(1); }
+        }
+        @keyframes loyolaSplitTL {
+            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
+            46%, 54% { transform: translate3d(-18px, -18px, 0) rotate(-7deg); }
+            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        }
+        @keyframes loyolaSplitTR {
+            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
+            46%, 54% { transform: translate3d(18px, -18px, 0) rotate(7deg); }
+            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        }
+        @keyframes loyolaSplitBL {
+            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
+            46%, 54% { transform: translate3d(-18px, 18px, 0) rotate(7deg); }
+            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        }
+        @keyframes loyolaSplitBR {
+            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
+            46%, 54% { transform: translate3d(18px, 18px, 0) rotate(-7deg); }
+            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        }
+        .loyola-page-loader {
+            position: fixed;
+            inset: 0;
+            z-index: 9998;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(244, 244, 245, 0.88);
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 220ms ease, visibility 220ms ease;
+        }
+        .loyola-page-loader.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+        .loyola-split-spinner {
+            position: relative;
+            width: clamp(144px, 16vw, 188px);
+            height: clamp(144px, 16vw, 188px);
+            animation: loyolaSpinWhole 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+            filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95)) drop-shadow(0 10px 24px rgba(24, 24, 27, 0.22));
+            will-change: transform;
+        }
+        .loyola-crest-piece {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            will-change: transform;
+        }
+        .loyola-piece-tl { clip-path: polygon(0 0, 50.6% 0, 50.6% 50.6%, 0 50.6%); animation: loyolaSplitTL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+        .loyola-piece-tr { clip-path: polygon(49.4% 0, 100% 0, 100% 50.6%, 49.4% 50.6%); animation: loyolaSplitTR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+        .loyola-piece-bl { clip-path: polygon(0 49.4%, 50.6% 49.4%, 50.6% 100%, 0 100%); animation: loyolaSplitBL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+        .loyola-piece-br { clip-path: polygon(49.4% 49.4%, 100% 49.4%, 100% 100%, 49.4% 100%); animation: loyolaSplitBR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
     </style>
 </head>
 <body class="bg-canvas font-sans text-neutral-900 flex h-screen overflow-hidden antialiased">
+    <div id="loyola-page-loader" class="loyola-page-loader" role="status" aria-live="polite" aria-label="Cargando">
+        <div class="loyola-split-spinner" aria-hidden="true">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tl">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tr">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-bl">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-br">
+        </div>
+    </div>
+    <script>
+        (function () {
+            var hide = function () {
+                var el = document.getElementById("loyola-page-loader");
+                if (el) el.classList.add("is-hidden");
+            };
+            var scheduleHide = function () { window.setTimeout(hide, 520); };
+            if (document.readyState !== "loading") {
+                scheduleHide();
+            } else {
+                document.addEventListener("DOMContentLoaded", scheduleHide, { once: true });
+            }
+            window.setTimeout(hide, 1800);
+            window.addEventListener("pageshow", hide);
+        })();
+    </script>
 
     <aside class="w-64 bg-charcoal text-neutral-400 flex flex-col h-full shrink-0 z-30 shadow-sm hidden md:flex">
         <div class="h-16 flex items-center px-6 border-b border-neutral-800">
-            <div class="bg-loyola text-white w-8 h-8 rounded flex items-center justify-center font-bold text-lg mr-3 shadow-sm">G</div>
+            <div class="bg-white w-9 h-9 rounded-lg p-0.5 flex items-center justify-center mr-3 shrink-0 shadow-sm">
+                <img src="{% static 'img/logo-loyola.png' %}" alt="Loyola Gumilla" class="w-full h-full object-contain">
+            </div>
             <div>
                 <h1 class="text-white font-bold text-sm leading-tight tracking-wide">Loyola Gumilla</h1>
                 <p class="text-[10px] text-neutral-500 font-medium">Administración · Evaluaciones</p>

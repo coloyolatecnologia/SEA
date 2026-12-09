@@ -36,11 +36,17 @@
         simulationSubmitted: null,
         editingExamId: null,
         editingOriginalDate: "",
+        autosaveTimer: null,
+        autosaving: false,
+        savingExplicit: false,
+        dirty: false,
+        suppressDirty: false,
     };
 
     let root = null;
     let sectionsContainer = null;
     let feedback = null;
+    let autosaveBadge = null;
     let addMenu = null;
     let totalQuestions = null;
     let totalPoints = null;
@@ -112,6 +118,7 @@
 
         sectionsContainer = root.querySelector("#creator-sections");
         feedback = root.querySelector("#creator-feedback");
+        autosaveBadge = root.querySelector("#creator-autosave-status");
         addMenu = root.querySelector("#creator-add-menu");
         totalQuestions = root.querySelector("#creator-total-questions");
         totalPoints = root.querySelector("#creator-total-points");
@@ -120,6 +127,7 @@
         studentProgress = root.querySelector("#student-answer-progress");
         studentResult = root.querySelector("#student-simulation-result");
 
+        enforceDateMinConstraint();
         bindEvents();
 
         const editDataEl = document.getElementById("creator-edit-exam-data");
@@ -136,13 +144,238 @@
             }
         }
         if (!loadedEditExam) {
-            addSection("simple", false);
+            const recovered = tryRestoreRecoverySnapshot();
+            if (!recovered) {
+                state.suppressDirty = true;
+                addSection("simple", false);
+                state.suppressDirty = false;
+            }
         }
         updateTotals();
         syncStudentMeta();
+        bindPersistenceLifecycle();
         window.creatorSetAllCollapsed = setAllCollapsed;
         window.creatorLoadExam = loadExamIntoCreator;
         window.creatorResetForNew = resetCreatorForNew;
+        window.creatorClearRecovery = clearRecoverySnapshot;
+        window.creatorSyncMeta = syncStudentMeta;
+    }
+
+    function getLocalTodayIso() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, "0");
+        const d = String(now.getDate()).padStart(2, "0");
+        return y + "-" + m + "-" + d;
+    }
+
+    function getActiveTodayIso() {
+        const localToday = getLocalTodayIso();
+        const serverToday = (root && root.dataset.today) || "";
+        if (!serverToday) return localToday;
+        return serverToday > localToday ? serverToday : localToday;
+    }
+
+    function enforceDateMinConstraint() {
+        const dateField = document.getElementById("creator-date");
+        const activeToday = getActiveTodayIso();
+        if (!dateField || !activeToday) return;
+        dateField.setAttribute("min", activeToday);
+        if (dateField.value && dateField.value < activeToday) {
+            dateField.value = activeToday;
+        }
+    }
+
+    function recoveryStorageKey() {
+        const userKey = (root && root.dataset.userKey) || "anon";
+        return "loyolaCreatorRecoveryDraft:" + userKey;
+    }
+
+    function setAutosaveStatus(text, tone) {
+        if (!autosaveBadge) return;
+        autosaveBadge.textContent = text;
+        autosaveBadge.className = "text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap border " + (
+            tone === "error"
+                ? "bg-red-50 border-red-200 text-red-700"
+                : tone === "saved"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-neutral-100 border-neutral-200 text-neutral-600"
+        );
+    }
+
+    function hasMeaningfulDraftContent(payload) {
+        if (!payload) return false;
+        if ((payload.title || "").trim()) return true;
+        return (payload.sections || []).some(function (sec) {
+            if ((sec.media || []).length > 0) return true;
+            return (sec.questions || []).some(function (q) {
+                if ((q.prompt || "").trim()) return true;
+                if ((q.options || []).some(function (o) { return (o.text || "").trim(); })) return true;
+                if ((q.pairs || []).some(function (p) { return (p.left || "").trim() || (p.right || "").trim(); })) return true;
+                return false;
+            });
+        });
+    }
+
+    function writeRecoverySnapshot() {
+        if (!root || state.suppressDirty || state.savingExplicit) return;
+        try {
+            const payload = collectPayload();
+            if (!hasMeaningfulDraftContent(payload)) return;
+            window.localStorage.setItem(
+                recoveryStorageKey(),
+                JSON.stringify({
+                    payload: payload,
+                    editingExamId: state.editingExamId || null,
+                    savedAt: Date.now(),
+                })
+            );
+        } catch (_) {
+            /* localStorage may be restricted */
+        }
+    }
+
+    function clearRecoverySnapshot() {
+        try {
+            window.localStorage.removeItem(recoveryStorageKey());
+        } catch (_) {
+            /* ignore */
+        }
+    }
+
+    function tryRestoreRecoverySnapshot() {
+        try {
+            const raw = window.localStorage.getItem(recoveryStorageKey());
+            if (!raw) return false;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.payload || !hasMeaningfulDraftContent(parsed.payload)) {
+                return false;
+            }
+            const p = parsed.payload;
+            const activeToday = getActiveTodayIso();
+            loadExamIntoCreator({
+                id: parsed.editingExamId || null,
+                title: p.title || "",
+                subject: p.subject || "",
+                grade: p.grade || "",
+                section: p.section || "",
+                date: (p.date && p.date >= activeToday) ? p.date : activeToday,
+                duration: p.duration || 45,
+                allow_late: Boolean(p.allow_late),
+                sections: Array.isArray(p.sections) ? p.sections : [],
+            });
+            if (!parsed.editingExamId) {
+                const heading = document.getElementById("creator-page-heading");
+                if (heading) heading.textContent = "Creador de Exámenes";
+            }
+            setAutosaveStatus("Borrador recuperado", "saved");
+            showFeedback(
+                "Se recuperó tu borrador no guardado tras una interrupción y se está sincronizando como Borrador.",
+                "info"
+            );
+            state.dirty = true;
+            scheduleAutosave(400);
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function markDirtyAndPersist() {
+        if (state.suppressDirty || state.savingExplicit) return;
+        state.dirty = true;
+        writeRecoverySnapshot();
+        if (!navigator.onLine) {
+            setAutosaveStatus("Sin conexión · Guardado local", "error");
+            return;
+        }
+        setAutosaveStatus("Cambios pendientes...", "neutral");
+        scheduleAutosave(3200);
+    }
+
+    function scheduleAutosave(delayMs) {
+        if (state.savingExplicit) return;
+        window.clearTimeout(state.autosaveTimer);
+        state.autosaveTimer = window.setTimeout(function () {
+            autosaveDraft(false);
+        }, typeof delayMs === "number" ? delayMs : 3200);
+    }
+
+    async function autosaveDraft(useKeepalive) {
+        if (!root || state.savingExplicit || state.autosaving || !state.dirty) return;
+        const payload = collectPayload();
+        if (!hasMeaningfulDraftContent(payload)) return;
+        const csrfToken = getCookie("csrftoken");
+        if (!csrfToken) return;
+
+        payload.autosave = true;
+        payload.publish = false;
+        payload.client_today = getActiveTodayIso();
+
+        if (!navigator.onLine) {
+            writeRecoverySnapshot();
+            setAutosaveStatus("Sin conexión · Guardado local", "error");
+            return;
+        }
+
+        state.autosaving = true;
+        setAutosaveStatus("Guardando borrador...", "neutral");
+        try {
+            const response = await fetch(root.dataset.saveUrl, {
+                method: "POST",
+                credentials: "same-origin",
+                keepalive: Boolean(useKeepalive),
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": csrfToken,
+                },
+                body: JSON.stringify(payload),
+            });
+            const result = await response.json().catch(function () { return null; });
+            if (response.ok && result && result.ok && result.exam_id) {
+                state.editingExamId = result.exam_id;
+                state.dirty = false;
+                const tokenEl = document.getElementById("creator-token");
+                if (tokenEl && result.link_token) {
+                    tokenEl.value = result.link_token;
+                }
+                writeRecoverySnapshot();
+                const nowStr = new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+                setAutosaveStatus("Borrador guardado · " + nowStr, "saved");
+            } else {
+                setAutosaveStatus("Resguardado localmente", "neutral");
+            }
+        } catch (_) {
+            writeRecoverySnapshot();
+            setAutosaveStatus("Sin red · Resguardado local", "error");
+        } finally {
+            state.autosaving = false;
+        }
+    }
+
+    function bindPersistenceLifecycle() {
+        window.addEventListener("offline", function () {
+            writeRecoverySnapshot();
+            setAutosaveStatus("Sin conexión · Guardado local", "error");
+        });
+        window.addEventListener("online", function () {
+            if (state.dirty) {
+                setAutosaveStatus("Reconectado · Sincronizando...", "neutral");
+                autosaveDraft(false);
+            }
+        });
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "hidden" && state.dirty) {
+                writeRecoverySnapshot();
+                autosaveDraft(true);
+            }
+        });
+        window.addEventListener("pagehide", function () {
+            if (state.dirty) {
+                writeRecoverySnapshot();
+                autosaveDraft(true);
+            }
+        });
     }
 
     function bindEvents() {
@@ -150,6 +383,11 @@
         root.addEventListener("click", handleClick);
         root.addEventListener("change", handleChange);
         root.addEventListener("input", handleInput);
+        document.addEventListener("keydown", function (event) {
+            if (event.key === "Escape" && addMenu && !addMenu.classList.contains("hidden")) {
+                addMenu.classList.add("hidden");
+            }
+        });
 
         ["creator-subject", "creator-title", "creator-grade", "creator-section", "creator-date", "creator-duration"].forEach(function (id) {
             const field = document.getElementById(id);
@@ -159,6 +397,21 @@
             field.addEventListener("change", syncStudentMeta);
             field.addEventListener("input", syncStudentMeta);
         });
+
+        const dateInput = document.getElementById("creator-date");
+        if (dateInput) {
+            const checkPastDate = function () {
+                const activeToday = getActiveTodayIso();
+                dateInput.setAttribute("min", activeToday);
+                if (dateInput.value && activeToday && dateInput.value < activeToday) {
+                    showFeedback("No puedes programar una evaluación en una fecha pasada (" + formatDate(dateInput.value) + "). Elige hoy o una fecha futura.", "error");
+                    dateInput.value = activeToday;
+                    syncStudentMeta();
+                }
+            };
+            dateInput.addEventListener("change", checkPastDate);
+            dateInput.addEventListener("blur", checkPastDate);
+        }
 
         const gradeSelect = document.getElementById("creator-grade");
         const sectionSelect = document.getElementById("creator-section");
@@ -224,9 +477,12 @@
     }
 
     function resetCreatorForNew() {
-        if (!root || !state.editingExamId) return;
+        if (!root) return;
+        state.suppressDirty = true;
         state.editingExamId = null;
         state.editingOriginalDate = "";
+        state.dirty = false;
+        window.clearTimeout(state.autosaveTimer);
         const heading = document.getElementById("creator-page-heading");
         const subtitle = document.getElementById("creator-page-subtitle");
         if (heading) heading.textContent = "Creador de Exámenes";
@@ -237,16 +493,21 @@
         if (titleField) titleField.value = "";
         if (tokenField) tokenField.value = "Se genera al guardar";
         if (lateField) lateField.checked = false;
+        if (feedback) feedback.classList.add("hidden");
+        setAutosaveStatus("Autoguardado activo", "neutral");
+        enforceDateMinConstraint();
         if (sectionsContainer) {
             sectionsContainer.innerHTML = "";
             addSection("simple", false);
         }
+        state.suppressDirty = false;
         updateTotals();
         syncStudentMeta();
     }
 
     function loadExamIntoCreator(examData) {
         if (!root || !examData) return;
+        state.suppressDirty = true;
         state.editingExamId = examData.id || null;
         state.editingOriginalDate = examData.date || "";
 
@@ -281,7 +542,9 @@
             setSelectValueWithFallback(sectionEl, examData.section);
         }
         if (dateEl && examData.date) {
-            dateEl.value = examData.date;
+            const activeToday = getActiveTodayIso();
+            dateEl.setAttribute("min", activeToday);
+            dateEl.value = (activeToday && examData.date < activeToday) ? activeToday : examData.date;
         }
         if (durationEl && examData.duration) durationEl.value = String(examData.duration);
         if (tokenEl && examData.link_token) tokenEl.value = examData.link_token;
@@ -353,6 +616,7 @@
                 });
             });
         }
+        state.suppressDirty = false;
         updateTotals();
         syncStudentMeta();
     }
@@ -384,6 +648,11 @@
                 }
             }
             clickedRadio.dataset.wasChecked = "false";
+        }
+
+        if (event.target && event.target.hasAttribute && event.target.hasAttribute("data-add-menu-backdrop")) {
+            addMenu.classList.add("hidden");
+            return;
         }
 
         const trigger = event.target.closest("[data-action]");
@@ -421,6 +690,16 @@
 
         const section = trigger.closest("[data-section]");
         const card = trigger.closest("[data-question]");
+
+        if (action === "focus-section-title" && section) {
+            event.preventDefault();
+            const titleInput = section.querySelector("[data-section-title]");
+            if (titleInput) {
+                titleInput.focus();
+                titleInput.select();
+            }
+            return;
+        }
 
         if (action === "toggle-section-collapse" && section) {
             event.preventDefault();
@@ -612,6 +891,9 @@
         if (event.target.matches(".student-answer-field")) {
             updateAnsweredCount();
         }
+        if (!isStudentMode) {
+            markDirtyAndPersist();
+        }
     }
 
     function handleInput(event) {
@@ -628,6 +910,9 @@
             event.target.id === "creator-date"
         ) {
             syncStudentMeta();
+        }
+        if (!document.body.classList.contains("student-mode")) {
+            markDirtyAndPersist();
         }
     }
 
@@ -680,9 +965,14 @@
                 '<i class="' +
                 ICONS[type] +
                 ' text-loyola text-xs shrink-0"></i>' +
-                '<input data-section-title type="text" value="' +
+                '<div class="flex items-center gap-1.5 flex-1 min-w-0 group rounded-lg px-1.5 py-0.5 hover:bg-white/90 focus-within:bg-white focus-within:ring-1 focus-within:ring-neutral-300 transition-colors">' +
+                '<input data-section-title type="text" aria-label="Título de la sección" value="' +
                 escapeHtml(defaultSectionTitle(type)) +
                 '" class="min-w-0 flex-1 bg-transparent border-0 text-sm font-black text-neutral-900 focus:outline-none focus:ring-0 p-0 teacher-editable-field">' +
+                '<button type="button" data-action="focus-section-title" class="teacher-only w-6 h-6 rounded-md text-neutral-500 hover:text-loyola hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors" title="Editar título de la sección" aria-label="Editar título de la sección">' +
+                '<i class="fa-solid fa-pen text-[10px]"></i>' +
+                "</button>" +
+                "</div>" +
                 "</div>" +
                 '<div class="flex items-center gap-2 shrink-0">' +
                 '<button type="button" data-action="remove-section" class="w-7 h-7 rounded-lg text-loyola hover:text-red-800 hover:bg-red-50 flex items-center justify-center transition-colors" title="Eliminar sección">' +
@@ -705,9 +995,12 @@
         sectionsContainer.appendChild(section);
         addQuestionItem(section, type === "multimedia" ? "short" : type, false);
         if (focus) {
+            if (typeof section.scrollIntoView === "function") {
+                section.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
             const titleInput = section.querySelector("[data-section-title]");
             if (titleInput) {
-                titleInput.focus();
+                titleInput.focus({ preventScroll: true });
                 titleInput.select();
             }
         }
@@ -1304,11 +1597,12 @@
 
     function validatePayload(payload) {
         const errors = [];
+        const activeToday = getActiveTodayIso();
         if (!payload.subject) {
             errors.push("Selecciona una materia.");
         }
         if (!payload.title) {
-            errors.push("El t�tulo del examen es obligatorio.");
+            errors.push("El título del examen es obligatorio.");
         }
         if (!payload.grade) {
             errors.push("Selecciona el año.");
@@ -1316,47 +1610,13 @@
         if (!payload.section) {
             errors.push("Selecciona la sección.");
         }
-        const today = (root && root.dataset.today) || "";
         if (!payload.date) {
             errors.push("Selecciona la fecha.");
-        } else if (today && payload.date < today && payload.date !== state.editingOriginalDate) {
+        } else if (activeToday && payload.date < activeToday) {
             errors.push("La fecha de la evaluación no puede ser anterior a hoy.");
         }
         if (!payload.duration || payload.duration <= 0) {
             errors.push("La duración debe ser mayor que cero.");
-        }
-
-        let questionCount = 0;
-        payload.sections.forEach(function (section, sectionIndex) {
-            section.questions.forEach(function (question, questionIndex) {
-                questionCount += 1;
-                const label =
-                    "Sección " +
-                    (sectionIndex + 1) +
-                    ", pregunta " +
-                    (questionIndex + 1);
-                if (!question.prompt) {
-                    errors.push(label + ": escribe el enunciado.");
-                }
-                if (!question.points || question.points <= 0) {
-                    errors.push(label + ": los puntos deben ser mayores que cero.");
-                }
-                if (question.type === "simple" || question.type === "multiple") {
-                    if (!question.options || question.options.length < 2) {
-                        errors.push(label + ": agrega al menos dos opciones.");
-                    } else if (
-                        !question.options.some(function (option) {
-                            return option.correct;
-                        })
-                    ) {
-                        errors.push(label + ": marca una opción correcta.");
-                    }
-                }
-            });
-        });
-
-        if (questionCount === 0) {
-            errors.push("Agrega al menos una pregunta.");
         }
         return errors;
     }
@@ -1397,7 +1657,7 @@
             trigger.dataset.originalHtml = trigger.innerHTML;
             if (busy) {
                 trigger.innerHTML =
-                    '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
+                    '<img src="/static/img/logo-loyola.png" alt="" class="loyola-inline-loader" aria-hidden="true"> Guardando...';
             }
         }
     }
@@ -1427,9 +1687,15 @@
             return;
         }
 
+        payload.publish = Boolean(publish);
+        payload.autosave = false;
+        payload.client_today = getActiveTodayIso();
+
+        window.clearTimeout(state.autosaveTimer);
+        state.savingExplicit = true;
         setSaveBusy(true, trigger);
         showFeedback(
-            publish ? "Guardando y publicando la evaluación..." : "Guardando borrador...",
+            publish ? "Verificando y procesando la evaluación..." : "Guardando borrador...",
             "info"
         );
 
@@ -1457,27 +1723,18 @@
                 throw new Error(message);
             }
 
-            if (publish) {
-                const deployUrl = root.dataset.deployUrl.replace(
-                    "/0/",
-                    "/" + result.exam_id + "/"
-                );
-                await fetch(deployUrl, {
-                    method: "POST",
-                    credentials: "same-origin",
-                    headers: {
-                        "X-CSRFToken": csrfToken,
-                    },
-                });
-            }
+            state.dirty = false;
+            clearRecoverySnapshot();
 
             const target =
                 result.detail_url ||
                 root.dataset.detailUrl.replace("/0/", "/" + result.exam_id + "/");
             window.location.assign(target);
         } catch (error) {
+            state.savingExplicit = false;
+            writeRecoverySnapshot();
             restoreSaveButtons();
-            showFeedback(error.message || "No fue posible guardar la evaluación.", "error");
+            showFeedback(error.message || "No fue posible guardar la evaluación. Tu avance quedó resguardado localmente.", "error");
         }
     }
 

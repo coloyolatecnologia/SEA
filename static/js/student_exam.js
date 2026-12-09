@@ -533,6 +533,79 @@
     initFillQuestions();
 })();
 
+// Smooth FLIP flight helper for Drag-and-Drop and Fill-in-the-Blank animations
+function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function animateElementFlight(fromRect, targetEl) {
+    if (!fromRect || !targetEl || prefersReducedMotion() || typeof targetEl.animate !== "function") {
+        return;
+    }
+    const toRect = targetEl.getBoundingClientRect();
+    if (!toRect.width || !toRect.height) return;
+    const dx = fromRect.left + fromRect.width / 2 - (toRect.left + toRect.width / 2);
+    const dy = fromRect.top + fromRect.height / 2 - (toRect.top + toRect.height / 2);
+    if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+
+    targetEl.animate(
+        [
+            {
+                transform: `translate(${dx}px, ${dy}px) scale(0.94)`,
+                opacity: 0.78,
+            },
+            {
+                transform: "translate(0, -2px) scale(1.03)",
+                opacity: 1,
+                offset: 0.78,
+            },
+            {
+                transform: "translate(0, 0) scale(1)",
+                opacity: 1,
+            },
+        ],
+        {
+            duration: 360,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        }
+    );
+}
+
+function animateFlyingWordToken(fromRect, toEl, labelText) {
+    if (!fromRect || !toEl || prefersReducedMotion()) return;
+    const toRect = toEl.getBoundingClientRect();
+    if (!toRect.width || !toRect.height) return;
+
+    const token = document.createElement("span");
+    token.className = "fill-flying-token";
+    token.textContent = labelText;
+    token.style.left = `${fromRect.left + fromRect.width / 2}px`;
+    token.style.top = `${fromRect.top + fromRect.height / 2}px`;
+    document.body.appendChild(token);
+
+    const dx = toRect.left + toRect.width / 2 - (fromRect.left + fromRect.width / 2);
+    const dy = toRect.top + toRect.height / 2 - (fromRect.top + fromRect.height / 2);
+    const arcLift = Math.min(-18, -Math.abs(dx) * 0.08);
+
+    if (typeof token.animate === "function") {
+        const anim = token.animate(
+            [
+                { transform: "translate(-50%, -50%) scale(0.92)", opacity: 0.95 },
+                { transform: `translate(calc(-50% + ${dx * 0.52}px), calc(-50% + ${dy * 0.52 + arcLift}px)) scale(1.06)`, opacity: 1, offset: 0.55 },
+                { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.96)`, opacity: 0.15 },
+            ],
+            {
+                duration: 380,
+                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            }
+        );
+        anim.onfinish = () => token.remove();
+        anim.oncancel = () => token.remove();
+    } else {
+        window.setTimeout(() => token.remove(), 380);
+    }
+}
+
 // Drag-and-drop functionality for "Arrastrar y soltar" questions
 function initDragDropQuestions() {
     document.querySelectorAll(".dragdrop-question").forEach((question) => {
@@ -560,10 +633,11 @@ function initDragDropQuestions() {
                 emptyNote.hidden = remaining > 0;
             }
             question.classList.toggle("has-selected-card", Boolean(selectedSource));
+            question.classList.toggle("is-dragging-card", Boolean(draggedItem));
             targets.querySelectorAll("[data-dropzone]").forEach((zone) => {
                 const isFilled = Boolean(zone.querySelector("[data-dragdrop-item]"));
                 zone.classList.toggle("is-filled", isFilled);
-                zone.classList.toggle("is-ready", Boolean(selectedSource) && !isFilled);
+                zone.classList.toggle("is-ready", (Boolean(selectedSource) || Boolean(draggedItem)) && !isFilled);
             });
         };
 
@@ -582,11 +656,13 @@ function initDragDropQuestions() {
                 item.classList.add("dragging");
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", item.dataset.itemId || "");
+                syncDragDropUI();
             });
             item.addEventListener("dragend", () => {
                 item.classList.remove("dragging");
                 draggedItem = null;
                 draggedFromZone = null;
+                syncDragDropUI();
             });
             const toggleSelect = () => {
                 if (item.closest("[data-dropzone]")) return;
@@ -610,16 +686,18 @@ function initDragDropQuestions() {
 
         const resetDropzonePlaceholder = (zone) => {
             if (!zone) return;
-            zone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>';
+            zone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line drop-arrow-icon" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>';
         };
 
-        const placeInZone = (dropzone, itemId, itemText) => {
+        const placeInZone = (dropzone, itemId, itemText, fromRect) => {
             const existing = dropzone.querySelector("[data-dragdrop-item]");
             if (existing) {
-                returnSourceItem(sources, existing.dataset.itemId, existing.dataset.itemText, bindSourceItem);
+                const prevRect = existing.getBoundingClientRect();
+                const returned = returnSourceItem(sources, existing.dataset.itemId, existing.dataset.itemText, bindSourceItem);
+                if (returned) animateElementFlight(prevRect, returned);
             }
             const placedItem = document.createElement("div");
-            placedItem.className = "dragdrop-item placed";
+            placedItem.className = "dragdrop-item placed is-just-placed";
             placedItem.draggable = true;
             placedItem.dataset.dragdropItem = "";
             placedItem.dataset.itemId = itemId;
@@ -635,6 +713,10 @@ function initDragDropQuestions() {
             placedItem.querySelector("[data-remove-item]").addEventListener("click", () => {
                 removeDragDropItem(placedItem, sources, itemId, itemText, bindSourceItem, syncDragDropUI);
             });
+            if (fromRect) {
+                animateElementFlight(fromRect, placedItem);
+            }
+            window.setTimeout(() => placedItem.classList.remove("is-just-placed"), 460);
             updateDragDropAnswer(answerInput, targets);
             syncDragDropUI();
         };
@@ -656,6 +738,7 @@ function initDragDropQuestions() {
                 dropzone.classList.remove("drag-over");
                 if (!draggedItem) return;
                 if (draggedFromZone === dropzone) return;
+                const fromRect = draggedItem.getBoundingClientRect();
                 const itemId = draggedItem.dataset.itemId;
                 const itemText = draggedItem.dataset.itemText;
                 const originZone = draggedFromZone;
@@ -664,16 +747,17 @@ function initDragDropQuestions() {
                     resetDropzonePlaceholder(originZone);
                 }
                 clearSelected();
-                placeInZone(dropzone, itemId, itemText);
+                placeInZone(dropzone, itemId, itemText, fromRect);
             });
             const handleZoneClick = (e) => {
                 if (e.target.closest("[data-remove-item]")) return;
                 if (!selectedSource) return;
+                const fromRect = selectedSource.getBoundingClientRect();
                 const itemId = selectedSource.dataset.itemId;
                 const itemText = selectedSource.dataset.itemText;
                 selectedSource.remove();
                 clearSelected();
-                placeInZone(dropzone, itemId, itemText);
+                placeInZone(dropzone, itemId, itemText, fromRect);
             };
             dropzone.addEventListener("click", handleZoneClick);
             dropzone.addEventListener("keydown", (e) => {
@@ -738,7 +822,7 @@ function initDragDropQuestions() {
 }
 
 function returnSourceItem(sources, itemId, itemText, bindSourceItem) {
-    if (!itemId) return;
+    if (!itemId) return null;
     const sourceItem = document.createElement("div");
     sourceItem.className = "dragdrop-item";
     sourceItem.draggable = true;
@@ -758,16 +842,21 @@ function returnSourceItem(sources, itemId, itemText, bindSourceItem) {
         sources.appendChild(sourceItem);
     }
     if (typeof bindSourceItem === "function") bindSourceItem(sourceItem);
+    return sourceItem;
 }
 
 function removeDragDropItem(placedItem, sources, itemId, itemText, bindSourceItem, onAfter) {
+    const fromRect = placedItem.getBoundingClientRect();
     const dropzone = placedItem.closest("[data-dropzone]");
     const question = placedItem.closest(".dragdrop-question");
     const answerInput = question ? question.querySelector(".dragdrop-answer") : null;
     const targets = placedItem.closest("[data-dragdrop-targets]");
-    returnSourceItem(sources, itemId, itemText, bindSourceItem);
+    const returned = returnSourceItem(sources, itemId, itemText, bindSourceItem);
     if (dropzone) {
-        dropzone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>';
+        dropzone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line drop-arrow-icon" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>';
+    }
+    if (returned) {
+        animateElementFlight(fromRect, returned);
     }
     if (answerInput && targets) updateDragDropAnswer(answerInput, targets);
     if (typeof onAfter === "function") onAfter();
@@ -972,9 +1061,11 @@ function initFillQuestions() {
         const clearBtn = question.querySelector("[data-fill-clear]");
         if (!answerInput || !slot) return;
 
-        const rawPrompt = promptEl ? promptEl.textContent || "" : "";
+        const rawPrompt = (promptEl ? promptEl.textContent || "" : "").trim();
         const blankPattern = /_{3,}/g;
-        const promptParts = rawPrompt.split(blankPattern);
+        const splitParts = rawPrompt.split(blankPattern);
+        const hasExplicitBlanks = splitParts.length > 1;
+        const promptParts = hasExplicitBlanks ? splitParts : (rawPrompt ? [rawPrompt + " ", ""] : []);
         const blankCount = Math.max(0, promptParts.length - 1);
 
         const wordButtons = Array.from(question.querySelectorAll("[data-fill-word]"));
@@ -991,14 +1082,15 @@ function initFillQuestions() {
             return cleanVal;
         };
 
-        const renderSentence = (displayWord) => {
-            if (!sentencePreview || blankCount === 0) return;
+        const renderSentence = (displayWord, animateSettle) => {
+            if (!sentencePreview || blankCount === 0) return [];
             sentencePreview.hidden = false;
             if (promptEl) promptEl.classList.add("fill-source-prompt-replaced");
             const segments = displayWord
                 ? displayWord.split(/\s*\/\s*/).map((s) => s.trim()).filter(Boolean)
                 : [];
             sentencePreview.innerHTML = "";
+            const createdPills = [];
             promptParts.forEach((part, idx) => {
                 if (part) {
                     sentencePreview.appendChild(document.createTextNode(part));
@@ -1010,28 +1102,42 @@ function initFillQuestions() {
                             ? segments[idx]
                             : (idx === 0 && displayWord ? displayWord : "");
                     if (fillPiece) {
-                        pill.className = "fill-inline-slot is-filled";
+                        pill.className = animateSettle
+                            ? "fill-inline-slot is-filled is-just-filled"
+                            : "fill-inline-slot is-filled";
                         pill.textContent = fillPiece;
+                        pill.title = "Haz clic para quitar esta respuesta";
+                        pill.addEventListener("click", () => {
+                            render("", false, null);
+                            answerInput.dispatchEvent(new Event("change", { bubbles: true }));
+                        });
                     } else {
                         pill.className = "fill-inline-slot";
                         pill.textContent = blankCount > 1 ? `Espacio ${idx + 1}` : "Espacio en blanco";
                     }
                     sentencePreview.appendChild(pill);
+                    createdPills.push({ el: pill, text: fillPiece });
                 }
             });
+            return createdPills;
         };
 
-        const render = (value) => {
+        const render = (value, animateSettle = false, sourceRect = null) => {
             const clean = sanitizeFillText(value || "");
             const displayWord = findMatchingRawWord(clean);
             answerInput.value = clean;
             slot.innerHTML = "";
             if (clean) {
                 const span = document.createElement("span");
-                span.className = "fill-placed";
+                span.className = animateSettle ? "fill-placed is-just-filled" : "fill-placed";
                 span.textContent = displayWord || clean;
                 slot.appendChild(span);
                 slot.classList.add("is-filled");
+                if (animateSettle) {
+                    slot.classList.remove("is-just-filled");
+                    void slot.offsetWidth;
+                    slot.classList.add("is-just-filled");
+                }
                 if (clearBtn) clearBtn.hidden = false;
                 if (statusEl) {
                     statusEl.textContent = "Completado";
@@ -1042,7 +1148,7 @@ function initFillQuestions() {
                 blank.className = "fill-blank-text";
                 blank.textContent = "Elige una opción arriba";
                 slot.appendChild(blank);
-                slot.classList.remove("is-filled");
+                slot.classList.remove("is-filled", "is-just-filled");
                 if (clearBtn) clearBtn.hidden = true;
                 if (statusEl) {
                     statusEl.textContent = "Sin completar";
@@ -1055,7 +1161,15 @@ function initFillQuestions() {
                 btn.classList.toggle("selected", isSelected);
                 btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
             });
-            renderSentence(clean ? (displayWord || clean) : "");
+            const inlinePills = renderSentence(clean ? (displayWord || clean) : "", animateSettle);
+            if (animateSettle && sourceRect && clean) {
+                const filledPills = inlinePills.filter((p) => Boolean(p.text));
+                if (filledPills.length > 0) {
+                    filledPills.forEach((p) => animateFlyingWordToken(sourceRect, p.el, p.text));
+                } else {
+                    animateFlyingWordToken(sourceRect, slot, displayWord || clean);
+                }
+            }
         };
 
         wordButtons.forEach((btn) => {
@@ -1063,19 +1177,20 @@ function initFillQuestions() {
                 const rawWord = btn.dataset.word || btn.textContent || "";
                 const word = sanitizeFillText(rawWord);
                 const isSame = Boolean(word) && normalizeFillKey(answerInput.value) === normalizeFillKey(word);
-                render(isSame ? "" : word);
+                const fromRect = !isSame ? btn.getBoundingClientRect() : null;
+                render(isSame ? "" : word, !isSame, fromRect);
                 answerInput.dispatchEvent(new Event("change", { bubbles: true }));
             });
         });
 
         if (clearBtn) {
             clearBtn.addEventListener("click", () => {
-                render("");
+                render("", false, null);
                 answerInput.dispatchEvent(new Event("change", { bubbles: true }));
             });
         }
 
-        render(answerInput.value);
+        render(answerInput.value, false, null);
     });
 }
 

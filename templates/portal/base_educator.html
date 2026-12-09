@@ -78,10 +78,10 @@
 <header class="h-14 bg-white border-b border-neutral-200 flex justify-between items-center px-8 shrink-0 z-20">
     <div class="text-xs text-neutral-500 flex items-center gap-3 font-medium">
         <div class="flex items-center gap-1 mr-1">
-            <button type="button" id="portal-nav-back" class="w-7 h-7 rounded-md bg-loyola hover:bg-red-800 text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center justify-center" aria-label="Atrás" title="Atrás">
+            <button type="button" id="portal-nav-back" data-fallback-url="{% url 'assessments:educator_dashboard' %}?view=evaluations" class="portal-nav-arrow w-7 h-7 rounded-md transition-colors flex items-center justify-center" aria-label="Atrás" title="Atrás">
                 <i class="fa-solid fa-chevron-left text-[10px]"></i>
             </button>
-            <button type="button" id="portal-nav-forward" class="w-7 h-7 rounded-md bg-loyola hover:bg-red-800 text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center justify-center" aria-label="Adelante" title="Adelante">
+            <button type="button" id="portal-nav-forward" class="portal-nav-arrow w-7 h-7 rounded-md transition-colors flex items-center justify-center" aria-label="Adelante" title="Adelante">
                 <i class="fa-solid fa-chevron-right text-[10px]"></i>
             </button>
         </div>

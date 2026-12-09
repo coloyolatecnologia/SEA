@@ -461,6 +461,188 @@ class AttemptFlowTests(TestCase):
         self.assertContains(grade_resp, "bg-emerald-50/75")
         self.assertContains(grade_resp, "bg-red-50/75")
         self.assertContains(grade_resp, "Calificación manual")
+        self.assertContains(grade_resp, 'value="7.00"')
+
+    def test_all_objective_types_populate_grade_and_short_answer_adds_cleanly(self):
+        # self.question is SHORT_ANSWER (manual, 10.00 pts -> resize to 5.00 pts for 20-pt exam)
+        self.question.max_points = Decimal("5.00")
+        self.question.save(update_fields=["max_points"])
+
+        q_mc_single = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.MULTIPLE_CHOICE,
+            prompt_content="Selección simple",
+            max_points=Decimal("3.00"),
+            correct_answer_payload={
+                "ui_type": "simple",
+                "options": [
+                    {"key": "A", "text": "Caracas"},
+                    {"key": "B", "text": "Valencia"},
+                ],
+                "answer": "A",
+            },
+            order_index=2,
+        )
+        q_mc_multi = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.MULTIPLE_CHOICE,
+            prompt_content="Selección múltiple",
+            max_points=Decimal("3.00"),
+            correct_answer_payload={
+                "ui_type": "multiple",
+                "multi": True,
+                "options": [
+                    {"key": "A", "text": "Rojo"},
+                    {"key": "B", "text": "Verde"},
+                    {"key": "C", "text": "Azul"},
+                ],
+                "answers": ["A", "C"],
+            },
+            order_index=3,
+        )
+        q_tf = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.TRUE_FALSE,
+            prompt_content="Verdadero o falso",
+            max_points=Decimal("2.00"),
+            correct_answer_payload={"ui_type": "truefalse", "answer": "true"},
+            order_index=4,
+        )
+        q_fill = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.SHORT_ANSWER,
+            prompt_content="La _____ convierte luz en energía.",
+            max_points=Decimal("2.00"),
+            correct_answer_payload={
+                "ui_type": "fill",
+                "options": [
+                    {"text": "fotosíntesis", "correct": True},
+                    {"text": "fermentación", "correct": False},
+                ],
+                "answer": "fotosíntesis",
+            },
+            order_index=5,
+        )
+        q_dragdrop = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.ESSAY,
+            prompt_content="Arrastra cada concepto",
+            max_points=Decimal("2.50"),
+            correct_answer_payload={
+                "ui_type": "dragdrop",
+                "pairs": [
+                    {"left": "Átomo", "right": "Unidad básica"},
+                    {"left": "Célula", "right": "Unidad viva"},
+                ],
+            },
+            order_index=6,
+        )
+        q_matching = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.ESSAY,
+            prompt_content="Empareja cada lenguaje",
+            max_points=Decimal("2.50"),
+            correct_answer_payload={
+                "ui_type": "matching",
+                "pairs": [
+                    {"left": "Python", "right": "Interpretado"},
+                    {"left": "C", "right": "Compilado"},
+                ],
+            },
+            order_index=7,
+        )
+
+        self.start_attempt()
+        submit_resp = self.client.post(
+            self.submit_url,
+            data=json.dumps(
+                {
+                    "answers": {
+                        str(self.question.pk): "Explicacion del ciclo del agua 2026",
+                        str(q_mc_single.pk): "A",
+                        str(q_mc_multi.pk): ["A", "C"],
+                        str(q_tf.pk): "false",
+                        str(q_fill.pk): "fotosíntesis",
+                        str(q_dragdrop.pk): {"t1": "i1", "t2": "i2"},
+                        str(q_matching.pk): {"a1": "b1", "a2": "b2"},
+                    }
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(submit_resp.status_code, 200)
+
+        submission = Submission.objects.get(exam=self.exam, student=self.student)
+        # Auto points: 3.00 + 3.00 + 0.00 + 2.00 + 2.50 + 2.50 = 13.00; 1 short-answer pending
+        self.assertEqual(submission.status, SubmissionStatus.SUBMITTED)
+        self.assertEqual(submission.final_score, Decimal("13.00"))
+
+        self.client.force_login(self.educator)
+        grade_url = reverse(
+            "assessments:submission_grade", args=[self.exam.pk, submission.pk]
+        )
+        grade_page = self.client.get(grade_url)
+        self.assertEqual(grade_page.status_code, 200)
+        self.assertContains(grade_page, 'data-auto-earned="13.00"')
+        self.assertContains(grade_page, 'value="13.00"')
+        self.assertContains(grade_page, f'name="manual_score_{self.question.pk}"')
+
+        dash_page = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations"
+        )
+        self.assertEqual(dash_page.status_code, 200)
+        self.assertContains(dash_page, 'data-auto-earned="13.0"')
+        self.assertContains(dash_page, f'data-question-id="{self.question.pk}"')
+
+        # 1) Educator awards 3.50 pts to the short-answer question on submission_grade
+        post_grade = self.client.post(
+            grade_url,
+            {
+                f"manual_score_{self.question.pk}": "3.50",
+                "final_score": "16.50",
+                "feedback": "Buen análisis.",
+            },
+        )
+        self.assertEqual(post_grade.status_code, 302)
+        submission.refresh_from_db()
+        self.assertEqual(submission.status, SubmissionStatus.GRADED)
+        self.assertEqual(submission.final_score, Decimal("16.50"))
+        short_ans = StudentAnswer.objects.get(
+            submission=submission, question=self.question
+        )
+        self.assertEqual(
+            short_ans.student_response_payload.get("value"),
+            "Explicacion del ciclo del agua 2026",
+        )
+        self.assertEqual(short_ans.student_response_payload.get("manual_score"), "3.50")
+
+        # 2) Educator edits short-answer grade to 4.25 without resetting auto-graded 13.00
+        edit_grade = self.client.post(
+            grade_url,
+            {
+                f"manual_score_{self.question.pk}": "4.25",
+                "feedback": "Revisión actualizada.",
+            },
+        )
+        self.assertEqual(edit_grade.status_code, 302)
+        submission.refresh_from_db()
+        self.assertEqual(submission.final_score, Decimal("17.25"))
+
+        # 3) Educator edits short-answer grade inline via submission_grade_api to 4.75
+        api_url = reverse("assessments:submission_grade_api", args=[submission.pk])
+        api_resp = self.client.post(
+            api_url,
+            data=json.dumps(
+                {"manual_scores": {str(self.question.pk): "4.75"}}
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(api_resp.status_code, 200)
+        api_json = api_resp.json()
+        self.assertTrue(api_json["ok"])
+        self.assertEqual(api_json["score"], "17.75")
+        submission.refresh_from_db()
+        self.assertEqual(submission.final_score, Decimal("17.75"))
 
     def test_heartbeat_rejects_invalid_answer_type(self):
         self.start_attempt()

@@ -8,7 +8,6 @@
 <section class="p-8 max-w-6xl mx-auto space-y-6">
     <div class="flex flex-wrap items-start justify-between border-b border-neutral-200 pb-4 gap-4">
         <div>
-            <a href="{% url 'assessments:educator_dashboard' %}" class="text-xs font-bold text-loyola hover:underline mb-1 inline-flex items-center gap-1.5"><i class="fa-solid fa-arrow-left"></i> Volver al Inicio</a>
             <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">{% if exam %}Administración de Evaluación{% else %}Creación de Evaluación{% endif %}</p>
             <h2 class="text-2xl font-black text-neutral-900">{% if exam %}Editar Evaluación{% else %}Nueva Evaluación{% endif %}</h2>
             <p class="text-xs text-neutral-500 mt-1">Configura la ventana, las secciones, las preguntas y comparte el enlace generado con los estudiantes.</p>

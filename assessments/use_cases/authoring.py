@@ -15,6 +15,7 @@ from assessments.models import (
     SubmissionStatus,
     UserRole,
 )
+from assessments.use_cases.attempts import close_attempt
 from assessments.use_cases.exceptions import (
     InvalidExam,
     OperationNotAllowed,
@@ -27,25 +28,37 @@ def _owned_exam(exam, educator):
     return exam
 
 
-def _normalize_question(question_data, order_index):
+def _normalize_question(question_data, order_index, *, allow_incomplete=False):
     question_type = question_data.get("question_type")
     if question_type not in QuestionType.values:
-        raise InvalidExam("Una pregunta tiene un tipo inválido.")
+        if allow_incomplete:
+            question_type = QuestionType.SHORT_ANSWER
+        else:
+            raise InvalidExam("Una pregunta tiene un tipo inválido.")
 
     prompt_content = (question_data.get("prompt_content") or "").strip()
-    if not prompt_content:
+    if not prompt_content and not allow_incomplete:
         raise InvalidExam("Cada pregunta necesita un enunciado.")
 
     try:
         max_points = Decimal(question_data.get("max_points"))
     except (InvalidOperation, TypeError, ValueError) as exc:
-        raise InvalidExam("Cada pregunta necesita una puntuación válida.") from exc
+        if allow_incomplete:
+            max_points = Decimal("1.00")
+        else:
+            raise InvalidExam("Cada pregunta necesita una puntuación válida.") from exc
     if max_points <= 0:
-        raise InvalidExam("Cada pregunta necesita una puntuación positiva.")
+        if allow_incomplete:
+            max_points = Decimal("1.00")
+        else:
+            raise InvalidExam("Cada pregunta necesita una puntuación positiva.")
 
     payload = question_data.get("correct_answer_payload") or {}
     if not isinstance(payload, dict):
-        raise InvalidExam("Una pregunta tiene una respuesta correcta inválida.")
+        if allow_incomplete:
+            payload = {}
+        else:
+            raise InvalidExam("Una pregunta tiene una respuesta correcta inválida.")
 
     return {
         "question_type": question_type,
@@ -106,7 +119,7 @@ def _normalize_exam_metadata(subject, grade, section, educator=None):
     return subject, grade, section
 
 
-def create_exam(*, creator, title, subject="", grade="", section="", start_window, end_window, duration_minutes, questions, allow_late_submissions=False, allow_empty_questions=False):
+def create_exam(*, creator, title, subject="", grade="", section="", start_window, end_window, duration_minutes, questions, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False):
     if creator.role != UserRole.EDUCATOR:
         raise OperationNotAllowed("Solo los docentes pueden crear evaluaciones.")
 
@@ -145,7 +158,11 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
 
         question_rows = []
         for order_index, question_data in enumerate(questions, start=1):
-            fields = _normalize_question(question_data, order_index)
+            fields = _normalize_question(
+                question_data,
+                order_index,
+                allow_incomplete=allow_incomplete_questions,
+            )
             section = _section_for_question(exam, question_data) or default_section
             question_rows.append(
                 Question(
@@ -160,7 +177,7 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
     return exam
 
 
-def update_exam(*, exam, educator, title, subject=None, grade=None, section=None, start_window, end_window, duration_minutes, questions=None, allow_late_submissions=False):
+def update_exam(*, exam, educator, title, subject=None, grade=None, section=None, start_window, end_window, duration_minutes, questions=None, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False):
     _owned_exam(exam, educator)
 
     title = (title or "").strip()
@@ -209,12 +226,16 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
         )
 
         if questions is not None:
-            if not questions:
+            if not questions and not allow_empty_questions:
                 raise InvalidExam("Se requiere al menos una pregunta.")
             Question.objects.filter(exam=locked_exam).delete()
             question_rows = []
             for order_index, question_data in enumerate(questions, start=1):
-                fields = _normalize_question(question_data, order_index)
+                fields = _normalize_question(
+                    question_data,
+                    order_index,
+                    allow_incomplete=allow_incomplete_questions,
+                )
                 section = _section_for_question(locked_exam, question_data)
                 if section is None:
                     section = ExamSection.objects.create(
@@ -231,14 +252,24 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
 
 
 def _validate_exam_for_publish(exam):
-    """Ensure an exam has all required fields, questions, enunciates, and options before publishing."""
+    """Ensure an exam has all required fields, valid current-day schedule, questions, enunciates, and options before publishing."""
     if not (exam.title or "").strip():
         raise InvalidExam("El título es obligatorio antes de publicar la evaluación.")
     if exam.duration_minutes <= 0:
         raise InvalidExam("La duración debe ser mayor que cero antes de publicar.")
     if exam.end_window <= exam.start_window:
         raise InvalidExam("La fecha de fin debe ser posterior a la de inicio.")
-    if exam.end_window <= timezone.now():
+
+    now = timezone.now()
+    today_local = timezone.localdate()
+    start_local_date = timezone.localtime(exam.start_window).date()
+    if start_local_date < today_local:
+        raise InvalidExam("La fecha de la evaluación no puede ser anterior a hoy.")
+    if start_local_date != today_local or exam.start_window > now + timezone.timedelta(minutes=2):
+        raise InvalidExam(
+            "La fecha u hora programada no coincide con el día y hora actual; la evaluación se mantiene como Borrador."
+        )
+    if exam.end_window <= now:
         raise InvalidExam("La ventana de la evaluación ya finalizó.")
 
     questions = list(exam.questions.order_by("order_index", "pk"))
@@ -302,14 +333,15 @@ def close_exam(*, exam, educator):
         locked_exam.is_manually_locked = True
         locked_exam.save(update_fields=["state", "is_manually_locked"])
 
-        closed_count = Submission.objects.filter(
-            exam=locked_exam,
-            status=SubmissionStatus.IN_PROGRESS,
-        ).update(
-            status=SubmissionStatus.SUBMITTED,
-            submitted_at=timezone.now(),
-            last_activity_at=timezone.now(),
+        now = timezone.now()
+        in_progress = list(
+            Submission.objects.select_for_update()
+            .filter(exam=locked_exam, status=SubmissionStatus.IN_PROGRESS)
         )
+        for sub in in_progress:
+            sub.exam = locked_exam
+            close_attempt(sub, now)
+        closed_count = len(in_progress)
 
     return locked_exam, closed_count
 
@@ -387,14 +419,15 @@ def set_exam_lock(*, exam, actor, locked):
 
         closed_count = 0
         if locked:
-            closed_count = Submission.objects.filter(
-                exam=locked_exam,
-                status=SubmissionStatus.IN_PROGRESS,
-            ).update(
-                status=SubmissionStatus.SUBMITTED,
-                submitted_at=timezone.now(),
-                last_activity_at=timezone.now(),
+            now = timezone.now()
+            in_progress = list(
+                Submission.objects.select_for_update()
+                .filter(exam=locked_exam, status=SubmissionStatus.IN_PROGRESS)
             )
+            for sub in in_progress:
+                sub.exam = locked_exam
+                close_attempt(sub, now)
+            closed_count = len(in_progress)
 
     return locked_exam, closed_count
 

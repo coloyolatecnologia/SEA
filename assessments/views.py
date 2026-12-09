@@ -122,7 +122,10 @@ from assessments.use_cases.exceptions import (
     OperationNotAllowed,
     RosterAccessDenied,
 )
-from assessments.use_cases.grading import grade_submission
+from assessments.use_cases.grading import (
+    compute_submission_breakdown,
+    grade_submission,
+)
 
 
 def role_required(*roles):
@@ -907,16 +910,27 @@ def _group_directory(directory):
     ]
 
 
-def _programming_by_grade(directory, sections_by_year):
+def _programming_by_grade(directory, sections_by_year, exams=None):
     entries = {
-        (entry["grade"], entry["section"]): entry for entry in directory
+        (entry["grade"], entry["section"]): dict(entry) for entry in directory
     }
-    return [
-        {
-            "grade": grade,
-            "element_id": GRADE_ELEMENT_IDS.get(grade, slugify(grade)),
-            "section_labels": ", ".join(sections),
-            "sections": [
+    exam_counts = {}
+    active_counts = {}
+    for exam in (exams or []):
+        e_grade = (exam.grade or "").strip()
+        e_section = (exam.section or "").strip()
+        if not e_grade or not e_section:
+            continue
+        key = (e_grade, e_section)
+        exam_counts[key] = exam_counts.get(key, 0) + 1
+        if exam.is_active:
+            active_counts[key] = active_counts.get(key, 0) + 1
+
+    result = []
+    for grade, sections in sections_by_year.items():
+        sec_rows = []
+        for section in sections:
+            base = dict(
                 entries.get((grade, section))
                 or {
                     "grade": grade,
@@ -924,11 +938,19 @@ def _programming_by_grade(directory, sections_by_year):
                     "student_count": 0,
                     "students": [],
                 }
-                for section in sections
-            ],
-        }
-        for grade, sections in sections_by_year.items()
-    ]
+            )
+            base["exam_count"] = exam_counts.get((grade, section), 0)
+            base["active_exam_count"] = active_counts.get((grade, section), 0)
+            sec_rows.append(base)
+        result.append(
+            {
+                "grade": grade,
+                "element_id": GRADE_ELEMENT_IDS.get(grade, slugify(grade)),
+                "section_labels": ", ".join(sections),
+                "sections": sec_rows,
+            }
+        )
+    return result
 
 
 LEVEL_ELEMENT_IDS = {
@@ -997,7 +1019,7 @@ def _academic_directory_levels(groups=None):
                 ).count(),
                 "exam_count": Exam.objects.filter(
                     grade=group.grade,
-                    section__contains=group.section,
+                    section=group.section,
                 ).count(),
             }
         )
@@ -1055,52 +1077,49 @@ def _grading_submissions(exams):
     )
     for submission in submissions:
         student = submission.student
-        answers_by_qid = {ans.question_id: ans for ans in submission.answers.all()}
+        breakdown = compute_submission_breakdown(submission, backfill=True)
         questions = []
-        for question in submission.exam.questions.all():
-            answer = answers_by_qid.get(question.pk)
-            response_payload = (
-                answer.student_response_payload if answer is not None else {}
-            )
-            answer_text = response_display(
-                question.question_type,
-                question.correct_answer_payload,
-                response_payload,
-            ) or response_value(response_payload)
-            eval_result = evaluate_question_answer(
-                question.question_type,
-                question.correct_answer_payload,
-                response_payload,
-                question.max_points,
-            )
+        for row in breakdown["rows"]:
+            question = row["question"]
             questions.append(
                 {
+                    "id": question.pk,
                     "prompt": question.prompt_content,
-                    "answer": answer_text or "Sin respuesta registrada",
-                    "correct_answer": correct_answer_display(
-                        question.question_type,
-                        question.correct_answer_payload,
-                    ),
+                    "answer": row["response"] or "Sin respuesta registrada",
+                    "correct_answer": row["correct_answer"],
                     "max_score": float(question.max_points),
-                    "score": float(eval_result["earned_points"]) if eval_result["earned_points"] is not None else None,
-                    "auto_graded": eval_result["auto_graded"],
-                    "is_correct": eval_result["is_correct"],
-                    "needs_manual": not eval_result["auto_graded"],
+                    "score": float(row["earned_points"]) if row["earned_points"] is not None else None,
+                    "manual_score": float(row["display_manual_score"]),
+                    "auto_graded": row["auto_graded"],
+                    "is_correct": row["is_correct"],
+                    "needs_manual": row["needs_manual"],
                 }
             )
         rows.append(
             {
+                "submission_id": submission.pk,
+                "exam_id": submission.exam_id,
+                "grade_api_url": reverse(
+                    "assessments:submission_grade_api",
+                    args=[submission.pk],
+                ),
                 "name": f"{student.first_name} {student.last_name}".strip(),
                 "id_card": format_id_number(student.id_number),
-                "grade": student.grade,
-                "section": student.section,
+                "grade": (submission.exam.grade or student.grade or "").strip(),
+                "section": (submission.exam.section or student.section or "").strip(),
                 "exam_title": submission.exam.title,
                 "status": (
                     "GRADED"
                     if submission.status == SubmissionStatus.GRADED
                     else "PENDING"
                 ),
-                "score": float(submission.final_score or 0),
+                "score": float(breakdown["computed_total_score"]),
+                "total_points": float(breakdown["total_points"]),
+                "auto_earned": float(breakdown["auto_earned_total"]),
+                "auto_max": float(breakdown["auto_max_total"]),
+                "manual_earned": float(breakdown["manual_earned_total"]),
+                "manual_max": float(breakdown["manual_max_total"]),
+                "manual_count": breakdown["manual_question_count"],
                 "detail_url": reverse(
                     "assessments:submission_grade",
                     args=[submission.exam_id, submission.pk],
@@ -1706,12 +1725,38 @@ def _educator_dashboard_context(request, *, edit_exam=None):
     edit_exam_data = _serialize_exam_for_creator(edit_exam) if edit_exam is not None else None
     active_view = "creator" if edit_exam_data is not None else request.GET.get("view", "home")
     active_subview = request.GET.get("subview", "history")
+    eval_grade_filter = (
+        (request.GET.get("grade") or "").strip()
+        if active_view == "evaluations"
+        else ""
+    )
+    eval_section_filter = (
+        (request.GET.get("section") or "").strip()
+        if active_view == "evaluations"
+        else ""
+    )
+    if eval_grade_filter or eval_section_filter:
+        history_exams = [
+            exam
+            for exam in exams
+            if (not eval_grade_filter or (exam.grade or "").strip() == eval_grade_filter)
+            and (not eval_section_filter or (exam.section or "").strip() == eval_section_filter)
+        ]
+        history_server_filtered = True
+    else:
+        history_exams = exams
+        history_server_filtered = False
+
     return {
         "active_view": active_view,
         "active_subview": active_subview,
         "edit_exam": edit_exam,
         "edit_exam_data": edit_exam_data,
         "exams": exams,
+        "history_exams": history_exams,
+        "history_server_filtered": history_server_filtered,
+        "eval_grade_filter": eval_grade_filter,
+        "eval_section_filter": eval_section_filter,
         "active_exams": active_exams,
         "active_exam": active_exams[0] if active_exams else None,
         "active_exam_grades": active_exam_grades,
@@ -1725,7 +1770,7 @@ def _educator_dashboard_context(request, *, edit_exam=None):
         "academic_levels": academic_levels,
         "sections_by_year": sections_by_year,
         "programming_by_grade": _programming_by_grade(
-            directory, sections_by_year
+            directory, sections_by_year, exams=exams
         ),
         "section_count": sum(
             len(sections) for sections in sections_by_year.values()
@@ -1770,23 +1815,24 @@ def educator_dashboard(request):
 
 @role_required(UserRole.EDUCATOR)
 def educator_evaluations(request):
-    if not request.GET.get("classic"):
-        subview = request.GET.get("subview", "history")
-        return redirect(f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview={subview}")
     grade_filter = request.GET.get("grade", "").strip()
     section_filter = request.GET.get("section", "").strip()
+    if not request.GET.get("classic"):
+        from urllib.parse import quote
+        subview = request.GET.get("subview", "history")
+        params = [f"view=evaluations", f"subview={quote(subview)}"]
+        if grade_filter:
+            params.append(f"grade={quote(grade_filter)}")
+        if section_filter:
+            params.append(f"section={quote(section_filter)}")
+        return redirect(f"{reverse('assessments:educator_dashboard')}?{'&'.join(params)}")
     exams_query = _annotated_exams(
         Exam.objects.filter(creator=request.user)
     )
-    if grade_filter or section_filter:
-        roster_filter = {}
-        if grade_filter:
-            roster_filter["roster_entries__cedula__grade"] = grade_filter
-        if section_filter:
-            roster_filter["roster_entries__cedula__section"] = (
-                section_filter
-            )
-        exams_query = exams_query.filter(**roster_filter).distinct()
+    if grade_filter:
+        exams_query = exams_query.filter(grade=grade_filter)
+    if section_filter:
+        exams_query = exams_query.filter(section=section_filter)
 
     exams = list(exams_query.order_by("-created_at"))
     sections_by_year = _sections_by_year()
@@ -2023,7 +2069,13 @@ def exam_create(request):
                     return redirect("assessments:exam_detail", pk=exam.pk)
 
     if not request.GET.get("classic"):
-        return redirect(f"{reverse('assessments:educator_dashboard')}?view=creator")
+        params = ["view=creator"]
+        for key in ("subject", "grade", "section", "date"):
+            val = (request.GET.get(key) or "").strip()
+            if val:
+                from urllib.parse import quote
+                params.append(f"{key}={quote(val)}")
+        return redirect(f"{reverse('assessments:educator_dashboard')}?{'&'.join(params)}")
 
     context = {
         "exam": None,
@@ -2402,8 +2454,8 @@ def _api_media_spec(raw_media):
 def _api_question_payload(question):
     ui_type = str(question.get("type") or "short").strip().lower()
     question_type = _API_QUESTION_TYPES.get(ui_type, QuestionType.SHORT_ANSWER)
-    prompt = (
-        question.get("prompt") or question.get("title") or "Pregunta"
+    prompt = str(
+        question.get("prompt") if question.get("prompt") is not None else (question.get("title") or "")
     ).strip()
     try:
         points = Decimal(str(question.get("points", 4)))
@@ -2466,54 +2518,117 @@ def exam_save_api(request):
     except Exception:
         return JsonResponse({"ok": False, "error": "JSON inválido"}, status=400)
 
+    autosave = bool(data.get("autosave", False))
+    want_publish = bool(data.get("publish", False)) and not autosave
+
     title = (data.get("title") or "").strip()
     subject = (data.get("subject") or "").strip()
     grade = (data.get("grade") or "").strip()
     section = (data.get("section") or "").strip()
-    if not title:
-        return JsonResponse(
-            {"ok": False, "error": "El título es obligatorio."},
-            status=400,
-        )
-    if not subject:
-        return JsonResponse(
-            {"ok": False, "error": "Selecciona una materia."},
-            status=400,
-        )
-    if (
-        grade not in choice_values(academic_grade_choices())
-        or section not in academic_sections_by_grade().get(grade, [])
-    ):
-        return JsonResponse(
-            {"ok": False, "error": "Grado o sección fuera del catálogo."},
-            status=400,
-        )
     assigned_groups = _educator_assigned_groups(request.user)
-    if assigned_groups:
-        allowed_sections = {
-            group.section
-            for group in assigned_groups
-            if group.grade == grade
-        }
-        if section not in allowed_sections:
+
+    if autosave:
+        if not title:
+            title = "Borrador sin título"
+        if not subject:
+            avail_subj = _educator_subject_names(request.user)
+            subject = avail_subj[0] if avail_subj else ""
+        valid_grades = choice_values(academic_grade_choices())
+        sections_map = academic_sections_by_grade()
+        if assigned_groups:
+            allowed_pairs = [(g.grade, g.section) for g in assigned_groups]
+            if (grade, section) not in allowed_pairs:
+                grade, section = allowed_pairs[0]
+        elif grade not in valid_grades or section not in sections_map.get(grade, []):
+            grade = ""
+            section = ""
+    else:
+        if not title:
             return JsonResponse(
-                {
-                    "ok": False,
-                    "error": "El año o la sección seleccionados no están asignados a tu perfil.",
-                },
+                {"ok": False, "error": "El título es obligatorio."},
                 status=400,
             )
+        if not subject:
+            return JsonResponse(
+                {"ok": False, "error": "Selecciona una materia."},
+                status=400,
+            )
+        if (
+            grade not in choice_values(academic_grade_choices())
+            or section not in academic_sections_by_grade().get(grade, [])
+        ):
+            return JsonResponse(
+                {"ok": False, "error": "Grado o sección fuera del catálogo."},
+                status=400,
+            )
+        if assigned_groups:
+            allowed_sections = {
+                group.section
+                for group in assigned_groups
+                if group.grade == grade
+            }
+            if section not in allowed_sections:
+                return JsonResponse(
+                    {
+                        "ok": False,
+                        "error": "El año o la sección seleccionados no están asignados a tu perfil.",
+                    },
+                    status=400,
+                )
     try:
         duration = int(data.get("duration", 45))
     except (TypeError, ValueError):
         duration = 45
     if duration <= 0:
-        return JsonResponse(
-            {"ok": False, "error": "La duración debe ser mayor que cero."},
-            status=400,
-        )
+        if autosave:
+            duration = 45
+        else:
+            return JsonResponse(
+                {"ok": False, "error": "La duración debe ser mayor que cero."},
+                status=400,
+            )
+
+    server_today = timezone.localdate()
+    client_today_raw = str(data.get("client_today") or "").strip()
+    client_today = parse_date(client_today_raw) if client_today_raw else None
+    if client_today and abs((client_today - server_today).days) <= 1:
+        min_allowed_date = max(server_today, client_today)
+        active_today = client_today
+    else:
+        min_allowed_date = server_today
+        active_today = server_today
+
+    raw_date_str = str(
+        data.get("date") or data.get("start_window") or data.get("start") or ""
+    ).strip()
+    explicit_parsed_date = parse_date(raw_date_str[:10]) if len(raw_date_str) >= 10 else None
+    if explicit_parsed_date is not None and explicit_parsed_date < min_allowed_date:
+        if autosave:
+            data = dict(data, date=min_allowed_date.isoformat(), start_window=None, start=None)
+        else:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": "La fecha de la evaluación no puede ser anterior a hoy.",
+                },
+                status=400,
+            )
 
     start_window, end_window = _api_exam_window(data)
+    start_local_date = timezone.localtime(start_window).date()
+    if start_local_date < min_allowed_date:
+        if autosave:
+            start_window = timezone.now()
+            end_window = start_window + timezone.timedelta(days=1)
+            start_local_date = timezone.localtime(start_window).date()
+        else:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": "La fecha de la evaluación no puede ser anterior a hoy.",
+                },
+                status=400,
+            )
 
     raw_sections = data.get("sections")
     section_specs = []
@@ -2602,6 +2717,8 @@ def exam_save_api(request):
                 duration_minutes=duration,
                 allow_late_submissions=bool(data.get("allow_late", False)),
                 questions=None if has_submissions else questions_payload,
+                allow_empty_questions=True,
+                allow_incomplete_questions=True,
             )
             if not has_submissions:
                 ExamMedia.objects.filter(exam=exam).delete()
@@ -2629,6 +2746,7 @@ def exam_save_api(request):
                 allow_late_submissions=bool(data.get("allow_late", False)),
                 questions=questions_payload,
                 allow_empty_questions=True,
+                allow_incomplete_questions=True,
             )
 
             created_sections = list(
@@ -2705,11 +2823,92 @@ def exam_save_api(request):
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
 
+    # Automatic Borrador fallback checks (missing enunciado, incomplete options, or scheduled date mismatch)
+    missing_enunciado = (
+        not flat_questions
+        or any(
+            not str(
+                raw_q.get("prompt")
+                if raw_q.get("prompt") is not None
+                else (raw_q.get("title") or "")
+            ).strip()
+            for _sec_idx, raw_q in flat_questions
+        )
+    )
+    incomplete_choices = False
+    for _sec_idx, raw_q in flat_questions:
+        q_ui = str(raw_q.get("type") or "short").strip().lower()
+        if q_ui in ("simple", "multiple"):
+            raw_opts = raw_q.get("options") or raw_q.get("choices") or []
+            opt_rows = _api_option_rows(raw_opts)
+            has_explicit_correct = (
+                any(o["correct"] for o in opt_rows)
+                or raw_q.get("correct_index") is not None
+                or raw_q.get("correctIndex") is not None
+                or raw_q.get("correct") is not None
+                or raw_q.get("correct_answer") is not None
+                or raw_q.get("answer") is not None
+            )
+            if len(opt_rows) < 2 or not has_explicit_correct:
+                incomplete_choices = True
+                break
+
+    checked_date = explicit_parsed_date or start_local_date
+    scheduled_date_mismatch = (
+        checked_date != active_today
+        or checked_date != server_today
+        or start_window > timezone.now() + timezone.timedelta(minutes=2)
+    )
+
+    draft_reason = ""
+    if missing_enunciado:
+        draft_reason = (
+            "Falta el enunciado en una o más preguntas. La evaluación se guardó automáticamente como Borrador."
+        )
+    elif incomplete_choices:
+        draft_reason = (
+            "Una o más preguntas de selección están incompletas. La evaluación se guardó automáticamente como Borrador."
+        )
+    elif scheduled_date_mismatch:
+        draft_reason = (
+            "La fecha u hora programada no coincide con el día y hora actual. La evaluación se guardó automáticamente como Borrador."
+        )
+
+    published = False
+    saved_as_draft = exam.state == ExamState.DRAFT
+
+    if draft_reason:
+        if exam.state == ExamState.DEPLOYED and not exam.submissions.exists():
+            exam.state = ExamState.DRAFT
+            exam.deployed_at = None
+            exam.save(update_fields=["state", "deployed_at"])
+        saved_as_draft = exam.state == ExamState.DRAFT
+        if want_publish:
+            messages.warning(request, draft_reason)
+    elif want_publish:
+        try:
+            exam = deploy_exam(exam=exam, educator=request.user)
+            published = True
+            saved_as_draft = False
+            messages.success(
+                request,
+                "Evaluación publicada. El enlace ya está disponible para los estudiantes.",
+            )
+        except InvalidExam as exc:
+            draft_reason = f"La evaluación se guardó como Borrador y no se publicó: {exc}"
+            saved_as_draft = True
+            messages.warning(request, draft_reason)
+
     return JsonResponse(
         {
             "ok": True,
             "exam_id": exam.pk,
             "title": exam.title,
+            "state": exam.state,
+            "published": published,
+            "saved_as_draft": saved_as_draft,
+            "autosaved": autosave,
+            "draft_reason": draft_reason,
             "link_token": exam.link_token,
             "detail_url": reverse(
                 "assessments:exam_detail", args=[exam.pk]
@@ -2763,6 +2962,14 @@ def exam_update_schedule_api(request, pk):
     if end <= start:
         return JsonResponse({"ok": False, "error": "La fecha de fin debe ser posterior a la de inicio"}, status=400)
 
+    today_local = timezone.localdate()
+    start_local_date = timezone.localtime(start).date()
+    if start_local_date < today_local:
+        return JsonResponse(
+            {"ok": False, "error": "La fecha de la evaluación no puede ser anterior a hoy."},
+            status=400,
+        )
+
     if duration_raw is not None:
         try:
             duration = int(duration_raw)
@@ -2786,7 +2993,16 @@ def exam_update_schedule_api(request, pk):
             locked_exam.start_window = start
             locked_exam.end_window = end
             locked_exam.duration_minutes = duration
-            locked_exam.save(update_fields=["start_window", "end_window", "duration_minutes"])
+            update_fields = ["start_window", "end_window", "duration_minutes"]
+            if (
+                (start_local_date != today_local or start > timezone.now() + timezone.timedelta(minutes=2))
+                and locked_exam.state == ExamState.DEPLOYED
+                and not locked_exam.submissions.exists()
+            ):
+                locked_exam.state = ExamState.DRAFT
+                locked_exam.deployed_at = None
+                update_fields.extend(["state", "deployed_at"])
+            locked_exam.save(update_fields=update_fields)
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 
@@ -2824,17 +3040,35 @@ def submission_grade_api(request, submission_id):
         pk=submission_id,
         exam__creator=request.user,
     )
+    manual_scores = data.get("manual_scores")
     score_val = data.get("score")
-    if score_val is not None:
+    feedback = data.get("feedback") if "feedback" in data else None
+
+    if isinstance(manual_scores, dict) or score_val is not None:
         try:
-            score = Decimal(str(score_val))
+            score = Decimal(str(score_val)) if score_val not in (None, "") else None
             submission = grade_submission(
                 submission=submission,
                 educator=request.user,
                 score=score,
-                feedback=data.get("feedback", ""),
+                feedback=feedback,
+                manual_scores=manual_scores if isinstance(manual_scores, dict) else None,
             )
-            return JsonResponse({"ok": True, "score": str(submission.final_score)})
+            breakdown = compute_submission_breakdown(submission, backfill=False)
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "score": str(submission.final_score),
+                    "auto_earned": str(breakdown["auto_earned_total"]),
+                    "manual_earned": str(breakdown["manual_earned_total"]),
+                    "total_points": str(breakdown["total_points"]),
+                    "status": (
+                        "GRADED"
+                        if submission.status == SubmissionStatus.GRADED
+                        else "PENDING"
+                    ),
+                }
+            )
         except Exception as exc:
             return JsonResponse({"ok": False, "error": str(exc)}, status=400)
 
@@ -2860,8 +3094,14 @@ def exam_detail(request, pk):
     questions = list(exam.questions.all())
     section_choices = _section_choices(exam)
     submissions = list(
-        exam.submissions.select_related("student").order_by("-started_at")
+        exam.submissions.select_related("student")
+        .prefetch_related("answers")
+        .order_by("-started_at")
     )
+    for sub in submissions:
+        if sub.status in (SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED):
+            sub.exam = exam
+            compute_submission_breakdown(sub, backfill=True)
     question_rows = []
     for index, question in enumerate(questions, start=1):
         question_rows.append(
@@ -2966,6 +3206,26 @@ def exam_detail(request, pk):
     roster_entries = list(
         exam.roster_entries.select_related("cedula").order_by("cedula__last_name", "cedula__first_name")
     )
+    submission_by_student_id = {
+        sub.student_id: sub for sub in submissions
+    }
+    roster_card_rows = []
+    for idx, entry in enumerate(roster_entries, start=1):
+        sub = submission_by_student_id.get(entry.cedula_pk if hasattr(entry, "cedula_pk") else entry.cedula.pk)
+        grade_url = (
+            reverse("assessments:submission_grade", args=[exam.pk, sub.pk])
+            if sub is not None and sub.status != SubmissionStatus.IN_PROGRESS
+            else ""
+        )
+        roster_card_rows.append(
+            {
+                "index_str": f"{idx:02d}",
+                "entry": entry,
+                "student": entry.cedula,
+                "submission": sub,
+                "grade_url": grade_url,
+            }
+        )
 
     context = {
         "exam": exam,
@@ -2984,6 +3244,7 @@ def exam_detail(request, pk):
         "general_media": general_media,
         "available_students": available_students,
         "roster_entries": roster_entries,
+        "roster_card_rows": roster_card_rows,
         "monitor_url": reverse("assessments:exam_monitor_api", args=[exam.pk]),
         "stats_url": (
             f"{reverse('assessments:educator_stats')}?classic=1&exam={exam.pk}"
@@ -3411,86 +3672,34 @@ def submission_grade(request, pk, submission_id):
         messages.error(request, "Esta entrega aún está en curso.")
         return redirect("assessments:exam_detail", pk=exam.pk)
 
-    total_points = (
-        exam.questions.aggregate(total=Sum("max_points"))["total"]
-        or Decimal("0")
-    )
-    answers = {
-        answer.question_id: answer
-        for answer in submission.answers.all()
-    }
-    answer_rows = []
-    auto_earned_total = Decimal("0.00")
-    auto_max_total = Decimal("0.00")
-    manual_max_total = Decimal("0.00")
-    manual_question_count = 0
+    breakdown = compute_submission_breakdown(submission, backfill=True)
+    answer_rows = breakdown["rows"]
+    total_points = breakdown["total_points"]
+    auto_earned_total = breakdown["auto_earned_total"]
+    auto_max_total = breakdown["auto_max_total"]
+    manual_earned_total = breakdown["manual_earned_total"]
+    manual_max_total = breakdown["manual_max_total"]
+    manual_question_count = breakdown["manual_question_count"]
+    initial_score = breakdown["computed_total_score"]
 
-    for index, question in enumerate(exam.questions.all(), start=1):
-        answer = answers.get(question.pk)
-        response_payload = (
-            answer.student_response_payload if answer is not None else {}
-        )
-        payload = question.correct_answer_payload if isinstance(question.correct_answer_payload, dict) else {}
-        ui_type = str(payload.get("ui_type") or "").strip().lower()
-        type_display = question.get_question_type_display()
-        if question.question_type == QuestionType.MULTIPLE_CHOICE:
-            type_display = "Selección múltiple" if choice_is_multi(payload) else "Selección simple"
-        elif question.question_type == QuestionType.SHORT_ANSWER and ui_type == "fill":
-            type_display = "Rellenar espacios"
-        elif question.question_type == QuestionType.ESSAY and ui_type == "dragdrop":
-            type_display = "Arrastrar y soltar"
-        elif question.question_type == QuestionType.ESSAY and ui_type == "matching":
-            type_display = "Emparejamiento"
-
-        eval_result = evaluate_question_answer(
-            question.question_type,
-            question.correct_answer_payload,
-            response_payload,
-            question.max_points,
-        )
-        if eval_result["auto_graded"]:
-            auto_earned_total += eval_result["earned_points"] or Decimal("0.00")
-            auto_max_total += question.max_points
-        else:
-            manual_max_total += question.max_points
-            manual_question_count += 1
-
-        answer_rows.append(
-            {
-                "number": index,
-                "question": question,
-                "type_display": type_display,
-                "response": response_display(
-                    question.question_type,
-                    question.correct_answer_payload,
-                    response_payload,
-                ),
-                "has_response": bool(
-                    response_display(
-                        question.question_type,
-                        question.correct_answer_payload,
-                        response_payload,
+    posted_manual_scores = {}
+    if request.method == "POST":
+        for row in answer_rows:
+            if row["needs_manual"]:
+                field_key = f"manual_score_{row['question'].pk}"
+                if field_key in request.POST:
+                    posted_manual_scores[str(row["question"].pk)] = request.POST.get(
+                        field_key, ""
                     )
-                    or response_value(response_payload)
-                ),
-                "correct_answer": correct_answer_display(
-                    question.question_type,
-                    question.correct_answer_payload,
-                ),
-                "auto_graded": eval_result["auto_graded"],
-                "is_correct": eval_result["is_correct"],
-                "earned_points": eval_result["earned_points"],
-                "needs_manual": not eval_result["auto_graded"],
-            }
-        )
 
-    initial_score = (
-        submission.final_score
-        if submission.final_score is not None
-        else auto_earned_total
-    )
+    post_data = None
+    if request.method == "POST":
+        post_data = request.POST.copy()
+        if posted_manual_scores and not (post_data.get("final_score") or "").strip():
+            post_data["final_score"] = str(initial_score)
+
     form = GradeSubmissionForm(
-        request.POST or None,
+        post_data,
         initial={
             "final_score": initial_score,
             "feedback": submission.feedback,
@@ -3500,14 +3709,48 @@ def submission_grade(request, pk, submission_id):
 
     if request.method == "POST" and form.is_valid():
         try:
-            grade_submission(
-                submission=submission,
-                educator=request.user,
-                score=form.cleaned_data["final_score"],
-                feedback=form.cleaned_data["feedback"],
-            )
+            use_manual_map = False
+            if posted_manual_scores:
+                parsed_manual_sum = Decimal("0.00")
+                for raw_val in posted_manual_scores.values():
+                    if raw_val not in (None, ""):
+                        try:
+                            parsed_manual_sum += Decimal(str(raw_val))
+                        except (InvalidOperation, TypeError, ValueError) as exc:
+                            raise InvalidGrade("Puntaje manual inválido.") from exc
+                posted_final = form.cleaned_data["final_score"].quantize(Decimal("0.01"))
+                expected_from_inputs = (auto_earned_total + parsed_manual_sum).quantize(
+                    Decimal("0.01")
+                )
+                raw_final_posted = (request.POST.get("final_score") or "").strip()
+                if (
+                    not raw_final_posted
+                    or posted_final == expected_from_inputs
+                    or parsed_manual_sum.quantize(Decimal("0.01"))
+                    != manual_earned_total.quantize(Decimal("0.01"))
+                ):
+                    use_manual_map = True
+
+            if use_manual_map:
+                grade_submission(
+                    submission=submission,
+                    educator=request.user,
+                    manual_scores=posted_manual_scores,
+                    feedback=form.cleaned_data["feedback"],
+                )
+            else:
+                grade_submission(
+                    submission=submission,
+                    educator=request.user,
+                    score=form.cleaned_data["final_score"],
+                    feedback=form.cleaned_data["feedback"],
+                )
         except (InvalidGrade, OperationNotAllowed) as exc:
             form.add_error(None, str(exc))
+            for row in answer_rows:
+                qid_str = str(row["question"].pk)
+                if qid_str in posted_manual_scores:
+                    row["display_manual_score"] = posted_manual_scores[qid_str]
         else:
             messages.success(request, "Calificación guardada.")
             return redirect("assessments:exam_detail", pk=exam.pk)
@@ -3520,6 +3763,7 @@ def submission_grade(request, pk, submission_id):
         "total_points": total_points,
         "auto_earned_total": auto_earned_total,
         "auto_max_total": auto_max_total,
+        "manual_earned_total": manual_earned_total,
         "manual_max_total": manual_max_total,
         "manual_question_count": manual_question_count,
     }

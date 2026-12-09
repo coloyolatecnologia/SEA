@@ -54,7 +54,7 @@
                     <tr>
                         <td class="px-5 py-3.5">
                             <strong class="text-neutral-900">{{ exam.title }}</strong>
-                            <span class="block text-[10px] text-neutral-500">{{ exam.question_count }} preguntas</span>
+                            <span class="block text-[10px] text-neutral-500">{{ exam.subject|default:"General" }} · {{ exam.question_count }} preguntas · {{ exam.grade|default:"General" }} - Sec. {{ exam.section|default:"—" }}</span>
                         </td>
                         <td class="px-5 py-3.5 text-neutral-500">{{ exam.start_window|date:"d/m/Y H:i" }}<span class="block text-[10px]">{{ exam.duration_minutes }} min</span></td>
                         <td class="px-5 py-3.5">

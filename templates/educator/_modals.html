@@ -6,7 +6,7 @@
 </style>
 
 <div id="summary-badge-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
-    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-3xl p-6 shadow-2xl modal-animate space-y-5">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-3xl max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl modal-animate space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
             <div class="flex items-center gap-2.5">
                 <span id="smodal-dot" class="w-2.5 h-2.5 rounded-full bg-loyola"></span>
@@ -54,7 +54,7 @@
 </div>
 
 <div id="students-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
-    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-xl p-6 shadow-2xl modal-animate space-y-5">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] flex flex-col p-6 shadow-2xl modal-animate space-y-5 overflow-hidden">
         <div class="flex items-start justify-between border-b border-neutral-100 pb-3.5">
             <div>
                 <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Nómina de Sección</p>
@@ -66,14 +66,14 @@
             </button>
         </div>
 
-        <div class="border border-neutral-200 rounded-xl overflow-hidden">
+        <div class="loyola-roster-scroll border border-neutral-200 rounded-xl min-h-0 max-h-96">
             <table class="w-full text-left text-xs">
-                <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
                     <tr>
                         <th class="px-4 py-2.5 font-bold">#</th>
                         <th class="px-4 py-2.5 font-bold">Estudiante</th>
                         <th class="px-4 py-2.5 font-bold">Cédula</th>
-                        <th class="px-4 py-2.5 font-bold">Año y sección</th>
+                        <th class="px-4 py-2.5 font-bold text-right">Estado</th>
                     </tr>
                 </thead>
                 <tbody id="students-modal-tbody" class="divide-y divide-neutral-100">
@@ -82,8 +82,8 @@
                             <tr data-grade="{{ entry.grade }}" data-section="{{ entry.section }}">
                                 <td class="px-4 py-2.5 text-neutral-400 font-bold">{{ forloop.counter }}</td>
                                 <td class="px-4 py-2.5 font-bold text-neutral-900">{{ student.name }}</td>
-                                <td class="px-4 py-2.5 text-neutral-500">{{ student.id_number }}</td>
-                                <td class="px-4 py-2.5 text-neutral-600">{{ entry.grade }} · Sección {{ entry.section }}</td>
+                                <td class="px-4 py-2.5 text-neutral-500">{{ student.id_number|default:"—" }}</td>
+                                <td class="px-4 py-2.5 text-right">{% if student.id_number %}<span class="inline-flex items-center rounded-full bg-neutral-100 border border-neutral-200 px-2.5 py-0.5 text-[10px] font-bold text-neutral-700">Activo</span>{% else %}<span class="loyola-status-pill loyola-status-pill-pending inline-flex items-center rounded-full bg-loyola px-2.5 py-0.5 text-[10px] font-bold text-white">Pendiente</span>{% endif %}</td>
                             </tr>
                         {% endfor %}
                     {% empty %}
@@ -101,7 +101,7 @@
 </div>
 
 <div id="calendar-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
-    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-lg p-6 shadow-2xl modal-animate space-y-5">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl modal-animate space-y-5">
         <div class="flex items-start justify-between border-b border-neutral-100 pb-3.5">
             <div>
                 <h3 id="cal-modal-title" class="text-base font-black text-neutral-900">{{ calendar_month|default:"Calendario" }}</h3>
@@ -127,7 +127,7 @@
 
             <div class="pt-3 border-t border-neutral-100 flex items-center justify-between gap-3">
                 <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-600 hover:bg-neutral-100">Cerrar</button>
-                <button type="button" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creator'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" class="px-4 py-2.5 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white flex items-center gap-2">
+                <button type="button" id="cal-modal-create-btn" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creator'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" class="px-4 py-2.5 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white flex items-center gap-2">
                     <i class="fa-solid fa-plus"></i> Crear Nueva Prueba
                 </button>
             </div>

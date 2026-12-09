@@ -7,6 +7,29 @@
     {% block head %}{% endblock %}
 </head>
 <body class="bg-canvas font-sans text-neutral-900 h-[100dvh] min-h-0 overflow-hidden flex flex-row antialiased" id="main-body">
+    <div id="loyola-page-loader" class="loyola-page-loader" role="status" aria-live="polite" aria-label="Cargando">
+        <div class="loyola-split-spinner" aria-hidden="true">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tl">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tr">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-bl">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-br">
+        </div>
+    </div>
+    <script>
+        (function () {
+            var hide = function () {
+                var el = document.getElementById("loyola-page-loader");
+                if (el) el.classList.add("is-hidden");
+            };
+            var scheduleHide = function () { window.setTimeout(hide, 520); };
+            if (document.readyState !== "loading") {
+                scheduleHide();
+            } else {
+                document.addEventListener("DOMContentLoaded", scheduleHide, { once: true });
+            }
+            window.setTimeout(hide, 1800);
+        })();
+    </script>
     <button id="portal-sidebar-toggle" type="button" class="portal-sidebar-toggle fixed left-3 top-3 z-40 hidden h-9 w-9 items-center justify-center rounded-lg bg-charcoal text-white shadow-lg" aria-label="Abrir menú de navegación" aria-expanded="false">
         <i class="fa-solid fa-bars"></i>
     </button>
@@ -40,8 +63,8 @@
         </div>
     </div>
 
-    <script src="{% static 'js/portal.js' %}" defer></script>
-    <script src="{% static 'js/app.js' %}?v=20261209a" defer></script>
+    <script src="{% static 'js/portal.js' %}?v=20261209f" defer></script>
+    <script src="{% static 'js/app.js' %}?v=20261209f" defer></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

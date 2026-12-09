@@ -44,15 +44,27 @@ def correct_choice_keys(payload):
     if not isinstance(payload, dict):
         return []
 
-    raw_keys = payload.get("correct_keys")
-    if isinstance(raw_keys, list):
-        keys = []
-        for raw_key in raw_keys:
-            key = str(raw_key).strip().upper()
-            if key and key not in keys:
-                keys.append(key)
-        if keys:
-            return keys
+    for field_name in ("correct_keys", "answers", "answer"):
+        raw_keys = payload.get(field_name)
+        if isinstance(raw_keys, (list, tuple)):
+            keys = []
+            for raw_key in raw_keys:
+                key = str(raw_key).strip().upper()
+                if key and key not in keys:
+                    keys.append(key)
+            if keys:
+                return keys
+
+    raw_options = payload.get("options")
+    if isinstance(raw_options, list):
+        opt_keys = []
+        for index, raw_opt in enumerate(raw_options):
+            if isinstance(raw_opt, dict) and raw_opt.get("correct") is True:
+                key = str(raw_opt.get("key") or option_letter(index)).strip().upper()
+                if key and key not in opt_keys:
+                    opt_keys.append(key)
+        if len(opt_keys) > 1 or (opt_keys and not payload.get("answer")):
+            return opt_keys
 
     key = correct_choice_key(payload)
     return [key] if key else []
@@ -222,41 +234,94 @@ def evaluate_question_answer(question_type, correct_payload, response_payload, m
 
     if question_type == "multiple_choice":
         expected_keys = {k.strip().upper() for k in correct_choice_keys(payload) if k.strip()}
-        if isinstance(raw_value, (list, tuple)):
-            actual_keys = {str(v).strip().upper() for v in raw_value if str(v).strip()}
-        else:
-            val = str(raw_value or "").strip().upper()
-            actual_keys = {val} if val else set()
+        opts = choice_options(payload)
+        text_to_key = {
+            _normalize_compare_text(opt["text"]): opt["key"].strip().upper()
+            for opt in opts
+            if opt.get("text") and opt.get("key")
+        }
+        valid_keys = {opt["key"].strip().upper() for opt in opts if opt.get("key")}
+        raw_items = raw_value if isinstance(raw_value, (list, tuple)) else [raw_value]
+        actual_keys = set()
+        for item in raw_items:
+            token = str(item or "").strip()
+            if not token:
+                continue
+            upper_tok = token.upper()
+            if upper_tok in valid_keys or len(upper_tok) == 1:
+                actual_keys.add(upper_tok)
+            else:
+                mapped = text_to_key.get(_normalize_compare_text(token))
+                if mapped:
+                    actual_keys.add(mapped)
         is_correct = bool(expected_keys and actual_keys == expected_keys)
 
     elif question_type == "true_false":
-        expected = str(payload.get("answer") if "answer" in payload else payload.get("correct", "")).strip().lower()
-        actual = str(raw_value or "").strip().lower()
-        is_correct = bool(expected and actual == expected)
+        raw_exp = payload.get("answer") if "answer" in payload else payload.get("correct", "")
+        exp_str = str(raw_exp).strip().lower()
+        if exp_str in ("true", "verdadero", "1", "si", "sí"):
+            exp_norm = "true"
+        elif exp_str in ("false", "falso", "0", "no"):
+            exp_norm = "false"
+        else:
+            exp_norm = exp_str
+        act_str = str(raw_value or "").strip().lower()
+        if act_str in ("true", "verdadero", "1", "si", "sí"):
+            act_norm = "true"
+        elif act_str in ("false", "falso", "0", "no"):
+            act_norm = "false"
+        else:
+            act_norm = act_str
+        is_correct = bool(exp_norm in ("true", "false") and act_norm == exp_norm)
 
     elif question_type == "short_answer" and ui_type == "fill":
+        accepted_norms = set()
         expected = str(payload.get("answer") or "").strip()
-        if not expected:
-            for opt in (payload.get("options") or []):
-                if isinstance(opt, dict) and opt.get("correct"):
-                    expected = str(opt.get("text") or "").strip()
-                    break
-        is_correct = bool(
-            expected
-            and _normalize_compare_text(raw_value) == _normalize_compare_text(expected)
-        )
+        if expected:
+            accepted_norms.add(_normalize_compare_text(expected))
+        for opt in (payload.get("options") or []):
+            if isinstance(opt, dict) and opt.get("correct"):
+                opt_txt = str(opt.get("text") or "").strip()
+                if opt_txt:
+                    accepted_norms.add(_normalize_compare_text(opt_txt))
+        actual_norm = _normalize_compare_text(raw_value)
+        is_correct = bool(accepted_norms and actual_norm and actual_norm in accepted_norms)
 
     elif question_type == "essay" and ui_type == "dragdrop":
         items, targets = _extract_pair_items_and_targets(payload)
         mapping = _parse_mapping_response(raw_value)
         if items and targets and len(items) == len(targets):
-            expected_map = {
+            expected_id_map = {
                 str(target["id"]).strip(): str(item["id"]).strip()
                 for item, target in zip(items, targets)
                 if item.get("id") and target.get("id")
             }
-            if expected_map:
-                is_correct = mapping == expected_map
+            if expected_id_map and mapping == expected_id_map:
+                is_correct = True
+            elif len(mapping) == len(targets):
+                item_text_by_id = {
+                    str(it["id"]).strip(): _normalize_compare_text(it.get("text"))
+                    for it in items
+                }
+                target_text_by_id = {
+                    str(tg["id"]).strip(): _normalize_compare_text(tg.get("label"))
+                    for tg in targets
+                }
+                expected_pairs = sorted(
+                    (
+                        _normalize_compare_text(tg.get("label")),
+                        _normalize_compare_text(it.get("text")),
+                    )
+                    for it, tg in zip(items, targets)
+                )
+                actual_pairs = sorted(
+                    (
+                        target_text_by_id.get(k, _normalize_compare_text(k)),
+                        item_text_by_id.get(v, _normalize_compare_text(v)),
+                    )
+                    for k, v in mapping.items()
+                )
+                is_correct = bool(expected_pairs and actual_pairs == expected_pairs)
 
     elif question_type == "essay" and ui_type == "matching":
         raw_pairs = [
@@ -266,7 +331,29 @@ def evaluate_question_answer(question_type, correct_payload, response_payload, m
         mapping = _parse_mapping_response(raw_value)
         if raw_pairs:
             expected_map = {f"a{idx}": f"b{idx}" for idx in range(1, len(raw_pairs) + 1)}
-            is_correct = mapping == expected_map
+            if mapping == expected_map:
+                is_correct = True
+            elif len(mapping) == len(raw_pairs):
+                left_by_id = {
+                    f"a{idx}": _normalize_compare_text(p.get("left"))
+                    for idx, p in enumerate(raw_pairs, start=1)
+                }
+                right_by_id = {
+                    f"b{idx}": _normalize_compare_text(p.get("right"))
+                    for idx, p in enumerate(raw_pairs, start=1)
+                }
+                expected_text_pairs = sorted(
+                    (_normalize_compare_text(p.get("left")), _normalize_compare_text(p.get("right")))
+                    for p in raw_pairs
+                )
+                actual_text_pairs = sorted(
+                    (
+                        left_by_id.get(k, _normalize_compare_text(k)),
+                        right_by_id.get(v, _normalize_compare_text(v)),
+                    )
+                    for k, v in mapping.items()
+                )
+                is_correct = bool(expected_text_pairs and actual_text_pairs == expected_text_pairs)
 
     earned = points.quantize(Decimal("0.01")) if is_correct else Decimal("0.00")
     return {

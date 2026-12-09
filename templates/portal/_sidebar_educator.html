@@ -1,7 +1,10 @@
+{% load static %}
 {% with current=request.resolver_match.url_name %}
 <aside id="portal-sidebar" class="portal-sidebar w-64 bg-charcoal text-neutral-400 flex flex-col h-full shrink-0 z-30 border-r border-neutral-800">
     <div class="h-16 flex items-center px-6 border-b border-neutral-800">
-        <div class="bg-loyola text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold text-base mr-3">G</div>
+        <div class="bg-white w-9 h-9 rounded-lg p-0.5 flex items-center justify-center mr-3 shrink-0 shadow-sm">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="Loyola Gumilla" class="w-full h-full object-contain">
+        </div>
         <div>
             <h1 class="text-white font-bold text-sm leading-tight">Loyola Gumilla</h1>
             <p class="text-[10px] text-neutral-400 font-medium">Portal Docente</p>
@@ -16,7 +19,7 @@
         <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('creator')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" id="nav-creator" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
             <i class="fa-solid fa-file-pen w-6 text-center text-neutral-500 mr-2"></i> Crear evaluación
         </button>
-        <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('evaluations')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=evaluations'}" id="nav-evaluations" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+        <button type="button" onclick="if(typeof openAllEvaluations === 'function'){openAllEvaluations()}else if(typeof switchTopView === 'function'){switchTopView('evaluations')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=evaluations'}" id="nav-evaluations" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
             <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500 mr-2"></i> Evaluaciones
         </button>
         <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('stats')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=stats'}" id="nav-stats" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">

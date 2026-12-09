@@ -274,6 +274,7 @@ class EducatorCrudTests(TestCase):
         self.assertContains(response, "Editar Evaluación")
         self.assertContains(response, "creator-edit-exam-data")
         self.assertContains(response, self.exam.title)
+        self.assertNotContains(response, "Volver a la evaluación")
 
         response = self.client.post(
             reverse("assessments:exam_delete", args=[self.exam.pk])
@@ -284,6 +285,146 @@ class EducatorCrudTests(TestCase):
             fetch_redirect_response=False,
         )
         self.assertFalse(Exam.objects.filter(pk=self.exam.pk).exists())
+
+    def test_past_date_is_rejected_on_save_and_schedule_apis(self):
+        import json
+
+        call_command("seed_portal_data", verbosity=0)
+        yesterday = (timezone.localdate() - timedelta(days=1)).isoformat()
+        save_url = reverse("assessments:exam_save_api")
+        resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Fecha pasada",
+                    "subject": "Programación",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": yesterday,
+                    "duration": 45,
+                    "questions": [{"type": "truefalse", "prompt": "Test", "points": 2, "answer": True}],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("anterior a hoy", resp.json().get("error", ""))
+
+        sched_url = reverse("assessments:exam_update_schedule_api", args=[self.exam.pk])
+        sched_resp = self.client.post(
+            sched_url,
+            data=json.dumps(
+                {
+                    "start_window": f"{yesterday}T09:00",
+                    "end_window": f"{yesterday}T10:00",
+                    "duration_minutes": 30,
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(sched_resp.status_code, 400)
+        self.assertIn("anterior a hoy", sched_resp.json().get("error", ""))
+
+    def test_draft_fallbacks_for_missing_enunciado_future_date_and_autosave(self):
+        import json
+
+        call_command("seed_portal_data", verbosity=0)
+        save_url = reverse("assessments:exam_save_api")
+        today_iso = timezone.localdate().isoformat()
+        tomorrow_iso = (timezone.localdate() + timedelta(days=1)).isoformat()
+
+        # 1) Missing enunciado on Guardar y publicar -> saved as Borrador (draft)
+        resp_missing = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Sin enunciado",
+                    "subject": "Programación",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 40,
+                    "publish": True,
+                    "questions": [{"type": "short", "prompt": "", "points": 5}],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_missing.status_code, 200)
+        body_missing = resp_missing.json()
+        self.assertTrue(body_missing["ok"])
+        self.assertFalse(body_missing["published"])
+        self.assertTrue(body_missing["saved_as_draft"])
+        self.assertEqual(Exam.objects.get(pk=body_missing["exam_id"]).state, ExamState.DRAFT)
+
+        # 2) Scheduled future date mismatch on Guardar y publicar -> saved as Borrador
+        resp_future = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Fecha futura",
+                    "subject": "Programación",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": tomorrow_iso,
+                    "duration": 40,
+                    "publish": True,
+                    "questions": [{"type": "truefalse", "prompt": "¿Válido?", "points": 5, "answer": True}],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_future.status_code, 200)
+        body_future = resp_future.json()
+        self.assertTrue(body_future["ok"])
+        self.assertFalse(body_future["published"])
+        self.assertTrue(body_future["saved_as_draft"])
+        self.assertEqual(Exam.objects.get(pk=body_future["exam_id"]).state, ExamState.DRAFT)
+
+        # 3) Power/internet drop autosave with blank title/metadata -> preserved as Borrador
+        resp_auto = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "",
+                    "subject": "",
+                    "grade": "",
+                    "section": "",
+                    "autosave": True,
+                    "questions": [{"type": "short", "prompt": "Avance parcial", "points": 3}],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_auto.status_code, 200)
+        body_auto = resp_auto.json()
+        self.assertTrue(body_auto["ok"])
+        self.assertTrue(body_auto["autosaved"])
+        auto_exam = Exam.objects.get(pk=body_auto["exam_id"])
+        self.assertEqual(auto_exam.state, ExamState.DRAFT)
+        self.assertEqual(auto_exam.title, "Borrador sin título")
+
+        # 4) Complete exam scheduled for today with publish=True -> published immediately
+        resp_pub = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Publicación hoy",
+                    "subject": "Programación",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 40,
+                    "publish": True,
+                    "questions": [{"type": "truefalse", "prompt": "¿Listo hoy?", "points": 5, "answer": True}],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_pub.status_code, 200)
+        body_pub = resp_pub.json()
+        self.assertTrue(body_pub["published"])
+        self.assertEqual(Exam.objects.get(pk=body_pub["exam_id"]).state, ExamState.DEPLOYED)
 
     def test_section_question_and_media_crud_endpoints(self):
         response = self.client.post(
@@ -563,3 +704,163 @@ class StudentMediaTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Documento de apoyo")
         self.assertContains(response, "Abrir Documento")
+
+
+class BuilderPopupAndHistoryIsolationTests(TestCase):
+    def setUp(self):
+        self.educator = User.objects.create_user(
+            email="docente.uno@loyola.edu",
+            password="password123",
+            first_name="Germán",
+            last_name="Damas",
+            role=UserRole.EDUCATOR,
+        )
+        self.other_educator = User.objects.create_user(
+            email="docente.dos@loyola.edu",
+            password="password123",
+            first_name="Laura",
+            last_name="Rivas",
+            role=UserRole.EDUCATOR,
+        )
+        now = timezone.now()
+        self.exam_4a = create_exam(
+            creator=self.educator,
+            title="Examen Exclusivo 4to A",
+            grade="4to Año",
+            section="A",
+            start_window=now,
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            questions=[make_question("Pregunta 4to A")],
+        )
+        Exam.objects.filter(pk=self.exam_4a.pk).update(
+            state=ExamState.DEPLOYED,
+            deployed_at=now,
+        )
+        self.exam_5a = create_exam(
+            creator=self.educator,
+            title="Examen Exclusivo 5to A",
+            grade="5to Año",
+            section="A",
+            start_window=now,
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            questions=[make_question("Pregunta 5to A")],
+        )
+        self.exam_4b = create_exam(
+            creator=self.educator,
+            title="Examen Exclusivo 4to B",
+            grade="4to Año",
+            section="B",
+            start_window=now,
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            questions=[make_question("Pregunta 4to B")],
+        )
+        self.other_exam_4a = create_exam(
+            creator=self.other_educator,
+            title="Examen Otro Docente 4to A",
+            grade="4to Año",
+            section="A",
+            start_window=now,
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            questions=[make_question("Pregunta ajena")],
+        )
+
+    def test_creator_add_menu_uses_new_label_and_viewport_safe_modal(self):
+        self.client.force_login(self.educator)
+        resp = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=creator"
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Selección del tipo de pregunta")
+        self.assertContains(
+            resp,
+            'id="creator-add-menu-title" class="w-full text-center',
+        )
+        self.assertNotContains(resp, "Tipo de bloque")
+        self.assertContains(resp, 'id="creator-add-menu"')
+        self.assertContains(resp, "max-h-[calc(100dvh-2rem)]")
+        self.assertNotContains(resp, "bottom-full mb-2 z-30")
+        self.assertNotContains(resp, "grading-prev-sub-btn")
+        self.assertContains(resp, "loyola-roster-scroll")
+        self.assertContains(resp, "portal-nav-arrow")
+        self.assertContains(resp, "img/logo-loyola.png")
+        self.assertContains(resp, 'id="loyola-page-loader"')
+
+        login_resp = self.client_class().get(reverse("assessments:login"))
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertContains(login_resp, "img/logo-loyola.png")
+        self.assertContains(login_resp, 'id="loyola-page-loader"')
+        self.assertNotContains(login_resp, ">LG<")
+
+    def test_exam_detail_uses_top_arrows_and_two_column_scrollable_roster(self):
+        self.client.force_login(self.educator)
+        student = Student.objects.create(
+            id_number="30999111",
+            first_name="Ana",
+            last_name="Bolívar",
+            grade="4to Año",
+            section="A",
+        )
+        ExamList.objects.create(exam=self.exam_4a, cedula=student)
+        detail_resp = self.client.get(
+            reverse("assessments:exam_detail", args=[self.exam_4a.pk])
+        )
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertNotContains(detail_resp, "Volver a Evaluaciones")
+        self.assertNotContains(detail_resp, "Volver a la evaluación")
+        self.assertContains(detail_resp, 'id="portal-nav-back"')
+        self.assertContains(detail_resp, 'id="portal-nav-forward"')
+        self.assertContains(detail_resp, "portal-nav-arrow")
+        self.assertContains(detail_resp, "data-roster-scroll-container")
+        self.assertContains(detail_resp, "grid-cols-1 md:grid-cols-2 gap-3")
+        self.assertNotContains(detail_resp, "Sin nómina registrada.")
+
+    def test_exam_history_strictly_isolates_year_section_and_educator(self):
+        self.client.force_login(self.educator)
+
+        # 1) Dashboard history filtered to 4to Año - Sección A
+        resp_4a = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&grade=4to+A%C3%B1o&section=A"
+        )
+        self.assertEqual(resp_4a.status_code, 200)
+        history_4a = resp_4a.context["history_exams"]
+        self.assertEqual([e.title for e in history_4a], ["Examen Exclusivo 4to A"])
+        self.assertNotIn(self.exam_5a, history_4a)
+        self.assertNotIn(self.exam_4b, history_4a)
+        self.assertNotIn(self.other_exam_4a, history_4a)
+
+        # 2) Dashboard history filtered to 5to Año - Sección A
+        resp_5a = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&grade=5to+A%C3%B1o&section=A"
+        )
+        self.assertEqual(resp_5a.status_code, 200)
+        history_5a = resp_5a.context["history_exams"]
+        self.assertEqual([e.title for e in history_5a], ["Examen Exclusivo 5to A"])
+        self.assertNotIn(self.exam_4a, history_5a)
+        self.assertNotIn(self.exam_4b, history_5a)
+
+        # 3) Classic evaluations view strictly filters by Exam.grade + Exam.section + creator
+        classic_5a = self.client.get(
+            f"{reverse('assessments:educator_evaluations')}?classic=1&grade=5to+A%C3%B1o&section=A"
+        )
+        self.assertEqual(classic_5a.status_code, 200)
+        self.assertContains(classic_5a, "Examen Exclusivo 5to A")
+        self.assertNotContains(classic_5a, "Examen Exclusivo 4to A")
+        self.assertNotContains(classic_5a, "Examen Exclusivo 4to B")
+        self.assertNotContains(classic_5a, "Examen Otro Docente 4to A")
+
+        # 4) Active exam badge on Home does not leak from 4to Año - A onto 5to Año - A
+        home_resp = self.client.get(reverse("assessments:educator_dashboard"))
+        self.assertEqual(home_resp.status_code, 200)
+        sec_map = {
+            (sec["grade"], sec["section"]): sec
+            for grp in home_resp.context["programming_by_grade"]
+            for sec in grp["sections"]
+        }
+        if ("4to Año", "A") in sec_map and ("5to Año", "A") in sec_map:
+            self.assertEqual(sec_map[("4to Año", "A")]["active_exam_count"], 1)
+            self.assertEqual(sec_map[("5to Año", "A")]["active_exam_count"], 0)
+

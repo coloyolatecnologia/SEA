@@ -207,8 +207,65 @@
             if (typeof form.requestSubmit === "function") {
                 form.requestSubmit();
             } else {
+                if (typeof window.showLoyolaLoader === "function") {
+                    window.showLoyolaLoader();
+                }
                 form.submit();
             }
         });
+    });
+
+    let loaderFailsafeTimer = null;
+    window.showLoyolaLoader = () => {
+        const loader = document.getElementById("loyola-page-loader");
+        if (!loader) return;
+        loader.classList.remove("is-hidden");
+        window.clearTimeout(loaderFailsafeTimer);
+        loaderFailsafeTimer = window.setTimeout(() => {
+            loader.classList.add("is-hidden");
+        }, 6000);
+    };
+    window.hideLoyolaLoader = () => {
+        const loader = document.getElementById("loyola-page-loader");
+        if (loader) loader.classList.add("is-hidden");
+        window.clearTimeout(loaderFailsafeTimer);
+    };
+
+    window.addEventListener("pageshow", () => {
+        window.hideLoyolaLoader();
+    });
+
+    document.addEventListener("click", (event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            return;
+        }
+        const anchor = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+        if (!anchor) return;
+        const rawHref = (anchor.getAttribute("href") || "").trim();
+        if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("javascript:") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) {
+            return;
+        }
+        if (anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) {
+            return;
+        }
+        try {
+            const targetUrl = new URL(anchor.href, window.location.origin);
+            if (targetUrl.origin !== window.location.origin) return;
+            if (targetUrl.pathname === window.location.pathname && targetUrl.search === window.location.search && targetUrl.hash) {
+                return;
+            }
+            window.showLoyolaLoader();
+        } catch (_) {
+            /* ignore */
+        }
+    });
+
+    document.addEventListener("submit", (event) => {
+        if (event.defaultPrevented) return;
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        if (form.id === "exam-form" || form.hasAttribute("data-no-loader")) return;
+        if (form.target && form.target !== "_self") return;
+        window.showLoyolaLoader();
     });
 })();

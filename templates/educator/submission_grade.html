@@ -1,5 +1,5 @@
 {% extends "portal/base_educator.html" %}
-{% load assessments_extras %}
+{% load assessments_extras l10n %}
 
 {% block title %}Calificar entrega | Portal Docente{% endblock %}
 {% block breadcrumb %}Calificar{% endblock %}
@@ -8,7 +8,6 @@
 <section class="p-8 max-w-7xl mx-auto space-y-6">
     <div class="flex flex-wrap items-start justify-between border-b border-neutral-200 pb-4 gap-4">
         <div>
-            <a href="{% url 'assessments:exam_detail' exam.pk %}#grading" class="text-xs font-bold text-loyola hover:underline mb-1 inline-flex items-center gap-1.5"><i class="fa-solid fa-arrow-left"></i> Volver a la evaluación</a>
             <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Revisión de Entrega</p>
             <h2 class="text-2xl font-black text-neutral-900">{{ submission.student.first_name }} {{ submission.student.last_name }}</h2>
             <p class="text-xs text-neutral-500 mt-1">{{ submission.student.id_number_display }} · {{ submission.student.grade }}-{{ submission.student.section }} · {{ exam.title }}</p>
@@ -68,7 +67,7 @@
                         {% if row.needs_manual %}
                             <label class="inline-flex items-center gap-2 bg-neutral-50 border border-neutral-300 rounded-lg px-2.5 py-1.5">
                                 <span class="text-[10px] font-bold uppercase tracking-wider text-neutral-700">Puntos otorgados:</span>
-                                <input type="number" step="0.5" min="0" max="{{ row.question.max_points }}" value="0" data-manual-score class="w-16 text-right text-xs font-black border border-neutral-300 rounded px-2 py-0.5 bg-white">
+                                <input type="number" name="manual_score_{{ row.question.pk }}" step="0.25" min="0" max="{{ row.question.max_points|unlocalize }}" value="{{ row.display_manual_score|unlocalize }}" data-manual-score class="w-20 text-right text-xs font-black border border-neutral-300 rounded px-2 py-0.5 bg-white">
                                 <span class="text-[10px] text-neutral-500">/ {{ row.question.max_points }}</span>
                             </label>
                         {% endif %}
@@ -82,14 +81,14 @@
                 <h3 class="text-sm font-black text-neutral-900">Calificación Final</h3>
                 <p class="text-[11px] text-neutral-500">Sobre {{ total_points }} puntos.</p>
             </div>
-            <div class="bg-neutral-50 border border-neutral-200 rounded-xl p-3 space-y-1.5 text-[11px]" data-auto-earned="{{ auto_earned_total }}">
+            <div class="bg-neutral-50 border border-neutral-200 rounded-xl p-3 space-y-1.5 text-[11px]" data-auto-earned="{{ auto_earned_total|unlocalize }}">
                 <div class="flex items-center justify-between">
                     <span class="text-neutral-600 font-medium">Auto-calificado:</span>
                     <strong class="text-neutral-900">{{ auto_earned_total }} / {{ auto_max_total }} pts</strong>
                 </div>
                 <div class="flex items-center justify-between">
                     <span class="text-neutral-600 font-medium">Respuesta corta (manual):</span>
-                    <strong class="text-neutral-900"><span data-manual-sum>0.00</span> / {{ manual_max_total }} pts ({{ manual_question_count }})</strong>
+                    <strong class="text-neutral-900"><span data-manual-sum>{{ manual_earned_total|default:"0.00" }}</span> / {{ manual_max_total }} pts ({{ manual_question_count }})</strong>
                 </div>
             </div>
             {% if submission.status == "graded" %}
@@ -123,24 +122,38 @@
     const breakdown = document.querySelector("[data-auto-earned]");
     const manualSumEl = document.querySelector("[data-manual-sum]");
     const finalInput = document.getElementById("id_final_score");
-    if (!manualInputs.length || !breakdown || !finalInput) return;
+    if (!breakdown || !finalInput) return;
 
-    const autoEarned = parseFloat(breakdown.dataset.autoEarned || "0") || 0;
-    const syncTotal = () => {
+    const parseNum = (v) => {
+        const n = parseFloat(String(v == null ? "0" : v).replace(",", "."));
+        return Number.isNaN(n) ? 0 : n;
+    };
+    const autoEarned = parseNum(breakdown.dataset.autoEarned);
+
+    const calcManualTotal = () => {
         let manualTotal = 0;
         manualInputs.forEach((input) => {
-            const max = parseFloat(input.max || "0") || 0;
-            let val = parseFloat(input.value || "0");
-            if (Number.isNaN(val) || val < 0) val = 0;
+            const max = parseNum(input.max);
+            let val = parseNum(input.value);
+            if (val < 0) val = 0;
             if (max > 0 && val > max) val = max;
             manualTotal += val;
         });
-        if (manualSumEl) manualSumEl.textContent = manualTotal.toFixed(2);
-        finalInput.value = (autoEarned + manualTotal).toFixed(2);
+        return manualTotal;
     };
+
+    const syncTotal = (updateFinal) => {
+        const manualTotal = calcManualTotal();
+        if (manualSumEl) manualSumEl.textContent = manualTotal.toFixed(2);
+        if (updateFinal || !String(finalInput.value || "").trim()) {
+            finalInput.value = (autoEarned + manualTotal).toFixed(2);
+        }
+    };
+
+    syncTotal(false);
     manualInputs.forEach((input) => {
-        input.addEventListener("input", syncTotal);
-        input.addEventListener("change", syncTotal);
+        input.addEventListener("input", () => syncTotal(true));
+        input.addEventListener("change", () => syncTotal(true));
     });
 })();
 </script>

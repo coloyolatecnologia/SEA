@@ -2,6 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ csrf_token }}">
+<link rel="icon" type="image/png" href="{% static 'img/logo-loyola.png' %}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -23,7 +24,7 @@
     }
 </script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261209a">
+<link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261209h">
 <style>
     .view-section { display: none; animation: fadeIn 0.2s ease-out; }
     .view-section.active { display: block; }
@@ -42,9 +43,134 @@
         text-underline-offset: 4px;
     }
     .grading-scroll-box {
-        max-height: 460px;
+        max-height: 520px;
         min-height: 0;
         overflow-y: auto;
+        scrollbar-gutter: stable;
+    }
+    .loyola-roster-scroll {
+        max-height: min(64vh, 560px);
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+        scrollbar-width: auto;
+        scrollbar-color: #52525b #e4e4e7;
+    }
+    .loyola-roster-scroll::-webkit-scrollbar,
+    .grading-scroll-box::-webkit-scrollbar {
+        width: 12px;
+        height: 12px;
+    }
+    .loyola-roster-scroll::-webkit-scrollbar-track,
+    .grading-scroll-box::-webkit-scrollbar-track {
+        background: #e4e4e7;
+        border-radius: 9999px;
+    }
+    .loyola-roster-scroll::-webkit-scrollbar-thumb,
+    .grading-scroll-box::-webkit-scrollbar-thumb {
+        background: #52525b;
+        border: 2px solid #e4e4e7;
+        border-radius: 9999px;
+    }
+    .loyola-roster-scroll::-webkit-scrollbar-thumb:hover,
+    .grading-scroll-box::-webkit-scrollbar-thumb:hover {
+        background: #b42318;
+    }
+    .portal-nav-arrow {
+        background-color: #b42318 !important;
+        color: #ffffff !important;
+        opacity: 1 !important;
+        cursor: pointer;
+    }
+    .portal-nav-arrow:hover:not(:disabled) {
+        background-color: #991b1b !important;
+    }
+    .portal-nav-arrow:disabled {
+        background-color: #e4e4e7 !important;
+        color: #71717a !important;
+        opacity: 1 !important;
+        cursor: not-allowed !important;
+    }
+    html.dark-mode .portal-nav-arrow:disabled {
+        background-color: #27272a !important;
+        color: #71717a !important;
+        opacity: 1 !important;
+    }
+    @keyframes loyolaSpinWhole {
+        0%, 10% { transform: rotate(0deg) scale(1); }
+        50% { transform: rotate(180deg) scale(1.04); }
+        88%, 100% { transform: rotate(360deg) scale(1); }
+    }
+    @keyframes loyolaSplitTL {
+        0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        46%, 54% { transform: translate3d(-18px, -18px, 0) rotate(-7deg); }
+        86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+    }
+    @keyframes loyolaSplitTR {
+        0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        46%, 54% { transform: translate3d(18px, -18px, 0) rotate(7deg); }
+        86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+    }
+    @keyframes loyolaSplitBL {
+        0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        46%, 54% { transform: translate3d(-18px, 18px, 0) rotate(7deg); }
+        86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+    }
+    @keyframes loyolaSplitBR {
+        0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        46%, 54% { transform: translate3d(18px, 18px, 0) rotate(-7deg); }
+        86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+    }
+    .loyola-page-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9998;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.65rem;
+        background: rgba(246, 243, 238, 0.88);
+        backdrop-filter: blur(5px);
+        -webkit-backdrop-filter: blur(5px);
+        opacity: 1;
+        visibility: visible;
+        transition: opacity 220ms ease, visibility 220ms ease;
+    }
+    html.dark-mode .loyola-page-loader { background: rgba(24, 24, 27, 0.88); }
+    .loyola-page-loader.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .loyola-split-spinner {
+        position: relative;
+        width: clamp(144px, 16vw, 188px);
+        height: clamp(144px, 16vw, 188px);
+        animation: loyolaSpinWhole 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+        filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95)) drop-shadow(0 10px 24px rgba(24, 24, 27, 0.22));
+        will-change: transform;
+    }
+    .loyola-crest-piece {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        will-change: transform;
+    }
+    .loyola-piece-tl { clip-path: polygon(0 0, 50.6% 0, 50.6% 50.6%, 0 50.6%); animation: loyolaSplitTL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+    .loyola-piece-tr { clip-path: polygon(49.4% 0, 100% 0, 100% 50.6%, 49.4% 50.6%); animation: loyolaSplitTR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+    .loyola-piece-bl { clip-path: polygon(0 49.4%, 50.6% 49.4%, 50.6% 100%, 0 100%); animation: loyolaSplitBL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+    .loyola-piece-br { clip-path: polygon(49.4% 49.4%, 100% 49.4%, 100% 100%, 49.4% 100%); animation: loyolaSplitBR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+    .loyola-inline-loader {
+        width: 22px;
+        height: 22px;
+        object-fit: contain;
+        display: inline-block;
+        vertical-align: -5px;
+        margin-right: 0.4rem;
+        background: #ffffff;
+        border-radius: 5px;
+        padding: 1.5px;
+        animation: loyolaSpinWhole 1.1s cubic-bezier(0.45, 0, 0.25, 1) infinite;
     }
     .form-input,
     .portal-form input,

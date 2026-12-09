@@ -274,4 +274,26 @@
             if (!document.hidden) { loadMonitor(); tickElapsed(); }
         });
     }
+
+    const rosterSearch = document.querySelector("[data-roster-search]");
+    if (rosterSearch) {
+        const cards = Array.from(document.querySelectorAll("[data-roster-card]"));
+        const emptyMsg = document.querySelector("[data-roster-search-empty]");
+        const badge = document.querySelector("[data-roster-count-badge]");
+        const total = Number((badge && badge.dataset.total) || cards.length);
+        rosterSearch.addEventListener("input", () => {
+            const q = (rosterSearch.value || "").trim().toLowerCase();
+            let shown = 0;
+            cards.forEach((card) => {
+                const hay = (card.dataset.search || "").toLowerCase();
+                const match = !q || hay.includes(q);
+                card.classList.toggle("hidden", !match);
+                if (match) shown += 1;
+            });
+            if (emptyMsg) emptyMsg.classList.toggle("hidden", shown > 0);
+            if (badge) {
+                badge.textContent = q ? (shown + " / " + total + " autorizados") : (total + " autorizados");
+            }
+        });
+    }
 })();

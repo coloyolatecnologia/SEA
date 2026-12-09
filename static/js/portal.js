@@ -121,45 +121,118 @@
 
         const key = "portalNavHistory";
         const stateKey = "portalNavIndex";
-        const url = window.location.href;
-        let stack = [];
-        let idx = 0;
-        try { stack = JSON.parse(sessionStorage.getItem(key) || "[]"); } catch (_) { stack = []; }
-        if (!Array.isArray(stack)) stack = [];
-        const storedIdx = Number(sessionStorage.getItem(stateKey));
-        if (Number.isFinite(storedIdx) && storedIdx >= 0 && storedIdx < stack.length && stack[storedIdx] === url) {
-            idx = storedIdx;
-        } else {
-            // New navigation: trim forward history and push
-            if (stack.length && storedIdx >= 0 && storedIdx < stack.length) {
-                stack = stack.slice(0, storedIdx + 1);
+        const fallbackAttr = (back && back.getAttribute("data-fallback-url")) || "";
+        const isRootDashboard = (path) => path === "/educator/" || path === "/supervision/" || path === "/";
+
+        const readStack = () => {
+            try {
+                const parsed = JSON.parse(sessionStorage.getItem(key) || "[]");
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) {
+                return [];
             }
-            if (stack[stack.length - 1] !== url) {
-                stack.push(url);
+        };
+        const writeStack = (nextStack, nextIdx) => {
+            let trimmed = nextStack;
+            let adjIdx = nextIdx;
+            if (trimmed.length > 50) {
+                const drop = trimmed.length - 50;
+                trimmed = trimmed.slice(drop);
+                adjIdx = Math.max(0, adjIdx - drop);
+            }
+            try {
+                sessionStorage.setItem(key, JSON.stringify(trimmed));
+                sessionStorage.setItem(stateKey, String(adjIdx));
+            } catch (_) { /* ignore */ }
+            return { stack: trimmed, idx: adjIdx };
+        };
+
+        let stack = readStack();
+        let idx = Number(sessionStorage.getItem(stateKey));
+        const currentUrl = window.location.href;
+
+        if (Number.isFinite(idx) && idx >= 0 && idx < stack.length && stack[idx] === currentUrl) {
+            /* restored exact history slot */
+        } else {
+            if (stack.length && Number.isFinite(idx) && idx >= 0 && idx < stack.length) {
+                stack = stack.slice(0, idx + 1);
+            }
+            if (stack[stack.length - 1] !== currentUrl) {
+                stack.push(currentUrl);
             }
             idx = stack.length - 1;
-            try {
-                sessionStorage.setItem(key, JSON.stringify(stack.slice(-50)));
-                sessionStorage.setItem(stateKey, String(idx));
-            } catch (_) { /* ignore */ }
+            const saved = writeStack(stack, idx);
+            stack = saved.stack;
+            idx = saved.idx;
         }
 
+        const hasFallbackParent = () => {
+            if (!fallbackAttr) return false;
+            return !isRootDashboard(window.location.pathname);
+        };
+
         const sync = () => {
-            if (back) back.disabled = idx <= 0;
-            if (forward) forward.disabled = idx >= stack.length - 1;
+            if (back) {
+                back.disabled = idx <= 0 && !hasFallbackParent();
+            }
+            if (forward) {
+                forward.disabled = idx >= stack.length - 1;
+            }
         };
         sync();
 
+        window.portalPushNavUrl = function (nextUrl, replaceCurrent) {
+            const resolved = new URL(nextUrl || window.location.href, window.location.origin).href;
+            stack = readStack();
+            const stored = Number(sessionStorage.getItem(stateKey));
+            if (Number.isFinite(stored) && stored >= 0 && stored < stack.length) {
+                idx = stored;
+            }
+            if (replaceCurrent && stack.length > 0) {
+                stack[idx] = resolved;
+            } else if (stack[idx] !== resolved) {
+                stack = stack.slice(0, idx + 1);
+                stack.push(resolved);
+                idx = stack.length - 1;
+            }
+            const saved = writeStack(stack, idx);
+            stack = saved.stack;
+            idx = saved.idx;
+            sync();
+        };
+
+        window.addEventListener("popstate", function () {
+            const nowHref = window.location.href;
+            const matchIdx = stack.lastIndexOf(nowHref);
+            if (matchIdx >= 0) {
+                idx = matchIdx;
+                writeStack(stack, idx);
+                sync();
+            }
+        });
+
         if (back) back.addEventListener("click", function () {
-            if (idx <= 0) return;
-            idx -= 1;
-            try { sessionStorage.setItem(stateKey, String(idx)); } catch (_) { /* ignore */ }
-            window.location.href = stack[idx];
+            if (idx > 0) {
+                idx -= 1;
+                writeStack(stack, idx);
+                if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
+                window.location.href = stack[idx];
+                return;
+            }
+            if (hasFallbackParent()) {
+                const parentHref = new URL(fallbackAttr, window.location.origin).href;
+                stack = [parentHref].concat(stack);
+                idx = 0;
+                writeStack(stack, idx);
+                if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
+                window.location.href = parentHref;
+            }
         });
         if (forward) forward.addEventListener("click", function () {
             if (idx >= stack.length - 1) return;
             idx += 1;
-            try { sessionStorage.setItem(stateKey, String(idx)); } catch (_) { /* ignore */ }
+            writeStack(stack, idx);
+            if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
             window.location.href = stack[idx];
         });
     }
