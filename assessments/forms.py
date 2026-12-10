@@ -61,7 +61,7 @@ def academic_group_level_rows():
         return rows
     return [
         ("Años registrados", grade, section)
-        for grade, section in Student.objects.exclude(grade="")
+        for grade, section in Student.objects.filter(is_archived=False).exclude(grade="")
         .exclude(section="")
         .order_by("grade", "section")
         .values_list("grade", "section")
@@ -186,9 +186,9 @@ class EmailAuthenticationForm(AuthenticationForm):
 
 def subject_catalog_names():
     names = list(
-        Subject.objects.order_by("order_index", "name").values_list(
-            "name", flat=True
-        )
+        Subject.objects.filter(is_archived=False)
+        .order_by("order_index", "name")
+        .values_list("name", flat=True)
     )
     return names or list(SUBJECT_NAMES)
 

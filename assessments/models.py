@@ -92,6 +92,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         related_name="educators",
     )
     is_active = models.BooleanField(default=True)
+    is_archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = UserManager()
@@ -138,6 +139,7 @@ class Student(models.Model):
     last_name = models.CharField(max_length=150)
     grade = models.CharField(max_length=20)
     section = models.CharField(max_length=20)
+    is_archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -150,11 +152,13 @@ class Student(models.Model):
         ]
 
     def _validate_section_capacity(self):
+        if self.is_archived:
+            return
         grade = (self.grade or "").strip()
         section = (self.section or "").strip()
         if not grade or not section:
             return
-        qs = Student.objects.filter(grade=grade, section=section)
+        qs = Student.objects.filter(grade=grade, section=section, is_archived=False)
         if self.pk is not None:
             qs = qs.exclude(pk=self.pk)
         if qs.count() >= MAX_STUDENTS_PER_SECTION:
@@ -190,6 +194,7 @@ class Subject(models.Model):
     english_name = models.CharField(max_length=80, blank=True)
     level = models.CharField(max_length=40, blank=True)
     order_index = models.PositiveIntegerField(default=0)
+    is_archived = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["order_index", "name"]

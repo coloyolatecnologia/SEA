@@ -1,32 +1,43 @@
 {% load static %}
 {% with current=request.resolver_match.url_name %}
-<aside id="portal-sidebar" class="portal-sidebar hidden h-full w-64 shrink-0 flex-col bg-white text-neutral-600 shadow-sm md:flex z-30 border-r border-neutral-200">
-    <div class="flex h-16 items-center border-b border-neutral-200 px-6">
-        <img src="{% static 'img/logo-loyola.png' %}" alt="Loyola Gumilla" class="mr-3 h-9 w-9 shrink-0 object-contain">
+<aside id="portal-sidebar" class="portal-sidebar w-64 bg-charcoal text-neutral-400 flex flex-col h-full shrink-0 z-30 border-r border-neutral-800">
+    <div class="h-16 flex items-center px-6 border-b border-neutral-800">
+        <div class="bg-white w-9 h-9 rounded-lg p-0.5 flex items-center justify-center mr-3 shrink-0 shadow-sm">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="Loyola Gumilla" class="w-full h-full object-contain">
+        </div>
         <div>
-            <h1 class="text-sm font-semibold leading-tight text-neutral-900">Loyola Gumilla</h1>
-            <p class="text-xs text-neutral-500">Administración</p>
+            <h1 class="text-white font-bold text-sm leading-tight">Loyola Gumilla</h1>
+            <p class="text-[10px] text-neutral-400 font-medium">Administración</p>
         </div>
     </div>
 
-    <nav class="flex-1 overflow-y-auto py-6">
-        <p class="mb-3 px-6 text-xs font-medium text-neutral-400">Espacio de trabajo</p>
-        <a href="{% url 'assessments:supervision' %}" class="flex items-center border-l-2 px-6 py-3 text-sm font-medium transition-colors {% if current == 'supervision' %}border-loyola bg-neutral-100 text-neutral-900{% else %}border-transparent text-neutral-600 hover:bg-neutral-50{% endif %}">
-            <i class="fa-solid fa-house w-6 text-center text-loyola"></i> Inicio
+    <nav class="flex-1 overflow-y-auto py-6 space-y-1">
+        <p class="px-6 text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-3">Navegación</p>
+        <a href="{% url 'assessments:supervision' %}" class="w-full flex items-center px-6 py-3 text-sm border-l-2 font-medium transition-colors {% if current == 'supervision' %}bg-neutral-800 text-white border-loyola{% else %}border-transparent text-neutral-400 hover:bg-neutral-800/60 hover:text-white{% endif %}">
+            <i class="fa-solid fa-house w-6 text-center mr-2 {% if current == 'supervision' %}text-loyola{% else %}text-neutral-500{% endif %}"></i> Inicio
         </a>
-        <a href="{% url 'assessments:roster' %}" class="flex items-center border-l-2 px-6 py-3 text-sm font-medium transition-colors {% if current == 'roster' or current == 'roster_section' %}border-loyola bg-neutral-100 text-neutral-900{% else %}border-transparent text-neutral-600 hover:bg-neutral-50{% endif %}">
-            <i class="fa-solid fa-users w-6 text-center text-loyola"></i> Nómina estudiantil
+        <a href="{% url 'assessments:supervision' %}#users" class="w-full flex items-center px-6 py-3 text-sm border-l-2 border-transparent text-neutral-400 hover:bg-neutral-800/60 hover:text-white font-medium transition-colors">
+            <i class="fa-solid fa-user-plus w-6 text-center text-neutral-500 mr-2"></i> Crear Usuario
         </a>
-        <a href="{% url 'assessments:supervision' %}#users" class="flex items-center border-l-2 border-transparent px-6 py-3 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-50">
-            <i class="fa-solid fa-user-tie w-6 text-center text-loyola"></i> Docentes y cargas
+        <a href="{% url 'assessments:supervision' %}#subjects" class="w-full flex items-center px-6 py-3 text-sm border-l-2 border-transparent text-neutral-400 hover:bg-neutral-800/60 hover:text-white font-medium transition-colors">
+            <i class="fa-solid fa-book-medical w-6 text-center text-neutral-500 mr-2"></i> Gestionar Materias
         </a>
-        <a href="{% url 'assessments:supervision' %}#subjects" class="flex items-center border-l-2 border-transparent px-6 py-3 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-50">
-            <i class="fa-solid fa-book w-6 text-center text-loyola"></i> Materias evaluables
+        <a href="{% url 'assessments:supervision' %}#periods" class="w-full flex items-center px-6 py-3 text-sm border-l-2 border-transparent text-neutral-400 hover:bg-neutral-800/60 hover:text-white font-medium transition-colors">
+            <i class="fa-solid fa-calendar-check w-6 text-center text-neutral-500 mr-2"></i> Control de Lapsos
+        </a>
+        <a href="{% url 'assessments:roster' %}" class="w-full flex items-center px-6 py-3 text-sm border-l-2 font-medium transition-colors {% if current == 'roster' or current == 'roster_section' %}bg-neutral-800 text-white border-loyola{% else %}border-transparent text-neutral-400 hover:bg-neutral-800/60 hover:text-white{% endif %}">
+            <i class="fa-solid fa-users w-6 text-center mr-2 {% if current == 'roster' or current == 'roster_section' %}text-loyola{% else %}text-neutral-500{% endif %}"></i> Nómina estudiantil
+        </a>
+        <a href="{% url 'assessments:supervision' %}#evaluations" class="w-full flex items-center px-6 py-3 text-sm border-l-2 border-transparent text-neutral-400 hover:bg-neutral-800/60 hover:text-white font-medium transition-colors">
+            <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500 mr-2"></i> Evaluaciones
         </a>
     </nav>
 
-    <div class="border-t border-neutral-200 p-4">
-        <p class="px-2 text-xs text-neutral-500">Gestión de evaluaciones institucionales</p>
+    <div class="p-4 border-t border-neutral-800">
+        <div class="bg-neutral-900 rounded-lg p-3 border border-neutral-800">
+            <p class="text-[10px] text-neutral-400 font-medium">Portal Administrador</p>
+            <p class="text-xs text-white font-bold mt-0.5">Loyola Gumilla</p>
+        </div>
     </div>
 </aside>
 {% endwith %}

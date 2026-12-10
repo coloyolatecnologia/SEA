@@ -628,9 +628,9 @@ img {
 }
 
 .badge-live {
-    border-color: var(--accent-soft);
-    background: var(--accent-soft);
-    color: var(--accent-strong);
+    border-color: #b42318;
+    background: #b42318;
+    color: #ffffff;
 }
 
 .badge-locked {
@@ -640,9 +640,9 @@ img {
 }
 
 .badge-in_progress {
-    border-color: var(--accent-soft);
-    background: var(--accent-soft);
-    color: var(--accent-strong);
+    border-color: #b42318;
+    background: #b42318;
+    color: #ffffff;
 }
 
 .badge-submitted {
@@ -652,9 +652,15 @@ img {
 }
 
 .badge-graded {
-    border-color: var(--accent-soft);
-    background: var(--accent-soft);
-    color: var(--accent-strong);
+    border-color: #b42318;
+    background: #b42318;
+    color: #ffffff;
+}
+
+.badge-live::before,
+.badge-in_progress::before,
+.badge-graded::before {
+    opacity: 0.9;
 }
 
 .stat-grid {
@@ -2111,12 +2117,14 @@ img {
     stroke-linecap: round;
 }
 
-/* Official Loyola Primary Red Status Pills (Pendiente & Status Badges) */
+/* Official Loyola Primary Red Status Pills (Motto, Pendiente & Red Status Badges) */
+.loyola-institutional-pill,
 .loyola-status-pill-pending {
     background-color: #b42318 !important;
     color: #ffffff !important;
     border-color: #b42318 !important;
 }
+html.dark-mode .loyola-institutional-pill,
 html.dark-mode .loyola-status-pill-pending {
     background-color: #b42318 !important;
     color: #ffffff !important;
@@ -2760,37 +2768,36 @@ html.dark-mode .portal-nav-arrow:disabled {
     background: #b42318;
 }
 
-/* Loyola crest split-spin-reassemble page loader & inline action loader */
+/* Loyola crest two-half split-spin page loader & inline action loader */
 @keyframes loyolaSpinWhole {
-    0%, 10% {
-        transform: rotate(0deg) scale(1);
-    }
-    50% {
-        transform: rotate(180deg) scale(1.04);
+    0%, 12% {
+        transform: rotate(0deg);
     }
     88%, 100% {
-        transform: rotate(360deg) scale(1);
+        transform: rotate(360deg);
     }
 }
-@keyframes loyolaSplitTL {
-    0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-    46%, 54% { transform: translate3d(-18px, -18px, 0) rotate(-7deg); }
-    86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+@keyframes loyolaSplitLeft {
+    0%, 14% {
+        transform: translate3d(0, 0, 0);
+    }
+    50% {
+        transform: translate3d(-8px, 0, 0);
+    }
+    86%, 100% {
+        transform: translate3d(0, 0, 0);
+    }
 }
-@keyframes loyolaSplitTR {
-    0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-    46%, 54% { transform: translate3d(18px, -18px, 0) rotate(7deg); }
-    86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-}
-@keyframes loyolaSplitBL {
-    0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-    46%, 54% { transform: translate3d(-18px, 18px, 0) rotate(7deg); }
-    86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-}
-@keyframes loyolaSplitBR {
-    0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-    46%, 54% { transform: translate3d(18px, 18px, 0) rotate(-7deg); }
-    86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+@keyframes loyolaSplitRight {
+    0%, 14% {
+        transform: translate3d(0, 0, 0);
+    }
+    50% {
+        transform: translate3d(8px, 0, 0);
+    }
+    86%, 100% {
+        transform: translate3d(0, 0, 0);
+    }
 }
 .loyola-page-loader {
     position: fixed;
@@ -2806,7 +2813,7 @@ html.dark-mode .portal-nav-arrow:disabled {
     -webkit-backdrop-filter: blur(5px);
     opacity: 1;
     visibility: visible;
-    transition: opacity 220ms ease, visibility 220ms ease;
+    transition: opacity 280ms ease-out, visibility 280ms ease-out;
 }
 html.dark-mode .loyola-page-loader {
     background: rgba(24, 24, 27, 0.88);
@@ -2820,8 +2827,11 @@ html.dark-mode .loyola-page-loader {
     position: relative;
     width: clamp(144px, 16vw, 188px);
     height: clamp(144px, 16vw, 188px);
-    animation: loyolaSpinWhole 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+    transform-origin: 50.1% 51.2%;
+    animation: loyolaSpinWhole 2.8s cubic-bezier(0.45, 0.05, 0.25, 1) infinite;
     filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95)) drop-shadow(0 10px 24px rgba(24, 24, 27, 0.22));
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
     will-change: transform;
 }
 .loyola-crest-piece {
@@ -2830,23 +2840,20 @@ html.dark-mode .loyola-page-loader {
     width: 100%;
     height: 100%;
     object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
     will-change: transform;
 }
-.loyola-piece-tl {
-    clip-path: polygon(0 0, 50.6% 0, 50.6% 50.6%, 0 50.6%);
-    animation: loyolaSplitTL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+.loyola-half-left {
+    clip-path: inset(0 49.5% 0 0);
+    animation: loyolaSplitLeft 2.8s cubic-bezier(0.42, 0, 0.28, 1) infinite;
 }
-.loyola-piece-tr {
-    clip-path: polygon(49.4% 0, 100% 0, 100% 50.6%, 49.4% 50.6%);
-    animation: loyolaSplitTR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
-}
-.loyola-piece-bl {
-    clip-path: polygon(0 49.4%, 50.6% 49.4%, 50.6% 100%, 0 100%);
-    animation: loyolaSplitBL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
-}
-.loyola-piece-br {
-    clip-path: polygon(49.4% 49.4%, 100% 49.4%, 100% 100%, 49.4% 100%);
-    animation: loyolaSplitBR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+.loyola-half-right {
+    clip-path: inset(0 0 0 49.9%);
+    animation: loyolaSplitRight 2.8s cubic-bezier(0.42, 0, 0.28, 1) infinite;
 }
 .loyola-inline-loader {
     width: 22px;
@@ -2858,5 +2865,24 @@ html.dark-mode .loyola-page-loader {
     background: #ffffff;
     border-radius: 5px;
     padding: 1.5px;
-    animation: loyolaSpinWhole 1.1s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+    animation: loyolaSpinWhole 2.4s cubic-bezier(0.45, 0.05, 0.25, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .loyola-split-spinner,
+    .loyola-half-left,
+    .loyola-half-right,
+    .loyola-inline-loader {
+        animation-duration: 5.5s;
+    }
+}
+.loyola-detail-quote {
+    margin: 0.55rem 0 0;
+    font-style: italic;
+    font-weight: 500;
+    font-size: 0.8125rem;
+    letter-spacing: 0.015em;
+    color: #71717a;
+    border-left: 2px solid rgba(180, 35, 24, 0.38);
+    padding-left: 0.65rem;
+    line-height: 1.45;
 }

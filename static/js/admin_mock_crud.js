@@ -15,7 +15,10 @@ function readAdminApiConfig() {
         userDeleteUrl: node.dataset.userDeleteUrl || "",
         subjectsListUrl: node.dataset.subjectsListUrl || "",
         subjectSaveUrl: node.dataset.subjectSaveUrl || "",
-        subjectDeleteUrl: node.dataset.subjectDeleteUrl || ""
+        subjectDeleteUrl: node.dataset.subjectDeleteUrl || "",
+        studentsListUrl: node.dataset.studentsListUrl || "",
+        studentSaveUrl: node.dataset.studentSaveUrl || "",
+        studentDeleteUrl: node.dataset.studentDeleteUrl || ""
     };
 }
 
@@ -75,6 +78,42 @@ function updateAdminAcademicLevelsCache(levels) {
     if (node) {
         node.textContent = JSON.stringify(levels);
     }
+}
+
+function normalizeStudentRow(student, index) {
+    const cedula = student.cedula || "Sin asignar";
+    const hasCedula = cedula && cedula !== "Sin asignar";
+    return {
+        id: student.id || ("st" + (student.db_id || index + 1)),
+        db_id: student.db_id || null,
+        name: student.name || "",
+        first_name: student.first_name || "",
+        last_name: student.last_name || "",
+        cedula: cedula,
+        grade: student.grade || "",
+        section: student.section || "",
+        status: student.status || "Activo",
+        access: student.access || (hasCedula ? "Autorizado" : "Pendiente"),
+        hidden_from_view: false
+    };
+}
+
+async function refreshAdminStudentsFromServer() {
+    if (!adminApiConfig.studentsListUrl) {
+        return adminMockData.students;
+    }
+    try {
+        const data = await getAdminApi(adminApiConfig.studentsListUrl);
+        if (Array.isArray(data.students)) {
+            adminMockData.students = data.students.map(normalizeStudentRow);
+            persistAdminMockData();
+            populateAdminMockFilters();
+            renderAdminRoster();
+            renderAdminCounts();
+        }
+    } catch (_) {
+    }
+    return adminMockData.students;
 }
 
 async function refreshAdminSubjectsFromServer() {
@@ -223,6 +262,9 @@ function applyAdminPortalData(data) {
     if (Array.isArray(data.subjects)) {
         adminMockData.subjects = data.subjects.map(normalizeSubjectRow);
     }
+    if (Array.isArray(data.students)) {
+        adminMockData.students = data.students.map(normalizeStudentRow);
+    }
     if (Array.isArray(data.evaluations)) {
         adminMockData.evaluations = data.evaluations.map(function (evaluation, index) {
             return {
@@ -285,21 +327,27 @@ function dataAttributeString(attributes) {
 }
 
 function adminActionButton(label, action, attributes, className) {
-    const classes = className || "text-loyola text-[11px] font-bold hover:underline";
+    const classes = className || "text-loyola text-xs font-bold hover:underline";
     return '<button type="button" data-action="' + action + '" ' + dataAttributeString(attributes) + ' class="' + classes + '">' + escapeAdminHtml(label) + "</button>";
 }
 
 function adminBadge(text, tone, titleText, extraAttributes) {
     const palette = {
-        red: "bg-loyola text-white",
-        dark: "bg-charcoal text-white",
-        green: "bg-emerald-100 text-emerald-800",
-        amber: "bg-amber-100 text-amber-800",
-        neutral: "bg-neutral-100 text-neutral-700"
+        red: "loyola-institutional-pill loyola-status-pill loyola-status-pill-pending bg-loyola text-white border border-loyola",
+        dark: "bg-neutral-800 text-neutral-100 border border-neutral-700",
+        green: "bg-[#edf2ee] text-[#35523b] border border-[#d4e0d6]",
+        amber: "bg-[#f5efe6] text-[#6e5028] border border-[#e6d8c3]",
+        neutral: "bg-neutral-100 text-neutral-700 border border-neutral-200"
     };
     const titleAttr = titleText ? ' title="' + escapeAdminHtml(titleText) + '"' : "";
     const extraAttr = extraAttributes ? " " + dataAttributeString(extraAttributes) : "";
-    return '<span' + titleAttr + extraAttr + ' class="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wide ' + (palette[tone] || palette.neutral) + '">' + escapeAdminHtml(text) + "</span>";
+    return '<span' + titleAttr + extraAttr + ' class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ' + (palette[tone] || palette.neutral) + '">' + escapeAdminHtml(text) + "</span>";
+}
+
+function visibleAdminItems(collection) {
+    return (adminMockData[collection] || []).filter(function (item) {
+        return !item.hidden_from_view;
+    });
 }
 
 function adminRowHtml(title, subtitle, badgesHtml, actionsHtml) {
@@ -354,7 +402,7 @@ function ensureAdminMockModal() {
         '<div><p id="admin-mock-modal-eyebrow" class="text-[10px] font-black text-loyola uppercase tracking-widest mb-1"></p>' +
         '<h3 id="admin-mock-modal-title" class="text-xl font-black text-neutral-900"></h3>' +
         '<p id="admin-mock-modal-subtitle" class="text-[11px] text-neutral-500 font-medium mt-1"></p></div>' +
-        '<button type="button" data-action="mock-modal-close" class="w-8 h-8 rounded border border-neutral-200 text-neutral-500 hover:text-loyola hover:border-loyola flex items-center justify-center" aria-label="Cerrar">&times;</button>' +
+        '<button type="button" data-action="mock-modal-close" class="w-8 h-8 rounded-lg border border-neutral-200 text-neutral-500 hover:text-neutral-900 hover:border-neutral-300 flex items-center justify-center transition-colors" aria-label="Cerrar">&times;</button>' +
         "</div>" +
         '<div id="admin-mock-modal-body" class="max-h-[60vh] overflow-y-auto pr-1"></div>' +
         '<div id="admin-mock-modal-footer" class="flex items-center justify-end gap-3 border-t border-neutral-200 pt-4"></div>' +
@@ -392,7 +440,7 @@ function adminSubjectAccordionField(fieldName, value) {
     const selected = adminSelectedValueSet(value);
     const levels = [];
     const byLevel = {};
-    adminMockData.subjects.forEach(function (subject) {
+    visibleAdminItems("subjects").forEach(function (subject) {
         const level = subject.level || "Sin nivel";
         if (!byLevel[level]) {
             byLevel[level] = [];
@@ -489,7 +537,7 @@ function adminGroupAccordionField(fieldName, value) {
 }
 
 function adminFieldControl(field, value) {
-    const attributes = 'data-field="' + escapeAdminHtml(field.name) + '" class="w-full text-sm border-neutral-200 rounded-md focus:ring-loyola focus:border-loyola px-3 py-2 font-medium"';
+    const attributes = 'data-field="' + escapeAdminHtml(field.name) + '" class="w-full text-xs bg-white border border-neutral-300 rounded-xl focus:outline-none focus:border-neutral-900 px-3 py-2.5 font-medium"';
     if (field.type === "subject_accordion") {
         return adminSubjectAccordionField(field.name, value);
     }
@@ -519,7 +567,12 @@ function adminFieldControl(field, value) {
         return '<textarea ' + attributes + ' rows="' + (field.rows || 3) + '">' + escapeAdminHtml(value) + "</textarea>";
     }
     const inputType = field.type || "text";
-    return '<input type="' + escapeAdminHtml(inputType) + '" value="' + escapeAdminHtml(value) + '" placeholder="' + escapeAdminHtml(field.placeholder || "") + '" ' + (field.required ? "required " : "") + attributes + ">";
+    const minLenAttr = field.minLength ? 'minlength="' + Number(field.minLength) + '" ' : "";
+    const helpHtml = field.helpText
+        ? '<span data-field-help="' + escapeAdminHtml(field.name) + '" class="block text-[11px] text-neutral-500 font-medium mt-1">' + escapeAdminHtml(field.helpText) + "</span>"
+        : "";
+    const feedbackHtml = '<span data-field-feedback="' + escapeAdminHtml(field.name) + '" class="hidden block text-[11px] text-red-700 font-semibold mt-1"></span>';
+    return '<input type="' + escapeAdminHtml(inputType) + '" value="' + escapeAdminHtml(value) + '" placeholder="' + escapeAdminHtml(field.placeholder || "") + '" ' + minLenAttr + (field.required ? "required " : "") + attributes + ">" + helpHtml + feedbackHtml;
 }
 
 function collectAdminMockForm() {
@@ -534,6 +587,8 @@ function collectAdminMockForm() {
             if (control.checked) {
                 checkboxGroups[name].push(control.value);
             }
+        } else if (control.type === "password") {
+            values[name] = control.value;
         } else {
             values[name] = control.value.trim();
         }
@@ -607,8 +662,8 @@ function openAdminMockModal(options) {
         body.innerHTML = errorHtml + '<form id="admin-mock-form" class="grid grid-cols-1 md:grid-cols-2 gap-4">' + fields + (options.extraFormHtml || "") + "</form>";
     }
     footer.innerHTML =
-        '<button type="button" data-action="mock-modal-close" class="px-4 py-2 rounded border border-neutral-200 text-xs font-bold text-neutral-700 hover:border-loyola hover:text-loyola transition">Cancelar</button>' +
-        (options.submitLabel ? '<button type="submit" form="admin-mock-form" class="px-4 py-2 rounded bg-loyola hover:bg-red-800 text-white text-xs font-bold transition">' + escapeAdminHtml(options.submitLabel) + "</button>" : "");
+        '<button type="button" data-action="mock-modal-close" class="px-4 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-bold text-neutral-800 hover:bg-neutral-50 transition-colors">Cancelar</button>' +
+        (options.submitLabel ? '<button type="submit" form="admin-mock-form" class="px-4 py-2 rounded-lg bg-loyola hover:bg-red-800 text-white text-xs font-bold transition-colors">' + escapeAdminHtml(options.submitLabel) + "</button>" : "");
     mockSubmitHandler = options.onSubmit || null;
     const form = document.getElementById("admin-mock-form");
     if (form) {
@@ -635,12 +690,15 @@ function openAdminMockModal(options) {
     }
     modal.classList.remove("hidden");
     modal.classList.add("flex");
+    if (typeof options.onOpen === "function") {
+        options.onOpen(modal);
+    }
 }
 
 function openAdminMockDetails(title, subtitle, rows) {
-    const bodyHtml = '<dl class="space-y-3">' + rows.map(function (row) {
-        return '<div class="bg-neutral-50 border border-neutral-200 rounded px-3 py-2">' +
-            '<dt class="text-[9px] font-black text-loyola uppercase tracking-widest">' + escapeAdminHtml(row[0]) + "</dt>" +
+    const bodyHtml = '<dl class="space-y-2.5">' + rows.map(function (row) {
+        return '<div class="bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5">' +
+            '<dt class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">' + escapeAdminHtml(row[0]) + "</dt>" +
             '<dd class="text-sm font-bold text-neutral-900 mt-0.5">' + escapeAdminHtml(row[1]) + "</dd>" +
             "</div>";
     }).join("") + "</dl>";
@@ -654,7 +712,7 @@ function openAdminMockConfirm(title, message, confirmLabel, onConfirm) {
         submitLabel: null
     });
     const footer = document.getElementById("admin-mock-modal-footer");
-    footer.innerHTML += '<button type="button" id="admin-mock-confirm" class="px-4 py-2 rounded bg-loyola hover:bg-red-800 text-white text-xs font-bold transition">' + escapeAdminHtml(confirmLabel) + "</button>";
+    footer.innerHTML += '<button type="button" id="admin-mock-confirm" class="px-4 py-2 rounded-lg bg-loyola hover:bg-red-800 text-white text-xs font-bold transition-colors">' + escapeAdminHtml(confirmLabel) + "</button>";
     mockConfirmHandler = onConfirm;
     document.getElementById("admin-mock-confirm").addEventListener("click", function () {
         const handler = mockConfirmHandler;
@@ -670,80 +728,79 @@ function mountAdminMockContainers() {
         const panel = document.querySelector('[data-admin-panel="users"]');
         if (panel) {
             panel.appendChild(adminMockElement("div")).innerHTML =
-                '<div class="bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">' +
+                '<div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">' +
                 '<div class="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">' +
                 '<div><p class="text-[10px] font-black text-loyola uppercase tracking-widest">Directorio de acceso</p>' +
                 '<p class="text-xs text-neutral-500 font-medium mt-1">Docentes, coordinadores y asignaciones académicas.</p></div>' +
-                adminActionButton("Nuevo usuario", "user-new", {}, "bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3 py-2 rounded transition") +
+                adminActionButton("Nuevo usuario", "user-new", {}, "bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-colors") +
                 "</div>" +
-                '<div id="admin-user-list" class="divide-y divide-neutral-200"></div></div>';
+                '<div id="admin-user-list" class="divide-y divide-neutral-100"></div></div>';
         }
     }
     if (!document.getElementById("admin-subject-list")) {
         const panel = document.querySelector('[data-admin-panel="subjects"]');
         if (panel) {
             panel.appendChild(adminMockElement("div")).innerHTML =
-                '<div class="bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">' +
+                '<div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">' +
                 '<div class="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">' +
                 '<div><p class="text-[10px] font-black text-loyola uppercase tracking-widest">Materias evaluables</p>' +
                 '<p class="text-xs text-neutral-500 font-medium mt-1">Catálogo institucional de materias sincronizado con la base de datos.</p></div>' +
-                adminActionButton("Nueva materia", "subject-new", {}, "bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3 py-2 rounded transition") +
+                adminActionButton("Nueva materia", "subject-new", {}, "bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-colors") +
                 "</div>" +
-                '<div id="admin-subject-list" class="divide-y divide-neutral-200"></div></div>';
+                '<div id="admin-subject-list" class="divide-y divide-neutral-100"></div></div>';
         }
     }
     if (!document.getElementById("admin-period-list")) {
         const panel = document.querySelector('[data-admin-panel="periods"]');
         if (panel) {
             panel.appendChild(adminMockElement("div")).innerHTML =
-                '<div class="bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">' +
+                '<div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">' +
                 '<div class="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">' +
                 '<div><p class="text-[10px] font-black text-loyola uppercase tracking-widest">Lapsos registrados</p>' +
                 '<p class="text-xs text-neutral-500 font-medium mt-1">Configure fechas, estado y cierre de notas.</p></div>' +
-                adminActionButton("Nuevo lapso", "period-new", {}, "bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3 py-2 rounded transition") +
+                adminActionButton("Nuevo lapso", "period-new", {}, "bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-colors") +
                 "</div>" +
-                '<div id="admin-period-list" class="divide-y divide-neutral-200"></div></div>';
+                '<div id="admin-period-list" class="divide-y divide-neutral-100"></div></div>';
         }
     }
     if (!document.getElementById("admin-roster-list")) {
         const panel = document.querySelector('[data-admin-panel="roster"]');
         if (panel) {
             panel.appendChild(adminMockElement("div")).innerHTML =
-                '<div class="bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">' +
+                '<div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">' +
                 '<div class="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">' +
-                '<div><p class="text-[10px] font-black text-loyola uppercase tracking-widest">Padrón de ensayo</p>' +
-                '<p class="text-xs text-neutral-500 font-medium mt-1">Cédulas, grados y accesos estudiantiles.</p></div>' +
-                adminActionButton("Nuevo estudiante", "student-new", {}, "bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3 py-2 rounded transition") +
+                '<div><p class="text-[10px] font-black text-loyola uppercase tracking-widest">Padrón estudiantil unificado</p>' +
+                '<p id="admin-roster-filter-summary" class="text-xs text-neutral-500 font-medium mt-1">Cédulas, grados y secciones sincronizados con las vistas docentes.</p></div>' +
+                adminActionButton("Nuevo estudiante", "student-new", {}, "bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-colors") +
                 "</div>" +
-                '<div class="p-4 grid grid-cols-1 md:grid-cols-5 gap-3 bg-neutral-50 border-b border-neutral-200">' +
-                '<input id="admin-roster-search" type="text" placeholder="Buscar nombre o cédula..." class="md:col-span-2 text-xs border-neutral-200 rounded-md focus:ring-loyola focus:border-loyola px-3 py-2 font-medium">' +
-                '<select id="admin-roster-grade-filter" class="text-xs border-neutral-200 rounded-md focus:ring-loyola focus:border-loyola px-3 py-2 font-medium"><option value="">Todos los grados</option></select>' +
-                '<select id="admin-roster-section-filter" class="text-xs border-neutral-200 rounded-md focus:ring-loyola focus:border-loyola px-3 py-2 font-medium"><option value="">Todas las secciones</option></select>' +
+                '<div class="p-4 grid grid-cols-1 md:grid-cols-5 gap-3 bg-neutral-50/70 border-b border-neutral-200">' +
+                '<input id="admin-roster-search" type="text" placeholder="Buscar nombre o cédula..." class="md:col-span-2 text-xs bg-white border border-neutral-300 rounded-lg focus:outline-none focus:border-neutral-900 px-3 py-2 font-medium">' +
+                '<select id="admin-roster-grade-filter" class="text-xs bg-white border border-neutral-300 rounded-lg focus:outline-none focus:border-neutral-900 px-3 py-2 font-bold"><option value="">Todos los grados</option></select>' +
+                '<select id="admin-roster-section-filter" class="text-xs bg-white border border-neutral-300 rounded-lg focus:outline-none focus:border-neutral-900 px-3 py-2 font-bold"><option value="">Todas las secciones</option></select>' +
                 '<div class="flex gap-2">' +
-                adminActionButton("Filtrar", "roster-filter", {}, "flex-1 bg-charcoal text-white text-xs font-bold px-3 py-2 rounded transition") +
-                adminActionButton("Limpiar", "roster-filter-clear", {}, "flex-1 border border-neutral-200 text-neutral-700 text-xs font-bold px-3 py-2 rounded transition") +
+                adminActionButton("Filtrar", "roster-filter", {}, "flex-1 bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-3 py-2 rounded-lg transition-colors") +
+                adminActionButton("Limpiar", "roster-filter-clear", {}, "flex-1 bg-white border border-neutral-300 hover:bg-neutral-100 text-neutral-800 text-xs font-bold px-3 py-2 rounded-lg transition-colors") +
                 "</div></div>" +
-                '<div id="admin-roster-list" class="divide-y divide-neutral-200"></div></div>';
+                '<div id="admin-roster-list" class="loyola-roster-scroll divide-y divide-neutral-100"></div></div>';
         }
     }
     if (!document.getElementById("admin-evaluation-list")) {
         const panel = document.querySelector('[data-admin-panel="evaluations"]');
         if (panel) {
             panel.appendChild(adminMockElement("div")).innerHTML =
-                '<div class="bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">' +
+                '<div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">' +
                 '<div class="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">' +
                 '<div><p class="text-[10px] font-black text-loyola uppercase tracking-widest">Programación local</p>' +
                 '<p class="text-xs text-neutral-500 font-medium mt-1">Seguimiento de evaluaciones creadas por docentes.</p></div>' +
-                '<button type="button" disabled class="bg-loyola text-white text-xs font-bold px-3 py-2 rounded cursor-not-allowed">Solo lectura</button>' +
                 "</div>" +
-                '<div class="p-4 grid grid-cols-1 md:grid-cols-4 gap-3 bg-neutral-50 border-b border-neutral-200">' +
-                '<input id="admin-evaluation-search" type="text" placeholder="Buscar evaluación..." class="md:col-span-2 text-xs border-neutral-200 rounded-md focus:ring-loyola focus:border-loyola px-3 py-2 font-medium">' +
-                '<select id="admin-evaluation-grade-filter" class="text-xs border-neutral-200 rounded-md focus:ring-loyola focus:border-loyola px-3 py-2 font-medium"><option value="">Todos los grados</option></select>' +
+                '<div class="p-4 grid grid-cols-1 md:grid-cols-4 gap-3 bg-neutral-50/70 border-b border-neutral-200">' +
+                '<input id="admin-evaluation-search" type="text" placeholder="Buscar evaluación..." class="md:col-span-2 text-xs bg-white border border-neutral-300 rounded-lg focus:outline-none focus:border-neutral-900 px-3 py-2 font-medium">' +
+                '<select id="admin-evaluation-grade-filter" class="text-xs bg-white border border-neutral-300 rounded-lg focus:outline-none focus:border-neutral-900 px-3 py-2 font-bold"><option value="">Todos los grados</option></select>' +
                 '<div class="flex gap-2">' +
-                adminActionButton("Todas", "evaluation-filter-all", {}, "flex-1 bg-charcoal text-white text-xs font-bold px-3 py-2 rounded transition") +
-                adminActionButton("Vigentes", "evaluation-filter-active", {}, "flex-1 border border-neutral-200 text-neutral-700 text-xs font-bold px-3 py-2 rounded transition") +
+                adminActionButton("Todas", "evaluation-filter-all", {}, "flex-1 bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-3 py-2 rounded-lg transition-colors") +
+                adminActionButton("Vigentes", "evaluation-filter-active", {}, "flex-1 bg-white border border-neutral-300 hover:bg-neutral-100 text-neutral-800 text-xs font-bold px-3 py-2 rounded-lg transition-colors") +
                 "</div></div>" +
-                '<div id="admin-evaluation-list" class="divide-y divide-neutral-200"></div></div>';
+                '<div id="admin-evaluation-list" class="divide-y divide-neutral-100"></div></div>';
         }
     }
 }
@@ -865,12 +922,12 @@ function renderAdminUsers() {
     if (!list) {
         return;
     }
-    list.innerHTML = adminMockData.users.map(function (user) {
+    list.innerHTML = visibleAdminItems("users").map(function (user) {
         const tone = user.status === "Activo" ? "green" : "neutral";
         const actions =
-            adminActionButton("Ver", "user-view", { id: user.id }) +
-            adminActionButton("Editar", "user-edit", { id: user.id }) +
-            adminActionButton("Eliminar", "user-delete", { id: user.id }, "text-loyola text-[11px] font-bold hover:underline");
+            adminActionButton("Ver", "user-view", { id: user.id }, "bg-white border border-neutral-300 hover:bg-neutral-50 text-neutral-800 text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors") +
+            adminActionButton("Editar", "user-edit", { id: user.id }, "bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors") +
+            adminActionButton("Eliminar", "user-delete", { id: user.id }, "text-loyola text-xs font-bold hover:underline px-1");
         const subjectBadge = adminBadge(
             user.subjects || "Sin materia",
             "neutral",
@@ -890,13 +947,13 @@ function renderAdminSubjects() {
     if (!list) {
         return;
     }
-    list.innerHTML = adminMockData.subjects.map(function (subject) {
-        const tone = subject.status === "Activa" ? "red" : "amber";
+    list.innerHTML = visibleAdminItems("subjects").map(function (subject) {
+        const tone = subject.status === "Activa" ? "green" : "amber";
         const actions =
-            adminActionButton("Ver", "subject-view", { id: subject.id }) +
-            adminActionButton("Editar", "subject-edit", { id: subject.id }) +
-            adminActionButton("Eliminar", "subject-delete", { id: subject.id }, "text-loyola text-[11px] font-bold hover:underline");
-        return adminRowHtml(subject.name, subject.level + " · " + subject.grade + " · Secciones " + subject.sections, adminBadge(subject.status, tone) + adminBadge(subject.teacher, "dark"), actions);
+            adminActionButton("Ver", "subject-view", { id: subject.id }, "bg-white border border-neutral-300 hover:bg-neutral-50 text-neutral-800 text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors") +
+            adminActionButton("Editar", "subject-edit", { id: subject.id }, "bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors") +
+            adminActionButton("Eliminar", "subject-delete", { id: subject.id }, "text-loyola text-xs font-bold hover:underline px-1");
+        return adminRowHtml(subject.name, subject.level + " · " + subject.grade + " · Secciones " + subject.sections, adminBadge(subject.status, tone) + adminBadge(subject.teacher, "neutral"), actions);
     }).join("") || '<div class="px-5 py-8 text-center text-xs text-neutral-500">No hay materias registradas.</div>';
 }
 
@@ -905,19 +962,19 @@ function renderAdminPeriods() {
     if (!list) {
         return;
     }
-    list.innerHTML = adminMockData.periods.map(function (period) {
-        const tone = period.status === "Activo" ? "green" : "neutral";
+    list.innerHTML = visibleAdminItems("periods").map(function (period) {
+        const tone = period.status === "Activo" ? "green" : period.status === "Programado" ? "amber" : "neutral";
         const actions =
-            adminActionButton("Ver", "period-view", { id: period.id }) +
-            adminActionButton("Editar", "period-edit", { id: period.id }) +
-            adminActionButton("Eliminar", "period-delete", { id: period.id }, "text-loyola text-[11px] font-bold hover:underline");
+            adminActionButton("Ver", "period-view", { id: period.id }, "bg-white border border-neutral-300 hover:bg-neutral-50 text-neutral-800 text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors") +
+            adminActionButton("Editar", "period-edit", { id: period.id }, "bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors") +
+            adminActionButton("Eliminar", "period-delete", { id: period.id }, "text-loyola text-xs font-bold hover:underline px-1");
         return adminRowHtml(period.name, period.code + " · " + period.start + " al " + period.end, adminBadge(period.status, tone) + adminBadge("Cierre: " + period.closedGrades, "neutral"), actions);
     }).join("") || '<div class="px-5 py-8 text-center text-xs text-neutral-500">No hay lapsos registrados.</div>';
 }
 
 function filteredAdminStudents() {
     const query = rosterFilter.query.toLowerCase();
-    return adminMockData.students.filter(function (student) {
+    return visibleAdminItems("students").filter(function (student) {
         const matchesQuery = !query || student.name.toLowerCase().indexOf(query) >= 0 || student.cedula.toLowerCase().indexOf(query) >= 0;
         const matchesGrade = !rosterFilter.grade || student.grade === rosterFilter.grade;
         const matchesSection = !rosterFilter.section || student.section === rosterFilter.section;
@@ -941,14 +998,27 @@ function renderAdminRoster() {
     if (!list) {
         return;
     }
+    const allVisible = visibleAdminItems("students");
     const students = filteredAdminStudents();
-    list.innerHTML = students.map(function (student) {
-        const tone = student.access === "Autorizado" ? "green" : "amber";
+    const summaryEl = document.getElementById("admin-roster-filter-summary");
+    if (summaryEl) {
+        const scopeParts = [];
+        if (rosterFilter.grade) scopeParts.push(rosterFilter.grade);
+        if (rosterFilter.section) scopeParts.push("Sección " + rosterFilter.section);
+        if (scopeParts.length || rosterFilter.query) {
+            summaryEl.textContent = "Mostrando " + students.length + " de " + allVisible.length + " estudiantes" + (scopeParts.length ? " · " + scopeParts.join(" · ") : "");
+        } else {
+            summaryEl.textContent = allVisible.length + " estudiantes registrados en nómina unificada · Desplázate o filtra por año y sección.";
+        }
+    }
+    list.innerHTML = students.map(function (student, index) {
+        const tone = student.access === "Autorizado" ? "green" : "red";
         const actions =
-            adminActionButton("Ver", "student-view", { id: student.id }) +
-            adminActionButton("Editar", "student-edit", { id: student.id }) +
-            adminActionButton("Eliminar", "student-delete", { id: student.id }, "text-loyola text-[11px] font-bold hover:underline");
-        return adminRowHtml(student.name, student.cedula + " · " + student.grade + " · Sección " + student.section, adminBadge(student.status, student.status === "Activo" ? "neutral" : "amber") + adminBadge(student.access, tone), actions);
+            adminActionButton("Ver", "student-view", { id: student.id }, "bg-white border border-neutral-300 hover:bg-neutral-50 text-neutral-800 text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors") +
+            adminActionButton("Editar", "student-edit", { id: student.id }, "bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors") +
+            adminActionButton("Eliminar", "student-delete", { id: student.id }, "text-loyola text-xs font-bold hover:underline px-1");
+        const numPrefix = rosterFilter.grade && rosterFilter.section ? ("#" + String(index + 1).padStart(2, "0") + " · ") : "";
+        return adminRowHtml(numPrefix + student.name, student.cedula + " · " + student.grade + " · Sección " + student.section, adminBadge(student.status, student.status === "Activo" ? "neutral" : "amber") + adminBadge(student.access, tone), actions);
     }).join("") || '<div class="px-5 py-8 text-center text-xs text-neutral-500">No hay estudiantes para los filtros actuales.</div>';
 }
 
@@ -975,11 +1045,11 @@ function renderAdminEvaluations() {
     }
     const evaluations = filteredAdminEvaluations();
     list.innerHTML = evaluations.map(function (evaluation) {
-        const tone = evaluation.status === "Activa" ? "green" : evaluation.status === "Borrador" ? "neutral" : "amber";
+        const tone = evaluation.status === "Activa" ? "green" : evaluation.status === "Borrador" || evaluation.status === "Finalizada" ? "neutral" : "amber";
         const actions =
-            adminActionButton("Ver", "evaluation-view", { id: evaluation.id });
+            adminActionButton("Ver detalle", "evaluation-view", { id: evaluation.id }, "bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors");
         return adminRowHtml(evaluation.title, evaluation.date + " · " + evaluation.grade + " · " + (evaluation.teacher || "Equipo docente") + " · Secciones " + evaluation.sections + " · Calificadas " + (evaluation.graded_count || 0) + "/" + (evaluation.submission_count || 0),
-           adminBadge(evaluation.status, tone) + adminBadge("Token " + evaluation.token, "dark"), actions);
+           adminBadge(evaluation.status, tone) + adminBadge("Token " + evaluation.token, "neutral"), actions);
     }).join("") || '<div class="px-5 py-8 text-center text-xs text-neutral-500">No hay evaluaciones para los filtros actuales.</div>';
 }
 
@@ -988,12 +1058,12 @@ function renderAdminUpcoming() {
     const html = upcoming.map(function (evaluation) {
         const dateParts = evaluation.date.split("-");
         const shortDate = dateParts[2] + " " + ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"][Number(dateParts[1]) - 1];
-        return '<div class="flex items-start justify-between gap-2 bg-neutral-50 p-2 rounded border border-neutral-200">' +
-            '<div class="flex items-start gap-2 min-w-0">' +
-            '<div class="' + (evaluation.subject === "Biología" ? "bg-charcoal" : "bg-loyola") + ' text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm shrink-0">' + escapeAdminHtml(shortDate) + "</div>" +
+        return '<div class="flex items-start justify-between gap-2.5 bg-neutral-50 p-2.5 rounded-xl border border-neutral-200">' +
+            '<div class="flex items-start gap-2.5 min-w-0">' +
+            '<div class="bg-neutral-200/80 text-neutral-800 text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">' + escapeAdminHtml(shortDate) + "</div>" +
             '<div class="min-w-0"><p class="text-xs font-bold text-neutral-900 leading-tight truncate">' + escapeAdminHtml(evaluation.title) + "</p>" +
-            '<p class="text-[10px] text-neutral-500 font-medium">' + escapeAdminHtml(evaluation.grade) + " · " + escapeAdminHtml(evaluation.teacher || "Equipo docente") + " · Secciones " + escapeAdminHtml(evaluation.sections) + "</p></div></div>" +
-            adminActionButton("Abrir", "evaluation-view", { id: evaluation.id }, "text-loyola text-[10px] font-bold hover:underline shrink-0") +
+            '<p class="text-[10px] text-neutral-500 font-medium mt-0.5">' + escapeAdminHtml(evaluation.grade) + " · " + escapeAdminHtml(evaluation.teacher || "Equipo docente") + " · Secciones " + escapeAdminHtml(evaluation.sections) + "</p></div></div>" +
+            adminActionButton("Abrir", "evaluation-view", { id: evaluation.id }, "text-loyola text-xs font-bold hover:underline shrink-0") +
             "</div>";
     }).join("") || '<div class="text-xs text-neutral-500">No hay exámenes programados.</div>';
     const targets = ["admin-upcoming-list", "admin-evaluation-upcoming-list"];
@@ -1006,9 +1076,11 @@ function renderAdminUpcoming() {
 }
 
 function renderAdminCounts() {
-    const activePeriod = adminMockData.periods.find(function (period) { return period.status === "Activo"; });
-    setAdminText("admin-roster-students-count", adminMockData.students.length);
-    setAdminText("admin-roster-groups-count", new Set(adminMockData.students.map(function (student) { return student.grade + "-" + student.section; })).size);
+    const visiblePeriods = visibleAdminItems("periods");
+    const visibleStudents = visibleAdminItems("students");
+    const activePeriod = visiblePeriods.find(function (period) { return period.status === "Activo"; });
+    setAdminText("admin-roster-students-count", visibleStudents.length);
+    setAdminText("admin-roster-groups-count", new Set(visibleStudents.map(function (student) { return student.grade + "-" + student.section; })).size);
     setAdminText("admin-roster-exams-count", adminMockData.evaluations.length);
     setAdminText("admin-period-label", activePeriod ? "2026-2027 · " + activePeriod.name : "2026-2027 · Sin lapso activo");
 }
@@ -1028,8 +1100,34 @@ function findAdminMockItem(collection, id) {
     return adminMockData[collection].find(function (item) { return item.id === id; });
 }
 
+const MIN_ADMIN_PASSWORD_LENGTH = 8;
+
+function setAdminPasswordFieldFeedback(message) {
+    const input = document.querySelector('#admin-mock-form [data-field="password"]');
+    const feedback = document.querySelector('#admin-mock-form [data-field-feedback="password"]');
+    if (input) {
+        input.classList.toggle("border-red-500", Boolean(message));
+    }
+    if (feedback) {
+        feedback.textContent = message || "";
+        feedback.classList.toggle("hidden", !message);
+    }
+}
+
+function validateAdminPasswordValue(rawPassword, isNewUser) {
+    const value = String(rawPassword === undefined || rawPassword === null ? "" : rawPassword);
+    if (isNewUser && (!value || !value.trim())) {
+        return "La contraseña es obligatoria y debe tener al menos " + MIN_ADMIN_PASSWORD_LENGTH + " caracteres.";
+    }
+    if (value && (value.length < MIN_ADMIN_PASSWORD_LENGTH || !value.trim())) {
+        return "La contraseña debe tener al menos " + MIN_ADMIN_PASSWORD_LENGTH + " caracteres.";
+    }
+    return "";
+}
+
 function openUserModal(id) {
     const user = id ? findAdminMockItem("users", id) : null;
+    const isNewUser = !user;
     openAdminMockModal({
         title: user ? "Editar usuario" : "Nuevo usuario",
         subtitle: "Alta de docentes y asignación de materias, años y secciones.",
@@ -1039,13 +1137,21 @@ function openUserModal(id) {
         fields: [
             { name: "name", label: "Nombre completo", required: true, placeholder: "Nombre y apellido" },
             { name: "email", label: "Correo institucional", type: "email", required: true, placeholder: "nombre@loyolagumilla.edu" },
-            { name: "password", label: user ? "Nueva contraseña (opcional)" : "Contraseña", type: "password", required: !user },
+            {
+                name: "password",
+                label: user ? "Nueva contraseña (opcional)" : "Contraseña",
+                type: "password",
+                required: isNewUser,
+                minLength: MIN_ADMIN_PASSWORD_LENGTH,
+                placeholder: user ? "Dejar en blanco para mantener actual" : "Mínimo 8 caracteres",
+                helpText: user ? "Mínimo 8 caracteres si desea actualizarla." : "Mínimo 8 caracteres."
+            },
             { name: "role", label: "Rol", type: "select", options: ["Docente", "Administrador"] },
             { name: "status", label: "Estado", type: "select", options: ["Activo", "Inactivo"] },
             {
                 name: "subject_ids",
                 type: "subject_accordion",
-                label: "Materias asignadas (catálogo de la base de datos)",
+                label: "Materias asignadas",
                 wide: true
             },
             {
@@ -1055,7 +1161,32 @@ function openUserModal(id) {
                 wide: true
             }
         ],
+        onOpen: function () {
+            const pwInput = document.querySelector('#admin-mock-form [data-field="password"]');
+            if (!pwInput) return;
+            pwInput.addEventListener("input", function () {
+                const val = pwInput.value;
+                if (!val) {
+                    setAdminPasswordFieldFeedback("");
+                    return;
+                }
+                if (val.length < MIN_ADMIN_PASSWORD_LENGTH || !val.trim()) {
+                    setAdminPasswordFieldFeedback("Ingresa al menos " + MIN_ADMIN_PASSWORD_LENGTH + " caracteres (" + val.length + "/" + MIN_ADMIN_PASSWORD_LENGTH + ").");
+                } else {
+                    setAdminPasswordFieldFeedback("");
+                }
+            });
+        },
         onSubmit: function (values, formApi) {
+            const passwordError = validateAdminPasswordValue(values.password, isNewUser);
+            if (passwordError) {
+                setAdminPasswordFieldFeedback(passwordError);
+                formApi.showError(passwordError);
+                const pwInput = document.querySelector('#admin-mock-form [data-field="password"]');
+                if (pwInput) pwInput.focus();
+                return;
+            }
+            setAdminPasswordFieldFeedback("");
             const selectedSubjectIds = Array.isArray(values.subject_ids) ? values.subject_ids : [];
             const selectedGroupIds = Array.isArray(values.academic_group_ids) ? values.academic_group_ids : [];
             if (adminApiConfig.userSaveUrl) {
@@ -1078,7 +1209,7 @@ function openUserModal(id) {
                 });
                 return;
             }
-            var subjectLabels = adminMockData.subjects
+            var subjectLabels = visibleAdminItems("subjects")
                 .filter(function (subject) {
                     return selectedSubjectIds.indexOf(String(subject.db_id != null ? subject.db_id : subject.id)) >= 0;
                 })
@@ -1092,10 +1223,11 @@ function openUserModal(id) {
                 .join(", ");
             if (user) {
                 Object.assign(user, values);
+                user.hidden_from_view = false;
                 user.subjects = subjectLabels;
                 user.grades_sections_label = groupLabels;
             } else {
-                adminMockData.users.push(Object.assign({ id: adminMockUid("u") }, values, {
+                adminMockData.users.push(Object.assign({ id: adminMockUid("u"), hidden_from_view: false }, values, {
                     subjects: subjectLabels,
                     grades_sections_label: groupLabels
                 }));
@@ -1118,29 +1250,44 @@ function showUserDetails(id) {
 
 function deleteAdminMockItem(collection, id, label) {
     const item = findAdminMockItem(collection, id);
-    const apiUrl = item && item.db_id
+    if (!item) {
+        return;
+    }
+    const apiUrl = item.db_id
         ? (collection === "users"
             ? adminApiDeleteUrl(adminApiConfig.userDeleteUrl, item.db_id)
             : collection === "subjects"
                 ? adminApiDeleteUrl(adminApiConfig.subjectDeleteUrl, item.db_id)
-                : "")
+                : collection === "students" && adminApiConfig.studentDeleteUrl
+                    ? adminApiDeleteUrl(adminApiConfig.studentDeleteUrl, item.db_id)
+                    : "")
         : "";
     if (apiUrl) {
-        openAdminMockConfirm("Eliminar " + label, "El registro se eliminará de la base de datos.", "Eliminar", function () {
-            postAdminApi(apiUrl, {}).then(function () {
-                reloadAfterAdminSave(label.charAt(0).toUpperCase() + label.slice(1) + " eliminado.");
-            }).catch(function (error) {
-                showAdminToast(error.message);
-            });
-        });
+        openAdminMockConfirm(
+            "Quitar " + label + " de la vista",
+            "El registro se ocultará de esta vista sin eliminarse permanentemente de la base de datos.",
+            "Quitar de la vista",
+            function () {
+                postAdminApi(apiUrl, {}).then(function () {
+                    reloadAfterAdminSave(label.charAt(0).toUpperCase() + label.slice(1) + " retirado de la vista.");
+                }).catch(function (error) {
+                    showAdminToast(error.message, "error");
+                });
+            }
+        );
         return;
     }
-    openAdminMockConfirm("Eliminar " + label, "Esta acción solo afecta los datos de ensayo de la Fase 1.", "Eliminar", function () {
-        adminMockData[collection] = adminMockData[collection].filter(function (item) { return item.id !== id; });
-        persistAdminMockData();
-        renderAllAdminMockData();
-        showAdminToast(label.charAt(0).toUpperCase() + label.slice(1) + " eliminado.");
-    });
+    openAdminMockConfirm(
+        "Quitar " + label + " de la vista",
+        "El registro se ocultará de esta vista conservando sus datos.",
+        "Quitar de la vista",
+        function () {
+            item.hidden_from_view = true;
+            persistAdminMockData();
+            renderAllAdminMockData();
+            showAdminToast(label.charAt(0).toUpperCase() + label.slice(1) + " retirado de la vista.");
+        }
+    );
 }
 
 function openSubjectModal(id) {
@@ -1248,12 +1395,12 @@ function showPeriodDetails(id) {
 }
 
 function openClosureModal() {
-    const options = adminMockData.periods.map(function (period) { return { value: period.id, label: period.name }; });
+    const options = visibleAdminItems("periods").map(function (period) { return { value: period.id, label: period.name }; });
     openAdminMockModal({
         title: "Administrar cierre de notas",
         subtitle: "Bloquee la edición por grado sin modificar la base de datos.",
         submitLabel: "Guardar cierre",
-        values: { period: adminMockData.periods[0] ? adminMockData.periods[0].id : "" },
+        values: { period: options[0] ? options[0].value : "" },
         fields: [
             { name: "period", label: "Lapso", type: "select", options: options },
             { name: "closedGrades", label: "Grados cerrados", placeholder: "Ej. 4to Año, 5to Año" },
@@ -1273,12 +1420,13 @@ function openClosureModal() {
 }
 
 function openWorkloadModal() {
-    const options = adminMockData.users.map(function (user) { return { value: user.id, label: user.name + " · " + user.role }; });
+    const visibleUsers = visibleAdminItems("users");
+    const options = visibleUsers.map(function (user) { return { value: user.id, label: user.name + " · " + user.role }; });
     openAdminMockModal({
         title: "Cargas académicas",
-        subtitle: "Seleccione un docente para asignar materias, años y secciones desde el catálogo de la base de datos.",
+        subtitle: "Seleccione un docente para asignar materias, años y secciones.",
         submitLabel: "Editar asignación",
-        values: { user: adminMockData.users[0] ? adminMockData.users[0].id : "" },
+        values: { user: visibleUsers[0] ? visibleUsers[0].id : "" },
         fields: [
             { name: "user", label: "Docente", type: "select", options: options, wide: true }
         ],
@@ -1295,18 +1443,36 @@ function openStudentModal(id) {
     const student = id ? findAdminMockItem("students", id) : null;
     openAdminMockModal({
         title: student ? "Editar estudiante" : "Nuevo estudiante",
-        subtitle: "Padrón de cédulas · Datos de ensayo.",
+        subtitle: "Padrón estudiantil sincronizado con las nóminas por sección.",
         submitLabel: student ? "Guardar cambios" : "Crear estudiante",
-        values: student || { status: "Activo", access: "Pendiente" },
+        values: student || { status: "Activo", access: "Pendiente", section: "A" },
+        asyncSubmit: Boolean(adminApiConfig.studentSaveUrl),
         fields: [
-            { name: "name", label: "Nombre completo", required: true },
-            { name: "cedula", label: "Cédula", placeholder: "Sin asignar" },
+            { name: "name", label: "Nombre completo", required: true, placeholder: "Nombre y apellido" },
+            { name: "cedula", label: "Cédula", placeholder: "Ej. 30.184.232 o Sin asignar" },
             { name: "grade", label: "Grado", type: "select", options: adminCatalogGrades(), required: true },
             { name: "section", label: "Sección", type: "select", options: adminCatalogSections() },
             { name: "status", label: "Estado", type: "select", options: ["Activo", "Inactivo"] },
             { name: "access", label: "Acceso", type: "select", options: ["Autorizado", "Pendiente", "Suspendido"] }
         ],
-        onSubmit: function (values) {
+        onSubmit: function (values, formApi) {
+            if (adminApiConfig.studentSaveUrl && formApi) {
+                formApi.setBusy(true, "Guardando...");
+                postAdminApi(adminApiConfig.studentSaveUrl, {
+                    student_id: student ? student.db_id : null,
+                    name: normalizeSubjectInputText(values.name),
+                    cedula: values.cedula,
+                    grade: values.grade,
+                    section: values.section
+                }).then(function () {
+                    formApi.setBusy(false);
+                    reloadAfterAdminSave(student ? "Estudiante actualizado." : "Estudiante registrado.");
+                }).catch(function (error) {
+                    formApi.setBusy(false);
+                    formApi.showError(error.message);
+                });
+                return;
+            }
             if (student) {
                 Object.assign(student, values);
             } else {
@@ -1359,17 +1525,17 @@ function renderAdminSearch(query) {
         return;
     }
     const results = [];
-    adminMockData.users.forEach(function (user) {
+    visibleAdminItems("users").forEach(function (user) {
         if ((user.name + " " + user.email + " " + user.role).toLowerCase().indexOf(term) >= 0) {
             results.push({ kind: "user", id: user.id, title: user.name, subtitle: "Usuario · " + user.role });
         }
     });
-    adminMockData.subjects.forEach(function (subject) {
+    visibleAdminItems("subjects").forEach(function (subject) {
         if ((subject.name + " " + subject.teacher + " " + subject.grade).toLowerCase().indexOf(term) >= 0) {
             results.push({ kind: "subject", id: subject.id, title: subject.name, subtitle: "Materia · " + subject.grade });
         }
     });
-    adminMockData.students.forEach(function (student) {
+    visibleAdminItems("students").forEach(function (student) {
         if ((student.name + " " + student.cedula + " " + student.grade).toLowerCase().indexOf(term) >= 0) {
             results.push({ kind: "student", id: student.id, title: student.name, subtitle: "Estudiante · " + student.cedula });
         }
@@ -1603,7 +1769,7 @@ function openAdminCalendarDay(key) {
     openAdminMockModal({
         eyebrow: "Agenda académica",
         title: adminCalendarFormatDate(key),
-        subtitle: events.length + " evaluación(es) programada(s) · Solo lectura",
+        subtitle: events.length + " evaluación(es) programada(s)",
         bodyHtml: bodyHtml
     });
     const footer = document.getElementById("admin-mock-modal-footer");
@@ -1646,6 +1812,7 @@ function initAdminMockCrud() {
     mountAdminMockContainers();
     renderAllAdminMockData();
     initAdminCalendar();
+    refreshAdminStudentsFromServer();
     const search = document.getElementById("admin-search");
     if (search) {
         search.addEventListener("input", function (event) { renderAdminSearch(event.target.value); });

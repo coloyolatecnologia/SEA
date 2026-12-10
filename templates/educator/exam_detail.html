@@ -29,6 +29,7 @@
                 {% endif %}
             </div>
             <p class="text-xs text-neutral-500 mt-1">{{ exam.start_window|date:"d/m/Y H:i" }} - {{ exam.end_window|date:"d/m/Y H:i" }} · {{ exam.duration_minutes }} min · {{ question_count }} preguntas · {{ total_points }} pts</p>
+            <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-2">«Dios está en los detalles»</blockquote>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <a href="{% url 'assessments:exam_edit' exam.pk %}" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Editar</a>

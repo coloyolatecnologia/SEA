@@ -11,6 +11,7 @@
             <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Revisión de Entrega</p>
             <h2 class="text-2xl font-black text-neutral-900">{{ submission.student.first_name }} {{ submission.student.last_name }}</h2>
             <p class="text-xs text-neutral-500 mt-1">{{ submission.student.id_number_display }} · {{ submission.student.grade }}-{{ submission.student.section }} · {{ exam.title }}</p>
+            <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-2">«Dios está en los detalles»</blockquote>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             {% if submission.is_late %}<span class="bg-neutral-100 text-neutral-800 border border-neutral-300 px-3 py-1 rounded-full font-bold text-[10px]">Entrega tardía</span>{% endif %}
@@ -35,7 +36,7 @@
                                         <i class="fa-solid fa-check" aria-hidden="true"></i> Correcta · +{{ row.earned_points }} / {{ row.question.max_points }} pts
                                     </span>
                                 {% elif row.auto_graded %}
-                                    <span class="inline-flex items-center gap-1 rounded-full bg-red-100 text-red-800 border border-red-300 px-2.5 py-0.5 text-[10px] font-bold">
+                                    <span class="loyola-institutional-pill loyola-status-pill-pending inline-flex items-center gap-1 rounded-full bg-loyola text-white border border-loyola px-2.5 py-0.5 text-[10px] font-bold">
                                         <i class="fa-solid fa-xmark" aria-hidden="true"></i> Incorrecta · 0.00 / {{ row.question.max_points }} pts
                                     </span>
                                 {% else %}

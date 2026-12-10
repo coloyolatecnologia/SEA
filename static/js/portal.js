@@ -119,22 +119,74 @@
         const forward = document.getElementById("portal-nav-forward");
         if (!back && !forward) return;
 
-        const key = "portalNavHistory";
-        const stateKey = "portalNavIndex";
+        const rawRole = (
+            (back && back.getAttribute("data-nav-role")) ||
+            (forward && forward.getAttribute("data-nav-role")) ||
+            (window.location.pathname.indexOf("/supervision") === 0 ? "admin" : "educator")
+        ).toLowerCase();
+        const role = rawRole === "admin" ? "admin" : "educator";
+        const key = "portalNavHistory:" + role;
+        const stateKey = "portalNavIndex:" + role;
         const fallbackAttr = (back && back.getAttribute("data-fallback-url")) || "";
-        const isRootDashboard = (path) => path === "/educator/" || path === "/supervision/" || path === "/";
+
+        try {
+            sessionStorage.removeItem("portalNavHistory");
+            sessionStorage.removeItem("portalNavIndex");
+        } catch (_) { /* ignore */ }
+
+        const isPermittedPortalUrl = (rawHref) => {
+            if (!rawHref) return false;
+            try {
+                const parsed = new URL(rawHref, window.location.origin);
+                if (parsed.origin !== window.location.origin) return false;
+                const p = parsed.pathname || "/";
+                if (p.indexOf("/login") === 0 || p.indexOf("/logout") === 0) return false;
+                if (role === "educator") {
+                    if (p.indexOf("/supervision") === 0) return false;
+                    return (
+                        p === "/" ||
+                        p === "/educator" ||
+                        p.indexOf("/educator/") === 0 ||
+                        p === "/roster" ||
+                        p.indexOf("/roster/") === 0
+                    );
+                }
+                if (p.indexOf("/educator") === 0) return false;
+                return (
+                    p === "/" ||
+                    p === "/supervision" ||
+                    p.indexOf("/supervision/") === 0 ||
+                    p === "/roster" ||
+                    p.indexOf("/roster/") === 0
+                );
+            } catch (_) {
+                return false;
+            }
+        };
+
+        const sanitizeStack = (items) => {
+            const out = [];
+            (Array.isArray(items) ? items : []).forEach((item) => {
+                if (typeof item !== "string" || !isPermittedPortalUrl(item)) return;
+                const normalized = new URL(item, window.location.origin).href;
+                if (out[out.length - 1] !== normalized) {
+                    out.push(normalized);
+                }
+            });
+            return out;
+        };
 
         const readStack = () => {
             try {
                 const parsed = JSON.parse(sessionStorage.getItem(key) || "[]");
-                return Array.isArray(parsed) ? parsed : [];
+                return sanitizeStack(parsed);
             } catch (_) {
                 return [];
             }
         };
         const writeStack = (nextStack, nextIdx) => {
-            let trimmed = nextStack;
-            let adjIdx = nextIdx;
+            let trimmed = sanitizeStack(nextStack);
+            let adjIdx = Math.min(Math.max(0, nextIdx), Math.max(0, trimmed.length - 1));
             if (trimmed.length > 50) {
                 const drop = trimmed.length - 50;
                 trimmed = trimmed.slice(drop);
@@ -151,29 +203,45 @@
         let idx = Number(sessionStorage.getItem(stateKey));
         const currentUrl = window.location.href;
 
-        if (Number.isFinite(idx) && idx >= 0 && idx < stack.length && stack[idx] === currentUrl) {
-            /* restored exact history slot */
-        } else {
-            if (stack.length && Number.isFinite(idx) && idx >= 0 && idx < stack.length) {
-                stack = stack.slice(0, idx + 1);
+        if (isPermittedPortalUrl(currentUrl)) {
+            if (Number.isFinite(idx) && idx >= 0 && idx < stack.length && stack[idx] === currentUrl) {
+                const saved = writeStack(stack, idx);
+                stack = saved.stack;
+                idx = saved.idx;
+            } else {
+                if (stack.length && Number.isFinite(idx) && idx >= 0 && idx < stack.length) {
+                    stack = stack.slice(0, idx + 1);
+                }
+                if (stack[stack.length - 1] !== currentUrl) {
+                    stack.push(currentUrl);
+                }
+                idx = stack.length - 1;
+                const saved = writeStack(stack, idx);
+                stack = saved.stack;
+                idx = saved.idx;
             }
-            if (stack[stack.length - 1] !== currentUrl) {
-                stack.push(currentUrl);
-            }
-            idx = stack.length - 1;
-            const saved = writeStack(stack, idx);
-            stack = saved.stack;
-            idx = saved.idx;
         }
 
-        const hasFallbackParent = () => {
-            if (!fallbackAttr) return false;
-            return !isRootDashboard(window.location.pathname);
+        const resolveFallbackParentHref = () => {
+            const path = window.location.pathname;
+            if (path === "/educator/" || path === "/educator") {
+                const view = (new URLSearchParams(window.location.search).get("view") || "home").toLowerCase();
+                if (view && view !== "home") {
+                    return new URL("/educator/", window.location.origin).href;
+                }
+                return "";
+            }
+            if (path === "/supervision/" || path === "/supervision" || path === "/") {
+                return "";
+            }
+            if (!fallbackAttr) return "";
+            const candidate = new URL(fallbackAttr, window.location.origin).href;
+            return isPermittedPortalUrl(candidate) ? candidate : "";
         };
 
         const sync = () => {
             if (back) {
-                back.disabled = idx <= 0 && !hasFallbackParent();
+                back.disabled = idx <= 0 && !resolveFallbackParentHref();
             }
             if (forward) {
                 forward.disabled = idx >= stack.length - 1;
@@ -181,8 +249,23 @@
         };
         sync();
 
+        const navigateToStackHref = (targetHref) => {
+            if (!isPermittedPortalUrl(targetHref)) {
+                const safeFallback = role === "admin" ? "/supervision/" : "/educator/";
+                window.location.href = safeFallback;
+                return;
+            }
+            if (typeof window.educatorApplyInPageUrl === "function" && window.educatorApplyInPageUrl(targetHref)) {
+                sync();
+                return;
+            }
+            if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
+            window.location.href = targetHref;
+        };
+
         window.portalPushNavUrl = function (nextUrl, replaceCurrent) {
             const resolved = new URL(nextUrl || window.location.href, window.location.origin).href;
+            if (!isPermittedPortalUrl(resolved)) return;
             stack = readStack();
             const stored = Number(sessionStorage.getItem(stateKey));
             if (Number.isFinite(stored) && stored >= 0 && stored < stack.length) {
@@ -203,37 +286,57 @@
 
         window.addEventListener("popstate", function () {
             const nowHref = window.location.href;
+            if (!isPermittedPortalUrl(nowHref)) return;
+            stack = readStack();
             const matchIdx = stack.lastIndexOf(nowHref);
             if (matchIdx >= 0) {
                 idx = matchIdx;
-                writeStack(stack, idx);
-                sync();
+                const saved = writeStack(stack, idx);
+                stack = saved.stack;
+                idx = saved.idx;
+            }
+            sync();
+        });
+
+        document.addEventListener("submit", function (event) {
+            const form = event.target;
+            if (form && form.action && form.action.indexOf("/logout") >= 0) {
+                try {
+                    sessionStorage.removeItem(key);
+                    sessionStorage.removeItem(stateKey);
+                } catch (_) { /* ignore */ }
             }
         });
 
         if (back) back.addEventListener("click", function () {
+            stack = readStack();
+            if (idx > stack.length - 1) idx = Math.max(0, stack.length - 1);
             if (idx > 0) {
                 idx -= 1;
-                writeStack(stack, idx);
-                if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
-                window.location.href = stack[idx];
+                const saved = writeStack(stack, idx);
+                stack = saved.stack;
+                idx = saved.idx;
+                navigateToStackHref(stack[idx]);
                 return;
             }
-            if (hasFallbackParent()) {
-                const parentHref = new URL(fallbackAttr, window.location.origin).href;
+            const parentHref = resolveFallbackParentHref();
+            if (parentHref) {
                 stack = [parentHref].concat(stack);
                 idx = 0;
-                writeStack(stack, idx);
-                if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
-                window.location.href = parentHref;
+                const saved = writeStack(stack, idx);
+                stack = saved.stack;
+                idx = saved.idx;
+                navigateToStackHref(parentHref);
             }
         });
         if (forward) forward.addEventListener("click", function () {
+            stack = readStack();
             if (idx >= stack.length - 1) return;
             idx += 1;
-            writeStack(stack, idx);
-            if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
-            window.location.href = stack[idx];
+            const saved = writeStack(stack, idx);
+            stack = saved.stack;
+            idx = saved.idx;
+            navigateToStackHref(stack[idx]);
         });
     }
 

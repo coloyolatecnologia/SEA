@@ -26,11 +26,14 @@ def save_student(*, actor, student=None, id_number="", first_name="", last_name=
         taken = Student.objects.filter(id_number=normalized_id)
         if student is not None:
             taken = taken.exclude(pk=student.pk)
-        if taken.exists():
+        active_taken = taken.filter(is_archived=False)
+        if active_taken.exists():
             raise InvalidExam("Esa cédula ya está asignada a otro estudiante.")
+        if student is None:
+            student = taken.filter(is_archived=True).first()
 
     if grade and section:
-        section_qs = Student.objects.filter(grade=grade, section=section)
+        section_qs = Student.objects.filter(grade=grade, section=section, is_archived=False)
         if student is not None:
             section_qs = section_qs.exclude(pk=student.pk)
         if section_qs.count() >= MAX_STUDENTS_PER_SECTION:
@@ -55,21 +58,16 @@ def save_student(*, actor, student=None, id_number="", first_name="", last_name=
         target.last_name = last_name
         target.grade = grade
         target.section = section
+        target.is_archived = False
         target.save()
     return target
 
 
 def delete_student(*, actor, student):
     _can_manage(actor)
-    if ExamList.objects.filter(cedula=student).exists():
-        raise OperationNotAllowed(
-            "El estudiante está en el roster de una evaluación y no se puede eliminar."
-        )
-    if Submission.objects.filter(student=student).exists():
-        raise OperationNotAllowed(
-            "El estudiante tiene entregas registradas y no se puede eliminar."
-        )
-    student.delete()
+    if not student.is_archived:
+        student.is_archived = True
+        student.save(update_fields=["is_archived"])
 
 
 def assign_roster(*, actor, exam, student):

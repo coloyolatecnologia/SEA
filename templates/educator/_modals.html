@@ -101,18 +101,18 @@
 </div>
 
 <div id="calendar-modal" class="educator-modal hidden fixed inset-0 z-50 items-center justify-center bg-neutral-900/50 p-4">
-    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl modal-animate space-y-5">
-        <div class="flex items-start justify-between border-b border-neutral-100 pb-3.5">
+    <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-lg max-h-[min(85dvh,36rem)] flex flex-col p-6 shadow-2xl modal-animate space-y-4 overflow-hidden">
+        <div class="flex items-start justify-between border-b border-neutral-100 pb-3.5 shrink-0">
             <div>
                 <h3 id="cal-modal-title" class="text-base font-black text-neutral-900">{{ calendar_month|default:"Calendario" }}</h3>
                 <p id="cal-modal-subtitle" class="text-xs text-neutral-500 mt-0.5">Evaluaciones programadas en esta fecha</p>
             </div>
-            <button type="button" onclick="closeEducatorModal(this)" class="w-8 h-8 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-600 flex items-center justify-center">
+            <button type="button" onclick="closeEducatorModal(this)" class="w-8 h-8 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-600 flex items-center justify-center shrink-0">
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
 
-        <div id="cal-modal-list" class="space-y-2 max-h-60 overflow-y-auto">
+        <div id="cal-modal-list" class="cal-modal-scroll flex-1 min-h-0 max-h-80 overflow-y-auto pr-1.5 space-y-2">
             {% for fecha, titulos in calendar_evaluations.items %}
                 <div class="p-3 rounded-xl bg-neutral-50 border border-neutral-200">
                     <p class="text-xs font-bold text-neutral-900">{{ fecha }}</p>
@@ -125,12 +125,12 @@
             {% endfor %}
         </div>
 
-            <div class="pt-3 border-t border-neutral-100 flex items-center justify-between gap-3">
-                <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-600 hover:bg-neutral-100">Cerrar</button>
-                <button type="button" id="cal-modal-create-btn" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creator'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" class="px-4 py-2.5 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white flex items-center gap-2">
-                    <i class="fa-solid fa-plus"></i> Crear Nueva Prueba
-                </button>
-            </div>
+        <div class="pt-3 border-t border-neutral-100 flex items-center justify-between gap-3 shrink-0">
+            <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-600 hover:bg-neutral-100">Cerrar</button>
+            <button type="button" id="cal-modal-create-btn" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creator'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" class="px-4 py-2.5 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white flex items-center gap-2">
+                <i class="fa-solid fa-plus"></i> Crear Nueva Prueba
+            </button>
+        </div>
     </div>
 </div>
 

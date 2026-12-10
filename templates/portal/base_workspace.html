@@ -1,35 +1,69 @@
 {% extends "portal/base.html" %}
 
+{% block head %}
+<style>
+    html.dark-mode body { background-color: #18181b !important; color: #e4e4e7 !important; }
+    html.dark-mode header,
+    html.dark-mode aside,
+    html.dark-mode .bg-white { background-color: #202024 !important; color: #e4e4e7 !important; }
+    html.dark-mode .bg-neutral-50,
+    html.dark-mode .bg-neutral-100 { background-color: #27272a !important; }
+    html.dark-mode .border-neutral-200,
+    html.dark-mode .border-neutral-100,
+    html.dark-mode .border-neutral-300 { border-color: #3f3f46 !important; }
+    html.dark-mode .text-neutral-900,
+    html.dark-mode .text-neutral-800 { color: #f4f4f5 !important; }
+    html.dark-mode .text-neutral-700,
+    html.dark-mode .text-neutral-600 { color: #d4d4d8 !important; }
+    html.dark-mode .text-neutral-500,
+    html.dark-mode .text-neutral-400 { color: #a1a1aa !important; }
+    html.dark-mode input:not([type="checkbox"]):not([type="radio"]),
+    html.dark-mode select,
+    html.dark-mode textarea {
+        background-color: #27272a !important;
+        color: #f4f4f5 !important;
+        border-color: #3f3f46 !important;
+    }
+    html.dark-mode .bg-loyola { background-color: #b42318 !important; color: #ffffff !important; }
+</style>
+<script>
+    if (localStorage.getItem("portalTheme") === "dark") {
+        document.documentElement.classList.add("dark-mode");
+    }
+</script>
+{% endblock %}
+
 {% block sidebar %}{% if user.role == "educator" %}{% include "portal/_sidebar_educator.html" %}{% else %}{% include "portal/_sidebar_admin.html" %}{% endif %}{% endblock %}
 
 {% block header %}
-<header class="flex h-14 shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-6 z-20">
-    <div class="flex items-center gap-2 text-xs font-medium text-neutral-500">
-        {% if user.role == "educator" %}
+<header class="h-14 bg-white border-b border-neutral-200 flex justify-between items-center px-8 shrink-0 z-20">
+    <div class="text-xs text-neutral-500 flex items-center gap-3 font-medium">
         <div class="flex items-center gap-1 mr-1">
-            <button type="button" id="portal-nav-back" data-fallback-url="{% url 'assessments:educator_dashboard' %}" class="portal-nav-arrow w-7 h-7 rounded-md transition-colors flex items-center justify-center" aria-label="Atrás" title="Atrás">
+            <button type="button" id="portal-nav-back" data-nav-role="{{ user.role|default:'educator' }}" data-fallback-url="{% if user.role == 'educator' %}{% url 'assessments:educator_dashboard' %}{% else %}{% url 'assessments:supervision' %}{% endif %}" class="portal-nav-arrow w-7 h-7 rounded-md transition-colors flex items-center justify-center" aria-label="Atrás" title="Atrás">
                 <i class="fa-solid fa-chevron-left text-[10px]"></i>
             </button>
             <button type="button" id="portal-nav-forward" class="portal-nav-arrow w-7 h-7 rounded-md transition-colors flex items-center justify-center" aria-label="Adelante" title="Adelante">
                 <i class="fa-solid fa-chevron-right text-[10px]"></i>
             </button>
         </div>
-        {% endif %}
-        <span>Espacio de trabajo</span>
-        <i class="fa-solid fa-chevron-right text-[8px]"></i>
-        <span class="font-semibold text-neutral-900">{% block breadcrumb %}Panel de control{% endblock %}</span>
+        <span>Loyola Gumilla</span>
+        <i class="fa-solid fa-chevron-right text-[8px] text-neutral-400"></i>
+        <span class="font-bold text-neutral-900">{% block breadcrumb %}Inicio{% endblock %}</span>
     </div>
     <div class="flex items-center gap-5">
+        <button type="button" id="portal-theme-toggle" onclick="(function(){var d=document.documentElement.classList.toggle('dark-mode');localStorage.setItem('portalTheme',d?'dark':'light');})()" class="w-8 h-8 rounded-lg border border-neutral-200 bg-white text-neutral-600 hover:text-neutral-900 flex items-center justify-center transition-colors" title="Alternar modo oscuro" aria-label="Alternar modo oscuro">
+            <i class="fa-solid fa-moon text-xs"></i>
+        </button>
         <div class="border-l border-neutral-200 pl-4 text-right">
-            <p class="text-sm font-semibold text-neutral-900">{{ user.get_full_name|default:user.email }}</p>
-            <p class="text-xs text-neutral-500">{% block role_label %}{% if user.role == "educator" %}Portal Docente{% else %}Administración{% endif %}{% endblock %}</p>
+            <p class="text-xs font-bold text-neutral-900">{{ user.get_full_name|default:user.email }}</p>
+            <p class="text-[10px] text-neutral-500 font-medium">{% block role_label %}{% if user.role == "educator" %}Portal Docente{% else %}Portal Administrador{% endif %}{% endblock %}</p>
         </div>
-        <div class="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-900 text-xs font-semibold text-white">
+        <div class="flex h-9 w-9 items-center justify-center rounded-full bg-charcoal text-xs font-bold text-white shadow-2xs">
             {{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}
         </div>
         <form method="post" action="{% url 'assessments:logout' %}">
             {% csrf_token %}
-            <button type="submit" class="text-xs font-medium text-neutral-500 transition hover:text-loyola" title="Cerrar sesión">
+            <button type="submit" class="text-[11px] font-bold text-neutral-500 transition-colors hover:text-loyola" title="Cerrar sesión">
                 <i class="fa-solid fa-arrow-right-from-bracket mr-1"></i> Salir
             </button>
         </form>

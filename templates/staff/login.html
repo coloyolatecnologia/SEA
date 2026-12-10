@@ -19,7 +19,7 @@
                         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
                     },
                     colors: {
-                        loyola: '#B91C1C',
+                        loyola: '#b42318',
                         charcoal: '#171717',
                         canvas: '#FAFAFA',
                     }
@@ -29,29 +29,18 @@
     </script>
     <style>
         @keyframes loyolaSpinWhole {
-            0%, 10% { transform: rotate(0deg) scale(1); }
-            50% { transform: rotate(180deg) scale(1.04); }
-            88%, 100% { transform: rotate(360deg) scale(1); }
+            0%, 12% { transform: rotate(0deg); }
+            88%, 100% { transform: rotate(360deg); }
         }
-        @keyframes loyolaSplitTL {
-            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-            46%, 54% { transform: translate3d(-18px, -18px, 0) rotate(-7deg); }
-            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        @keyframes loyolaSplitLeft {
+            0%, 14% { transform: translate3d(0, 0, 0); }
+            50% { transform: translate3d(-8px, 0, 0); }
+            86%, 100% { transform: translate3d(0, 0, 0); }
         }
-        @keyframes loyolaSplitTR {
-            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-            46%, 54% { transform: translate3d(18px, -18px, 0) rotate(7deg); }
-            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-        }
-        @keyframes loyolaSplitBL {
-            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-            46%, 54% { transform: translate3d(-18px, 18px, 0) rotate(7deg); }
-            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-        }
-        @keyframes loyolaSplitBR {
-            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-            46%, 54% { transform: translate3d(18px, 18px, 0) rotate(-7deg); }
-            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        @keyframes loyolaSplitRight {
+            0%, 14% { transform: translate3d(0, 0, 0); }
+            50% { transform: translate3d(8px, 0, 0); }
+            86%, 100% { transform: translate3d(0, 0, 0); }
         }
         .loyola-page-loader {
             position: fixed;
@@ -66,15 +55,18 @@
             -webkit-backdrop-filter: blur(5px);
             opacity: 1;
             visibility: visible;
-            transition: opacity 220ms ease, visibility 220ms ease;
+            transition: opacity 280ms ease-out, visibility 280ms ease-out;
         }
         .loyola-page-loader.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
         .loyola-split-spinner {
             position: relative;
             width: clamp(148px, 16vw, 192px);
             height: clamp(148px, 16vw, 192px);
-            animation: loyolaSpinWhole 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+            transform-origin: 50.1% 51.2%;
+            animation: loyolaSpinWhole 2.8s cubic-bezier(0.45, 0.05, 0.25, 1) infinite;
             filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.95)) drop-shadow(0 12px 28px rgba(0, 0, 0, 0.5));
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
             will-change: transform;
         }
         .loyola-crest-piece {
@@ -83,21 +75,25 @@
             width: 100%;
             height: 100%;
             object-fit: contain;
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-drag: none;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
             will-change: transform;
         }
-        .loyola-piece-tl { clip-path: polygon(0 0, 50.6% 0, 50.6% 50.6%, 0 50.6%); animation: loyolaSplitTL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
-        .loyola-piece-tr { clip-path: polygon(49.4% 0, 100% 0, 100% 50.6%, 49.4% 50.6%); animation: loyolaSplitTR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
-        .loyola-piece-bl { clip-path: polygon(0 49.4%, 50.6% 49.4%, 50.6% 100%, 0 100%); animation: loyolaSplitBL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
-        .loyola-piece-br { clip-path: polygon(49.4% 49.4%, 100% 49.4%, 100% 100%, 49.4% 100%); animation: loyolaSplitBR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+        .loyola-half-left { clip-path: inset(0 49.5% 0 0); animation: loyolaSplitLeft 2.8s cubic-bezier(0.42, 0, 0.28, 1) infinite; }
+        .loyola-half-right { clip-path: inset(0 0 0 49.9%); animation: loyolaSplitRight 2.8s cubic-bezier(0.42, 0, 0.28, 1) infinite; }
+        @media (prefers-reduced-motion: reduce) {
+            .loyola-split-spinner, .loyola-half-left, .loyola-half-right { animation-duration: 5.5s; }
+        }
     </style>
 </head>
 <body class="bg-charcoal font-sans text-neutral-900 min-h-screen flex flex-col justify-between antialiased selection:bg-loyola selection:text-white relative" style="background-image: linear-gradient(180deg, rgba(23,23,23,0.45) 0%, rgba(23,23,23,0.55) 100%), url('{% static 'img/san_ignacio_login.jpg' %}'); background-size: cover; background-position: center; background-attachment: fixed;">
     <div id="loyola-page-loader" class="loyola-page-loader" role="status" aria-live="polite" aria-label="Cargando">
         <div class="loyola-split-spinner" aria-hidden="true">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tl">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tr">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-bl">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-br">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-half-left">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-half-right">
         </div>
     </div>
     <script>
@@ -127,7 +123,6 @@
                 <p class="text-[10px] text-neutral-400">Plataforma de Evaluaciones Académicas</p>
             </div>
         </div>
-        <span class="text-[11px] text-neutral-400 font-medium">Sólo acceso institucional</span>
     </div>
 
     <!-- Centered Login Card -->
@@ -305,15 +300,30 @@
 
         setLoginRole(document.getElementById('login-role-input').value);
         (function () {
+            var clearPortalNavStacks = function () {
+                try {
+                    [
+                        'portalNavHistory',
+                        'portalNavIndex',
+                        'portalNavHistory:admin',
+                        'portalNavIndex:admin',
+                        'portalNavHistory:educator',
+                        'portalNavIndex:educator'
+                    ].forEach(function (k) { sessionStorage.removeItem(k); });
+                } catch (_) {}
+            };
+            clearPortalNavStacks();
             var loginForm = document.querySelector('form[method="post"]');
             var loader = document.getElementById('loyola-page-loader');
             if (loginForm && loader) {
                 loginForm.addEventListener('submit', function () {
+                    clearPortalNavStacks();
                     loader.classList.remove('is-hidden');
                     window.setTimeout(function () { loader.classList.add('is-hidden'); }, 6000);
                 });
             }
             window.addEventListener('pageshow', function () {
+                clearPortalNavStacks();
                 if (loader) loader.classList.add('is-hidden');
             });
         })();

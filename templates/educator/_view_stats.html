@@ -1,9 +1,10 @@
-<section id="view-stats" class="view-section p-8 max-w-7xl mx-auto space-y-6">
+<section id="view-stats" class="view-section w-full min-w-0 box-border p-8 max-w-7xl mx-auto space-y-6">
     <div class="flex flex-wrap justify-between items-end border-b border-neutral-200 pb-4 gap-4">
         <div>
             <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Estadísticas por Examen</p>
             <h2 class="text-2xl font-black text-neutral-900 tracking-tight" id="stats-main-title">{% firstof stats_rows.0.exam_title active_exam.title "Estadísticas" %}</h2>
             <p class="text-xs text-neutral-500 mt-0.5" id="stats-exam-meta">{% firstof stats_rows.0.exam_meta "" %}</p>
+            <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-1.5">«Dios está en los detalles»</blockquote>
         </div>
         <div class="w-full sm:w-80">
             <label for="stats-exam-select" class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Seleccionar Examen</label>

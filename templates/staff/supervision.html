@@ -15,45 +15,122 @@
             theme: {
                 extend: {
                     fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
-                    colors: { loyola: '#b91c1c', charcoal: '#18181b', canvas: '#f4f4f5' }
+                    colors: { loyola: '#b42318', charcoal: '#24211f', canvas: '#f6f3ee' }
                 }
             }
         }
     </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
-        ::-webkit-scrollbar { width: 8px; }
-        ::-webkit-scrollbar-track { background: #f4f4f5; }
-        ::-webkit-scrollbar-thumb { background: #52525b; border-radius: 4px; }
-        ::-webkit-scrollbar-thumb:hover { background: #b91c1c; }
+        ::-webkit-scrollbar { width: 7px; height: 7px; }
+        ::-webkit-scrollbar-track { background: #e4e4e7; }
+        ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #b42318; }
         .admin-nav-link { border-left-color: transparent; color: #a3a3a3; }
-        .admin-nav-link:hover { background: rgba(39, 39, 42, 0.6); color: #ffffff; border-left-color: #b91c1c; }
-        .admin-nav-link.active { background: #b91c1c; color: #ffffff; border-left-color: #b91c1c; }
-        .admin-nav-link.active i { color: #ffffff !important; }
+        .admin-nav-link:hover { background: rgba(38, 38, 38, 0.6); color: #ffffff; }
+        .admin-nav-link.active { background: #262626; color: #ffffff; border-left-color: #b42318; }
+        .admin-nav-link.active i { color: #b42318 !important; }
+        .loyola-roster-scroll {
+            max-height: min(64vh, 560px);
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-gutter: stable;
+            scrollbar-width: auto;
+            scrollbar-color: #52525b #e4e4e7;
+        }
+        .loyola-roster-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+        .loyola-roster-scroll::-webkit-scrollbar-track { background: #e4e4e7; border-radius: 9999px; }
+        .loyola-roster-scroll::-webkit-scrollbar-thumb { background: #52525b; border: 2px solid #e4e4e7; border-radius: 9999px; }
+        .loyola-roster-scroll::-webkit-scrollbar-thumb:hover { background: #b42318; }
+        .portal-nav-arrow {
+            background-color: #b42318 !important;
+            color: #ffffff !important;
+            opacity: 1 !important;
+            cursor: pointer;
+        }
+        .portal-nav-arrow:hover:not(:disabled) {
+            background-color: #991b1b !important;
+        }
+        .portal-nav-arrow:disabled {
+            background-color: #e4e4e7 !important;
+            color: #71717a !important;
+            opacity: 1 !important;
+            cursor: not-allowed !important;
+        }
+        html.dark-mode .portal-nav-arrow:disabled {
+            background-color: #27272a !important;
+            color: #71717a !important;
+            opacity: 1 !important;
+        }
+        html.dark-mode body { background-color: #18181b !important; color: #e4e4e7 !important; }
+        html.dark-mode header,
+        html.dark-mode aside,
+        html.dark-mode .bg-white { background-color: #202024 !important; color: #e4e4e7 !important; }
+        html.dark-mode .bg-neutral-50,
+        html.dark-mode .bg-neutral-100 { background-color: #27272a !important; }
+        html.dark-mode .border-neutral-200,
+        html.dark-mode .border-neutral-100,
+        html.dark-mode .border-neutral-300 { border-color: #3f3f46 !important; }
+        html.dark-mode .text-neutral-900,
+        html.dark-mode .text-neutral-800 { color: #f4f4f5 !important; }
+        html.dark-mode .text-neutral-700,
+        html.dark-mode .text-neutral-600 { color: #d4d4d8 !important; }
+        html.dark-mode .text-neutral-500,
+        html.dark-mode .text-neutral-400 { color: #a1a1aa !important; }
+        html.dark-mode input:not([type="checkbox"]):not([type="radio"]),
+        html.dark-mode select,
+        html.dark-mode textarea {
+            background-color: #27272a !important;
+            color: #f4f4f5 !important;
+            border-color: #3f3f46 !important;
+        }
+        html.dark-mode .bg-loyola { background-color: #b42318 !important; color: #ffffff !important; }
+        .loyola-institutional-pill,
+        .loyola-status-pill-pending {
+            background-color: #b42318 !important;
+            color: #ffffff !important;
+            border-color: #b42318 !important;
+        }
+        html.dark-mode .loyola-institutional-pill,
+        html.dark-mode .loyola-status-pill-pending {
+            background-color: #b42318 !important;
+            color: #ffffff !important;
+            border-color: #b42318 !important;
+        }
+        html.dark-mode .loyola-page-loader { background: rgba(24, 24, 27, 0.88); }
+        @media (max-width: 767px) {
+            .portal-sidebar {
+                display: flex !important;
+                position: fixed;
+                inset: 0 auto 0 0;
+                transform: translateX(-100%);
+                transition: transform 0.2s ease-out;
+                z-index: 35 !important;
+            }
+            body.portal-sidebar-open .portal-sidebar { transform: translateX(0); }
+            body.portal-sidebar-open::before {
+                content: "";
+                position: fixed;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.45);
+                z-index: 34;
+            }
+            .portal-sidebar-toggle { display: flex !important; }
+        }
         @keyframes loyolaSpinWhole {
-            0%, 10% { transform: rotate(0deg) scale(1); }
-            50% { transform: rotate(180deg) scale(1.04); }
-            88%, 100% { transform: rotate(360deg) scale(1); }
+            0%, 12% { transform: rotate(0deg); }
+            88%, 100% { transform: rotate(360deg); }
         }
-        @keyframes loyolaSplitTL {
-            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-            46%, 54% { transform: translate3d(-18px, -18px, 0) rotate(-7deg); }
-            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        @keyframes loyolaSplitLeft {
+            0%, 14% { transform: translate3d(0, 0, 0); }
+            50% { transform: translate3d(-8px, 0, 0); }
+            86%, 100% { transform: translate3d(0, 0, 0); }
         }
-        @keyframes loyolaSplitTR {
-            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-            46%, 54% { transform: translate3d(18px, -18px, 0) rotate(7deg); }
-            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-        }
-        @keyframes loyolaSplitBL {
-            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-            46%, 54% { transform: translate3d(-18px, 18px, 0) rotate(7deg); }
-            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-        }
-        @keyframes loyolaSplitBR {
-            0%, 12% { transform: translate3d(0, 0, 0) rotate(0deg); }
-            46%, 54% { transform: translate3d(18px, 18px, 0) rotate(-7deg); }
-            86%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+        @keyframes loyolaSplitRight {
+            0%, 14% { transform: translate3d(0, 0, 0); }
+            50% { transform: translate3d(8px, 0, 0); }
+            86%, 100% { transform: translate3d(0, 0, 0); }
         }
         .loyola-page-loader {
             position: fixed;
@@ -62,20 +139,23 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            background: rgba(244, 244, 245, 0.88);
+            background: rgba(246, 243, 238, 0.88);
             backdrop-filter: blur(5px);
             -webkit-backdrop-filter: blur(5px);
             opacity: 1;
             visibility: visible;
-            transition: opacity 220ms ease, visibility 220ms ease;
+            transition: opacity 280ms ease-out, visibility 280ms ease-out;
         }
         .loyola-page-loader.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
         .loyola-split-spinner {
             position: relative;
             width: clamp(144px, 16vw, 188px);
             height: clamp(144px, 16vw, 188px);
-            animation: loyolaSpinWhole 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+            transform-origin: 50.1% 51.2%;
+            animation: loyolaSpinWhole 2.8s cubic-bezier(0.45, 0.05, 0.25, 1) infinite;
             filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95)) drop-shadow(0 10px 24px rgba(24, 24, 27, 0.22));
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
             will-change: transform;
         }
         .loyola-crest-piece {
@@ -84,21 +164,30 @@
             width: 100%;
             height: 100%;
             object-fit: contain;
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-drag: none;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
             will-change: transform;
         }
-        .loyola-piece-tl { clip-path: polygon(0 0, 50.6% 0, 50.6% 50.6%, 0 50.6%); animation: loyolaSplitTL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
-        .loyola-piece-tr { clip-path: polygon(49.4% 0, 100% 0, 100% 50.6%, 49.4% 50.6%); animation: loyolaSplitTR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
-        .loyola-piece-bl { clip-path: polygon(0 49.4%, 50.6% 49.4%, 50.6% 100%, 0 100%); animation: loyolaSplitBL 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
-        .loyola-piece-br { clip-path: polygon(49.4% 49.4%, 100% 49.4%, 100% 100%, 49.4% 100%); animation: loyolaSplitBR 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+        .loyola-half-left { clip-path: inset(0 49.5% 0 0); animation: loyolaSplitLeft 2.8s cubic-bezier(0.42, 0, 0.28, 1) infinite; }
+        .loyola-half-right { clip-path: inset(0 0 0 49.9%); animation: loyolaSplitRight 2.8s cubic-bezier(0.42, 0, 0.28, 1) infinite; }
+        @media (prefers-reduced-motion: reduce) {
+            .loyola-split-spinner, .loyola-half-left, .loyola-half-right { animation-duration: 5.5s; }
+        }
     </style>
+    <script>
+        if (localStorage.getItem("portalTheme") === "dark") {
+            document.documentElement.classList.add("dark-mode");
+        }
+    </script>
 </head>
-<body class="bg-canvas font-sans text-neutral-900 flex h-screen overflow-hidden antialiased">
+<body class="bg-canvas font-sans text-neutral-900 flex h-[100dvh] min-h-0 overflow-hidden antialiased">
     <div id="loyola-page-loader" class="loyola-page-loader" role="status" aria-live="polite" aria-label="Cargando">
         <div class="loyola-split-spinner" aria-hidden="true">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tl">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tr">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-bl">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-br">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-half-left">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-half-right">
         </div>
     </div>
     <script>
@@ -118,64 +207,79 @@
         })();
     </script>
 
-    <aside class="w-64 bg-charcoal text-neutral-400 flex flex-col h-full shrink-0 z-30 shadow-sm hidden md:flex">
+    <button id="portal-sidebar-toggle" type="button" class="portal-sidebar-toggle fixed left-3 top-3 z-40 hidden h-9 w-9 items-center justify-center rounded-lg bg-charcoal text-white shadow-lg" aria-label="Abrir menú de navegación" aria-expanded="false">
+        <i class="fa-solid fa-bars"></i>
+    </button>
+
+    <aside id="portal-sidebar" class="portal-sidebar w-64 bg-charcoal text-neutral-400 flex flex-col h-full shrink-0 z-30 border-r border-neutral-800 hidden md:flex">
         <div class="h-16 flex items-center px-6 border-b border-neutral-800">
             <div class="bg-white w-9 h-9 rounded-lg p-0.5 flex items-center justify-center mr-3 shrink-0 shadow-sm">
                 <img src="{% static 'img/logo-loyola.png' %}" alt="Loyola Gumilla" class="w-full h-full object-contain">
             </div>
             <div>
-                <h1 class="text-white font-bold text-sm leading-tight tracking-wide">Loyola Gumilla</h1>
-                <p class="text-[10px] text-neutral-500 font-medium">Administración · Evaluaciones</p>
+                <h1 class="text-white font-bold text-sm leading-tight">Loyola Gumilla</h1>
+                <p class="text-[10px] text-neutral-400 font-medium">Portal Administrador</p>
             </div>
         </div>
 
-        <div class="flex-1 overflow-y-auto py-6">
-            <p class="px-6 text-[10px] font-bold text-neutral-600 uppercase tracking-widest mb-3">Espacio de trabajo</p>
+        <nav class="flex-1 overflow-y-auto py-6 space-y-1">
+            <p class="px-6 text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-3">Navegación</p>
             <button type="button" data-admin-view="home" class="admin-nav-link active flex w-full items-center px-6 py-3 transition-colors text-sm border-l-2 text-left font-medium">
-                <i class="fa-solid fa-house w-6 text-center text-neutral-500"></i> Inicio
+                <i class="fa-solid fa-house w-6 text-center text-neutral-500 mr-2"></i> Inicio
             </button>
             <button type="button" data-admin-view="users" class="admin-nav-link flex w-full items-center px-6 py-3 transition-colors text-sm border-l-2 text-left font-medium">
-                <i class="fa-solid fa-user-plus w-6 text-center text-neutral-500"></i> Crear Usuario
+                <i class="fa-solid fa-user-plus w-6 text-center text-neutral-500 mr-2"></i> Crear Usuario
             </button>
             <button type="button" data-admin-view="subjects" class="admin-nav-link flex w-full items-center px-6 py-3 transition-colors text-sm border-l-2 text-left font-medium">
-                <i class="fa-solid fa-book-medical w-6 text-center text-neutral-500"></i> Gestionar Materias
+                <i class="fa-solid fa-book-medical w-6 text-center text-neutral-500 mr-2"></i> Gestionar Materias
             </button>
             <button type="button" data-admin-view="periods" class="admin-nav-link flex w-full items-center px-6 py-3 transition-colors text-sm border-l-2 text-left font-medium">
-                <i class="fa-solid fa-calendar-check w-6 text-center text-neutral-500"></i> Control de Lapsos
+                <i class="fa-solid fa-calendar-check w-6 text-center text-neutral-500 mr-2"></i> Control de Lapsos
             </button>
             <button type="button" data-admin-view="roster" class="admin-nav-link flex w-full items-center px-6 py-3 transition-colors text-sm border-l-2 text-left font-medium">
-                <i class="fa-solid fa-id-card w-6 text-center text-neutral-500"></i> Padrón de Cédulas
+                <i class="fa-solid fa-id-card w-6 text-center text-neutral-500 mr-2"></i> Padrón de Cédulas
             </button>
             <button type="button" data-admin-view="evaluations" class="admin-nav-link flex w-full items-center px-6 py-3 transition-colors text-sm border-l-2 text-left font-medium">
-                <i class="fa-solid fa-file-lines w-6 text-center text-neutral-500"></i> Evaluaciones
+                <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500 mr-2"></i> Evaluaciones
             </button>
             <button type="button" data-admin-view="directory" class="admin-nav-link flex w-full items-center px-6 py-3 transition-colors text-sm border-l-2 text-left font-medium">
-                <i class="fa-solid fa-sitemap w-6 text-center text-neutral-500"></i> Directorio Académico
+                <i class="fa-solid fa-sitemap w-6 text-center text-neutral-500 mr-2"></i> Directorio Académico
             </button>
-        </div>
+        </nav>
 
         <div class="p-4 border-t border-neutral-800">
-            <div class="bg-neutral-800 rounded-lg p-3 border border-neutral-800">
-                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-1">Período de Evaluación</p>
-                <p id="admin-period-label" class="text-sm text-white font-bold">2026-2027 · Primer Lapso</p>
+            <div class="bg-neutral-900 rounded-lg p-3 border border-neutral-800">
+                <p class="text-[10px] text-neutral-400 font-medium">Período de Evaluación</p>
+                <p id="admin-period-label" class="text-xs text-white font-bold mt-0.5">2026-2027 · Primer Lapso</p>
             </div>
         </div>
     </aside>
 
-    <div class="flex-1 flex flex-col h-full overflow-hidden relative">
+    <div class="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden relative">
         <header class="h-14 bg-white border-b border-neutral-200 flex justify-between items-center px-8 shrink-0 z-20">
-            <div class="flex items-center gap-3">
-                <span class="text-neutral-300">/</span>
-                <div class="text-xs text-neutral-500 flex items-center gap-2 font-medium">
-                    <span>Loyola Gumilla</span>
-                    <i class="fa-solid fa-chevron-right text-[8px]"></i>
-                    <span id="admin-breadcrumb" class="text-neutral-900 font-bold">Inicio</span>
+            <div class="text-xs text-neutral-500 flex items-center gap-3 font-medium">
+                <div class="flex items-center gap-1 mr-1">
+                    <button type="button" id="portal-nav-back" data-nav-role="admin" class="portal-nav-arrow w-7 h-7 rounded-md transition-colors flex items-center justify-center" aria-label="Atrás" title="Atrás">
+                        <i class="fa-solid fa-chevron-left text-[10px]"></i>
+                    </button>
+                    <button type="button" id="portal-nav-forward" class="portal-nav-arrow w-7 h-7 rounded-md transition-colors flex items-center justify-center" aria-label="Adelante" title="Adelante">
+                        <i class="fa-solid fa-chevron-right text-[10px]"></i>
+                    </button>
                 </div>
+                <span>Loyola Gumilla</span>
+                <i class="fa-solid fa-chevron-right text-[8px] text-neutral-400"></i>
+                <span id="admin-breadcrumb" class="text-neutral-900 font-bold">Inicio</span>
             </div>
             <div class="flex items-center gap-5">
+                <button type="button" id="portal-theme-toggle" onclick="(function(){var d=document.documentElement.classList.toggle('dark-mode');localStorage.setItem('portalTheme',d?'dark':'light');})()" class="w-8 h-8 rounded-lg border border-neutral-200 bg-white text-neutral-600 hover:text-neutral-900 flex items-center justify-center transition-colors" title="Alternar modo oscuro" aria-label="Alternar modo oscuro">
+                    <i class="fa-solid fa-moon text-xs"></i>
+                </button>
                 <div class="text-right border-l border-neutral-200 pl-4">
-                    <p class="text-xs font-bold text-neutral-900">Coordinación Académica</p>
-                    <p class="text-[10px] text-neutral-500 font-medium">Administrador del Sistema</p>
+                    <p class="text-xs font-bold text-neutral-900">{{ request.user.get_full_name|default:request.user.email }}</p>
+                    <p class="text-[10px] text-neutral-500 font-medium">Portal Administrador</p>
+                </div>
+                <div class="h-9 w-9 bg-charcoal text-white rounded-full flex items-center justify-center font-bold text-xs shadow-2xs">
+                    {{ request.user.first_name|slice:":1"|upper }}{{ request.user.last_name|slice:":1"|upper }}
                 </div>
                 <form method="post" action="{% url 'assessments:logout' %}">
                     {% csrf_token %}
@@ -183,124 +287,132 @@
                         <i class="fa-solid fa-arrow-right-from-bracket mr-1"></i> Salir
                     </button>
                 </form>
-                <div class="h-9 w-9 bg-charcoal text-white rounded-full flex items-center justify-center font-bold text-xs shadow-sm">
-                    {{ request.user.first_name|slice:":1"|upper }}{{ request.user.last_name|slice:":1"|upper }}
-                </div>
             </div>
         </header>
 
         <main class="flex-1 overflow-y-auto pb-12">
         <section data-admin-panel="home">
-            <div class="px-8 pt-6 pb-4 max-w-7xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200">
-                <div>
-                    <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Supervisión Institucional</p>
-                    <h2 class="text-3xl font-black text-neutral-900 tracking-tight">Panel de Control</h2>
-                </div>
-                <div class="flex items-center gap-2 w-full md:w-auto">
-                    <div class="relative flex-1 md:w-80">
-                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-neutral-400 text-xs"></i>
-                        <input id="admin-search" type="text" placeholder="Buscar cédula, docente o materia..." class="w-full text-sm border-neutral-200 rounded-md focus:ring-loyola focus:border-loyola pl-8 pr-3 py-2 shadow-sm font-medium">
-                        <div id="admin-search-results" class="hidden absolute top-full mt-1 left-0 right-0 bg-white border border-neutral-200 z-40 max-h-80 overflow-y-auto rounded-md shadow-lg"></div>
+            <div id="admin-home-hero" class="px-8 pt-8 pb-6 max-w-7xl mx-auto border-b border-neutral-200">
+                <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
+                    <div class="max-w-2xl">
+                        <h2 class="text-2xl font-black text-neutral-900 tracking-tight">Inicio</h2>
+                        <p id="admin-greeting-text" class="text-lg font-bold text-neutral-800 mt-2" data-admin-name="{{ request.user.first_name|default:request.user.get_full_name|default:request.user.email }}">
+                            Hola, buenos días, {{ request.user.first_name|default:request.user.get_full_name|default:request.user.email }}.
+                        </p>
+                        <p id="admin-ignatian-quote" class="text-base sm:text-lg font-extrabold text-neutral-900 tracking-tight mt-3 leading-snug">
+                            “No el mucho saber harta y satisface al ánima, mas el sentir y gustar de las cosas internamente.”
+                        </p>
+                        <p class="text-xs sm:text-sm font-semibold text-neutral-500 mt-1">— San Ignacio de Loyola</p>
                     </div>
-                    <button type="button" data-action="mock-reset" title="Reiniciar datos de ensayo" class="w-9 h-9 rounded-md border border-neutral-200 text-loyola hover:bg-neutral-100 flex items-center justify-center shadow-sm shrink-0">
-                        <i class="fa-solid fa-rotate-left text-xs"></i>
-                    </button>
+                    <div class="flex flex-col items-stretch lg:items-end gap-3 w-full lg:w-auto shrink-0">
+                        <div class="flex items-center gap-2 w-full lg:w-auto">
+                            <div class="relative flex-1 lg:w-80">
+                                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-2.5 text-neutral-400 text-xs"></i>
+                                <input id="admin-search" type="text" placeholder="Buscar cédula, docente o materia..." class="w-full text-xs bg-white border border-neutral-200 rounded-xl focus:outline-none focus:border-neutral-900 pl-9 pr-3 py-2.5 font-medium">
+                                <div id="admin-search-results" class="hidden absolute top-full mt-1.5 left-0 right-0 bg-white border border-neutral-200 z-40 max-h-80 overflow-y-auto rounded-xl shadow-lg"></div>
+                            </div>
+                            <button type="button" data-action="mock-reset" title="Reiniciar datos de ensayo" class="w-9 h-9 rounded-xl bg-white border border-neutral-200 text-neutral-600 hover:text-loyola hover:border-neutral-300 flex items-center justify-center transition-colors shrink-0">
+                                <i class="fa-solid fa-rotate-left text-xs"></i>
+                            </button>
+                        </div>
+                        <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5">«Dios está en los detalles»</blockquote>
+                    </div>
                 </div>
             </div>
 
-            <div class="px-8 py-6 max-w-7xl mx-auto space-y-6">
+            <div class="px-8 py-7 max-w-7xl mx-auto space-y-8">
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <button type="button" data-admin-view="users" class="bg-loyola hover:bg-red-800 text-white p-4 rounded-lg shadow-md transition flex items-center space-x-3 text-left">
-                        <div class="h-10 w-10 rounded bg-white/20 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-user-plus"></i></div>
+                    <button type="button" data-admin-view="users" class="bg-loyola hover:bg-red-800 text-white p-4 rounded-xl transition-colors flex items-center space-x-3.5 text-left">
+                        <div class="h-10 w-10 rounded-lg bg-white/15 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-user-plus"></i></div>
                         <div>
-                            <div class="text-xs font-bold uppercase tracking-wide">Crear Usuario</div>
-                            <div class="text-[10px] text-red-100 font-medium mt-0.5">Asignar docente y carga</div>
+                            <div class="text-xs font-bold tracking-tight">Crear Usuario</div>
+                            <div class="text-[11px] text-red-100 font-medium mt-0.5">Asignar docente y carga</div>
                         </div>
                     </button>
-                    <button type="button" data-admin-view="subjects" class="bg-white border border-neutral-200 p-4 rounded-lg shadow-sm hover:bg-neutral-50 hover:border-neutral-400 transition flex items-center space-x-3 text-left group">
-                        <div class="h-10 w-10 rounded bg-charcoal text-white flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-book-medical"></i></div>
+                    <button type="button" data-admin-view="subjects" class="bg-white border border-neutral-200 p-4 rounded-xl hover:bg-neutral-50 hover:border-neutral-300 transition-colors flex items-center space-x-3.5 text-left group">
+                        <div class="h-10 w-10 rounded-lg bg-charcoal text-white flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-book-medical"></i></div>
                         <div>
-                            <div class="text-xs font-bold text-neutral-900 uppercase tracking-wide group-hover:text-loyola transition-colors">Gestionar Materias</div>
-                            <div class="text-[10px] text-neutral-500 font-medium mt-0.5">Biología, Física, Prog...</div>
+                            <div class="text-xs font-bold text-neutral-900 tracking-tight group-hover:text-loyola transition-colors">Gestionar Materias</div>
+                            <div class="text-[11px] text-neutral-500 font-medium mt-0.5">Biología, Física, Prog...</div>
                         </div>
                     </button>
-                    <button type="button" data-admin-view="periods" class="bg-white border border-neutral-200 p-4 rounded-lg shadow-sm hover:bg-neutral-50 hover:border-neutral-400 transition flex items-center space-x-3 text-left group">
-                        <div class="h-10 w-10 rounded bg-neutral-100 text-neutral-900 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-calendar-check"></i></div>
+                    <button type="button" data-admin-view="periods" class="bg-white border border-neutral-200 p-4 rounded-xl hover:bg-neutral-50 hover:border-neutral-300 transition-colors flex items-center space-x-3.5 text-left group">
+                        <div class="h-10 w-10 rounded-lg bg-neutral-100 text-neutral-800 border border-neutral-200 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-calendar-check"></i></div>
                         <div>
-                            <div class="text-xs font-bold text-neutral-900 uppercase tracking-wide group-hover:text-loyola transition-colors">Control de Lapsos</div>
-                            <div class="text-[10px] text-neutral-500 font-medium mt-0.5">Apertura y cierre de notas</div>
+                            <div class="text-xs font-bold text-neutral-900 tracking-tight group-hover:text-loyola transition-colors">Control de Lapsos</div>
+                            <div class="text-[11px] text-neutral-500 font-medium mt-0.5">Apertura y cierre de notas</div>
                         </div>
                     </button>
-                    <button type="button" data-admin-view="roster" class="bg-white border border-neutral-200 p-4 rounded-lg shadow-sm hover:bg-neutral-50 hover:border-neutral-400 transition flex items-center space-x-3 text-left group">
-                        <div class="h-10 w-10 rounded bg-neutral-100 text-neutral-900 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-id-card"></i></div>
+                    <button type="button" data-admin-view="roster" class="bg-white border border-neutral-200 p-4 rounded-xl hover:bg-neutral-50 hover:border-neutral-300 transition-colors flex items-center space-x-3.5 text-left group">
+                        <div class="h-10 w-10 rounded-lg bg-neutral-100 text-neutral-800 border border-neutral-200 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-id-card"></i></div>
                         <div>
-                            <div class="text-xs font-bold text-neutral-900 uppercase tracking-wide group-hover:text-loyola transition-colors">Padrón de Cédulas</div>
-                            <div class="text-[10px] text-neutral-500 font-medium mt-0.5">Verificar acceso estudiantil</div>
+                            <div class="text-xs font-bold text-neutral-900 tracking-tight group-hover:text-loyola transition-colors">Padrón de Cédulas</div>
+                            <div class="text-[11px] text-neutral-500 font-medium mt-0.5">Verificar acceso estudiantil</div>
                         </div>
                     </button>
-                    <button type="button" data-admin-view="evaluations" class="bg-white border border-neutral-200 p-4 rounded-lg shadow-sm hover:bg-neutral-50 hover:border-neutral-400 transition flex items-center space-x-3 text-left group">
-                        <div class="h-10 w-10 rounded bg-neutral-100 text-neutral-900 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-file-lines"></i></div>
+                    <button type="button" data-admin-view="evaluations" class="bg-white border border-neutral-200 p-4 rounded-xl hover:bg-neutral-50 hover:border-neutral-300 transition-colors flex items-center space-x-3.5 text-left group">
+                        <div class="h-10 w-10 rounded-lg bg-neutral-100 text-neutral-800 border border-neutral-200 flex items-center justify-center text-base shrink-0"><i class="fa-regular fa-file-lines"></i></div>
                         <div>
-                            <div class="text-xs font-bold text-neutral-900 uppercase tracking-wide group-hover:text-loyola transition-colors">Evaluaciones</div>
-                            <div class="text-[10px] text-neutral-500 font-medium mt-0.5">Programación y seguimiento</div>
+                            <div class="text-xs font-bold text-neutral-900 tracking-tight group-hover:text-loyola transition-colors">Evaluaciones</div>
+                            <div class="text-[11px] text-neutral-500 font-medium mt-0.5">Programación y seguimiento</div>
                         </div>
                     </button>
-                    <button type="button" data-admin-view="directory" class="bg-white border border-neutral-200 p-4 rounded-lg shadow-sm hover:bg-neutral-50 hover:border-neutral-400 transition flex items-center space-x-3 text-left group">
-                        <div class="h-10 w-10 rounded bg-neutral-100 text-neutral-900 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-sitemap"></i></div>
+                    <button type="button" data-admin-view="directory" class="bg-white border border-neutral-200 p-4 rounded-xl hover:bg-neutral-50 hover:border-neutral-300 transition-colors flex items-center space-x-3.5 text-left group">
+                        <div class="h-10 w-10 rounded-lg bg-neutral-100 text-neutral-800 border border-neutral-200 flex items-center justify-center text-base shrink-0"><i class="fa-solid fa-sitemap"></i></div>
                         <div>
-                            <div class="text-xs font-bold text-neutral-900 uppercase tracking-wide group-hover:text-loyola transition-colors">Directorio Académico</div>
-                            <div class="text-[10px] text-neutral-500 font-medium mt-0.5">Niveles, grados y secciones</div>
+                            <div class="text-xs font-bold text-neutral-900 tracking-tight group-hover:text-loyola transition-colors">Directorio Académico</div>
+                            <div class="text-[11px] text-neutral-500 font-medium mt-0.5">Niveles, grados y secciones</div>
                         </div>
                     </button>
                 </div>
 
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                    <div class="lg:col-span-8 space-y-4">
-                        <div class="bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">
-                            <button onclick="toggleElement('master-levels', 'master-chevron')" class="w-full p-4 bg-charcoal text-white flex items-center justify-between text-left hover:bg-neutral-800/60 transition">
-                                <div class="flex items-center space-x-3">
-                                    <div class="h-8 w-8 rounded bg-loyola flex items-center justify-center font-bold text-sm"><i class="fa-solid fa-sitemap"></i></div>
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                    <div class="lg:col-span-8 space-y-6">
+                        <div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+                            <button type="button" onclick="toggleElement('master-levels', 'master-chevron')" class="w-full p-4 bg-charcoal text-white flex items-center justify-between text-left hover:bg-neutral-900 transition-colors">
+                                <div class="flex items-center gap-3.5">
+                                    <div class="w-9 h-9 rounded-lg bg-neutral-800 text-loyola flex items-center justify-center border border-neutral-700"><i class="fa-solid fa-sitemap text-sm"></i></div>
                                     <div>
-                                        <h3 class="font-bold text-sm tracking-wide uppercase">Directorio Académico</h3>
-                                        <p class="text-[10px] text-neutral-400 font-medium">Niveles > Grados > Secciones</p>
+                                        <h3 class="font-bold text-sm text-white">Directorio Académico</h3>
+                                        <p class="text-[11px] text-neutral-400">Niveles · Grados · Secciones</p>
                                     </div>
                                 </div>
-                                <i id="master-chevron" class="fa-solid fa-chevron-down text-neutral-400 transition-transform duration-200"></i>
+                                <i id="master-chevron" class="fa-solid fa-chevron-down text-xs text-neutral-400 transition-transform duration-200"></i>
                             </button>
 
-                            <div id="master-levels" data-accordion-panel="master-levels" data-accordion-group="directory-master" data-accordion-chevron="master-chevron" class="hidden p-4 space-y-3 bg-neutral-100">
+                            <div id="master-levels" data-accordion-panel="master-levels" data-accordion-group="directory-master" data-accordion-chevron="master-chevron" class="hidden p-4 space-y-3 bg-neutral-50/70 border-t border-neutral-200">
                                 {% for level in academic_levels %}
-                                <div class="bg-white border border-neutral-200 rounded-lg overflow-hidden shadow-sm">
-                                    <button onclick="toggleElement('lvl-{{ level.element_id }}', 'chev-{{ level.element_id }}')" class="w-full px-4 py-3 flex items-center justify-between hover:bg-neutral-50 transition text-left border-l-4 {% if level.is_default_open %}bg-neutral-100 hover:bg-neutral-100 border-l-loyola{% else %}border-l-transparent hover:border-l-neutral-400{% endif %}">
-                                        <span class="font-bold text-sm text-neutral-900">{{ level.level }}</span>
-                                        <i id="chev-{{ level.element_id }}" class="fa-solid fa-chevron-down text-xs {% if level.is_default_open %}text-neutral-900 rotate-180{% else %}text-neutral-400{% endif %} transition-transform"></i>
+                                <div class="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+                                    <button type="button" onclick="toggleElement('lvl-{{ level.element_id }}', 'chev-{{ level.element_id }}')" class="w-full px-4 py-3 flex items-center justify-between hover:bg-neutral-50 transition-colors text-left border-l-4 {% if level.is_default_open %}bg-neutral-100/80 border-l-loyola{% else %}border-l-transparent hover:border-l-neutral-300{% endif %}">
+                                        <span class="font-bold text-xs text-neutral-900 uppercase tracking-wide">{{ level.level }}</span>
+                                        <i id="chev-{{ level.element_id }}" class="fa-solid fa-chevron-down text-xs {% if level.is_default_open %}text-neutral-700 rotate-180{% else %}text-neutral-400{% endif %} transition-transform"></i>
                                     </button>
-                                    <div id="lvl-{{ level.element_id }}" data-accordion-panel="lvl-{{ level.element_id }}" data-accordion-group="directory-levels" data-accordion-chevron="chev-{{ level.element_id }}" class="{% if level.is_default_open %}border-t border-neutral-200 p-3 bg-neutral-100 space-y-2{% else %}hidden border-t border-neutral-200 p-3 bg-neutral-50 space-y-2{% endif %}">
+                                    <div id="lvl-{{ level.element_id }}" data-accordion-panel="lvl-{{ level.element_id }}" data-accordion-group="directory-levels" data-accordion-chevron="chev-{{ level.element_id }}" class="{% if level.is_default_open %}border-t border-neutral-200 p-3 bg-neutral-50/70 space-y-2{% else %}hidden border-t border-neutral-200 p-3 bg-neutral-50/70 space-y-2{% endif %}">
                                         {% for grade in level.grades %}
-                                        <div class="bg-white border border-neutral-200 rounded-lg overflow-hidden">
-                                            <button onclick="toggleElement('grade-{{ grade.element_id }}', 'chev-{{ grade.element_id }}')" class="w-full px-3 py-2.5 flex items-center justify-between bg-white hover:bg-neutral-50 transition text-left">
-                                                <span class="font-bold text-xs text-neutral-900">{{ grade.grade }}</span>
-                                                <i id="chev-{{ grade.element_id }}" class="fa-solid fa-chevron-down text-[10px] {% if grade.is_default_open %}text-neutral-400 rotate-180{% else %}text-neutral-400{% endif %} transition-transform"></i>
+                                        <div class="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+                                            <button type="button" onclick="toggleElement('grade-{{ grade.element_id }}', 'chev-{{ grade.element_id }}')" class="w-full px-4 py-2.5 flex items-center justify-between bg-neutral-100/70 hover:bg-neutral-100 transition-colors text-left">
+                                                <span class="font-black text-xs text-neutral-900">{{ grade.grade }}</span>
+                                                <i id="chev-{{ grade.element_id }}" class="fa-solid fa-chevron-down text-[10px] text-neutral-500 {% if grade.is_default_open %}rotate-180{% endif %} transition-transform"></i>
                                             </button>
-                                            <div id="grade-{{ grade.element_id }}" data-accordion-panel="grade-{{ grade.element_id }}" data-accordion-group="directory-grades" data-accordion-chevron="chev-{{ grade.element_id }}" class="{% if grade.is_default_open %}border-t border-neutral-200 p-2 space-y-2 bg-neutral-50{% else %}hidden border-t border-neutral-100 p-2 space-y-2 bg-neutral-50{% endif %}">
+                                            <div id="grade-{{ grade.element_id }}" data-accordion-panel="grade-{{ grade.element_id }}" data-accordion-group="directory-grades" data-accordion-chevron="chev-{{ grade.element_id }}" class="{% if grade.is_default_open %}border-t border-neutral-100 divide-y divide-neutral-100 bg-white{% else %}hidden border-t border-neutral-100 divide-y divide-neutral-100 bg-white{% endif %}">
                                                 {% for section in grade.sections %}
                                                     {% if section.subjects %}
-                                                    <div class="bg-white p-2.5 rounded border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+                                                    <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-neutral-50/70 transition-colors">
                                                         <div>
-                                                            <span class="text-[11px] font-bold text-neutral-800 block">Sección {{ section.section }}</span>
-                                                            <span class="text-[9px] text-neutral-500">Carga: {{ section.subjects }}</span>
+                                                            <span class="text-xs font-bold text-neutral-800 block">Sección {{ section.section }}</span>
+                                                            <span class="text-[11px] text-neutral-500">Carga: {{ section.subjects }}</span>
                                                         </div>
-                                                        <div class="flex items-center space-x-1.5 shrink-0">
-                                                            <button type="button" data-action="roster-section" data-grade="{{ grade.grade }}" data-section="{{ section.section }}" class="bg-white hover:bg-neutral-50 border border-neutral-200 text-neutral-900 font-bold px-2 py-1 rounded transition text-[10px]">Estudiantes</button>
-                                                            <button type="button" data-action="evaluation-section" data-grade="{{ grade.grade }}" data-section="{{ section.section }}" class="bg-charcoal hover:bg-neutral-800 text-white font-bold px-2 py-1 rounded transition text-[10px]">Evaluaciones</button>
+                                                        <div class="flex items-center gap-2 shrink-0">
+                                                            <button type="button" data-action="roster-section" data-grade="{{ grade.grade }}" data-section="{{ section.section }}" class="bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold px-3 py-1.5 rounded-lg transition-colors text-xs">Estudiantes</button>
+                                                            <button type="button" data-action="evaluation-section" data-grade="{{ grade.grade }}" data-section="{{ section.section }}" class="bg-loyola hover:bg-red-800 text-white font-bold px-3 py-1.5 rounded-lg transition-colors text-xs">Evaluaciones</button>
                                                         </div>
                                                     </div>
                                                     {% else %}
-                                                    <div class="bg-white p-2 rounded border border-neutral-200 flex justify-between items-center shadow-sm">
-                                                        <span class="text-[11px] font-bold text-neutral-800">Sección {{ section.section }}</span>
-                                                        <div class="flex items-center space-x-1.5">
-                                                            <button type="button" data-action="roster-section" data-grade="{{ grade.grade }}" data-section="{{ section.section }}" class="bg-white hover:bg-neutral-50 border border-neutral-200 text-neutral-900 font-bold px-2 py-1 rounded transition text-[10px]">Estudiantes</button>
-                                                            <button type="button" data-action="evaluation-section" data-grade="{{ grade.grade }}" data-section="{{ section.section }}" class="bg-charcoal hover:bg-neutral-800 text-white font-bold px-2 py-1 rounded transition text-[10px]">Evaluaciones</button>
+                                                    <div class="px-4 py-3 flex justify-between items-center hover:bg-neutral-50/70 transition-colors">
+                                                        <span class="text-xs font-bold text-neutral-800">Sección {{ section.section }}</span>
+                                                        <div class="flex items-center gap-2">
+                                                            <button type="button" data-action="roster-section" data-grade="{{ grade.grade }}" data-section="{{ section.section }}" class="bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold px-3 py-1.5 rounded-lg transition-colors text-xs">Estudiantes</button>
+                                                            <button type="button" data-action="evaluation-section" data-grade="{{ grade.grade }}" data-section="{{ section.section }}" class="bg-loyola hover:bg-red-800 text-white font-bold px-3 py-1.5 rounded-lg transition-colors text-xs">Evaluaciones</button>
                                                         </div>
                                                     </div>
                                                     {% endif %}
@@ -311,26 +423,23 @@
                                     </div>
                                 </div>
                                 {% empty %}
-                                <div class="bg-white p-4 rounded border border-neutral-200 text-xs text-neutral-500 font-medium">No hay grupos académicos registrados.</div>
+                                <div class="bg-white p-4 rounded-xl border border-neutral-200 text-xs text-neutral-500 font-medium">No hay grupos académicos registrados.</div>
                                 {% endfor %}
                             </div>
                         </div>
                     </div>
 
                     <div class="lg:col-span-4 lg:sticky lg:top-24">
-                        <div class="bg-white rounded-2xl border border-neutral-200 shadow-sm p-5 space-y-4" id="admin-calendar-panel">
+                        <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-4" id="admin-calendar-panel">
                             <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
                                 <div>
-                                    <div class="flex items-center gap-2">
-                                        <p class="text-[10px] font-bold text-loyola uppercase tracking-wider">Calendario de Evaluaciones</p>
-                                        <span class="text-[9px] font-black uppercase tracking-wider text-neutral-500 bg-neutral-100 border border-neutral-200 px-1.5 py-0.5 rounded">Solo lectura</span>
-                                    </div>
+                                    <p class="text-[10px] font-bold text-loyola uppercase tracking-wider">Calendario de Evaluaciones</p>
                                     <h3 id="admin-calendar-month" class="font-black text-sm text-neutral-900 mt-0.5">{{ calendar_month }}</h3>
                                     <p class="text-[11px] text-neutral-500">Seleccione un día del calendario</p>
                                 </div>
                                 <div class="flex gap-1">
-                                    <button type="button" id="admin-calendar-prev" title="Mes anterior" aria-label="Mes anterior" class="h-7 w-7 rounded-lg border border-neutral-200 text-neutral-600 hover:border-loyola hover:text-loyola flex items-center justify-center transition"><i class="fa-solid fa-chevron-left text-[9px]"></i></button>
-                                    <button type="button" id="admin-calendar-next" title="Mes siguiente" aria-label="Mes siguiente" class="h-7 w-7 rounded-lg border border-neutral-200 text-neutral-600 hover:border-loyola hover:text-loyola flex items-center justify-center transition"><i class="fa-solid fa-chevron-right text-[9px]"></i></button>
+                                    <button type="button" id="admin-calendar-prev" title="Mes anterior" aria-label="Mes anterior" class="h-7 w-7 rounded-lg border border-neutral-200 text-neutral-600 hover:border-neutral-400 hover:text-neutral-900 flex items-center justify-center transition-colors"><i class="fa-solid fa-chevron-left text-[9px]"></i></button>
+                                    <button type="button" id="admin-calendar-next" title="Mes siguiente" aria-label="Mes siguiente" class="h-7 w-7 rounded-lg border border-neutral-200 text-neutral-600 hover:border-neutral-400 hover:text-neutral-900 flex items-center justify-center transition-colors"><i class="fa-solid fa-chevron-right text-[9px]"></i></button>
                                 </div>
                             </div>
 
@@ -340,14 +449,14 @@
                             <div id="admin-calendar-grid" class="grid grid-cols-7 gap-1 text-center text-xs"></div>
 
                             <div class="mt-4 border-t border-neutral-100 pt-4">
-                                <p class="text-[10px] font-black text-loyola uppercase tracking-widest mb-2">Próximos Exámenes</p>
+                                <p class="text-[10px] font-black text-neutral-700 uppercase tracking-widest mb-2.5">Próximos Exámenes</p>
                                 <div id="admin-upcoming-list" class="space-y-2">
                                     {% for exam in upcoming_exams %}
-                                    <div class="flex items-start gap-2 bg-neutral-50 p-2 rounded border border-neutral-200">
-                                        <div class="{% if exam.subject == 'Biología' %}bg-charcoal{% else %}bg-loyola{% endif %} text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm shrink-0">{{ exam.start_window|date:"d M"|upper }}</div>
+                                    <div class="flex items-start gap-2.5 bg-neutral-50 p-2.5 rounded-xl border border-neutral-200">
+                                        <div class="bg-neutral-200/80 text-neutral-800 text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">{{ exam.start_window|date:"d M"|upper }}</div>
                                         <div>
                                             <p class="text-xs font-bold text-neutral-900 leading-tight">{{ exam.title }}</p>
-                                            <p class="text-[10px] text-neutral-500 font-medium">{% if exam.section %}{{ exam.grade }} - Secciones {{ exam.section }}{% else %}{{ exam.grade }}{% endif %}</p>
+                                            <p class="text-[10px] text-neutral-500 font-medium mt-0.5">{% if exam.section %}{{ exam.grade }} - Secciones {{ exam.section }}{% else %}{{ exam.grade }}{% endif %}</p>
                                         </div>
                                     </div>
                                     {% empty %}
@@ -358,82 +467,89 @@
                         </div>
                     </div>
                 </div>
+
+                <div id="admin-institutional-vision" class="pt-6 border-t border-neutral-200/80">
+                    <div class="bg-white/80 border border-neutral-200/80 rounded-2xl px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <span class="loyola-institutional-pill inline-flex items-center px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-loyola text-white border border-loyola shrink-0">En todo amar y servir · Ad Majorem Dei Gloriam</span>
+                            <p class="text-xs text-neutral-600 font-medium leading-relaxed">Visión formativa Loyola Gumilla: excelencia académica, discernimiento integral y vocación de servicio a los demás.</p>
+                        </div>
+                    </div>
+                </div>
             </div>
         </section>
 
-        <section data-admin-panel="users" class="hidden px-8 py-6 max-w-7xl mx-auto space-y-6">
-            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-5">
+        <section data-admin-panel="users" class="hidden px-8 py-8 max-w-7xl mx-auto space-y-6">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-4">
                 <div>
                     <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Administración de acceso</p>
                     <h2 class="text-2xl font-black text-neutral-900 tracking-tight">Crear Usuario</h2>
                     <p class="text-xs text-neutral-500 font-medium mt-1">Registre docentes, asigne roles y prepare sus cargas académicas.</p>
                 </div>
-                <button type="button" onclick="showAdminView('home')" class="flex items-center gap-2 text-loyola text-xs font-bold hover:underline">
-                    <span class="font-mono text-lg font-black leading-none">&lt;</span> Volver al panel
-                </button>
+                <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5">«Dios está en los detalles»</blockquote>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <button type="button" data-action="user-new" class="bg-loyola hover:bg-red-800 text-white p-5 rounded-lg shadow-sm transition flex flex-col gap-3 text-left">
-                    <div class="h-10 w-10 rounded bg-white/20 flex items-center justify-center"><i class="fa-solid fa-user-plus"></i></div>
+                <button type="button" data-action="user-new" class="bg-loyola hover:bg-red-800 text-white p-5 rounded-2xl transition-colors flex flex-col gap-3 text-left">
+                    <div class="h-10 w-10 rounded-xl bg-white/15 flex items-center justify-center"><i class="fa-solid fa-user-plus"></i></div>
                     <div>
-                        <p class="text-sm font-bold uppercase tracking-wide">Nuevo usuario</p>
+                        <p class="text-sm font-bold tracking-tight">Nuevo usuario</p>
                         <p class="text-[11px] text-red-100 font-medium mt-1">Formulario de alta con rol y credenciales.</p>
                     </div>
                 </button>
-                <button type="button" data-action="user-list" class="bg-white border border-neutral-200 p-5 rounded-lg shadow-sm hover:border-neutral-400 transition flex flex-col gap-3 text-left">
-                    <div class="h-10 w-10 rounded bg-charcoal text-white flex items-center justify-center"><i class="fa-solid fa-users"></i></div>
+                <button type="button" data-action="user-list" class="bg-white border border-neutral-200 p-5 rounded-2xl hover:bg-neutral-50 hover:border-neutral-300 transition-colors flex flex-col gap-3 text-left">
+                    <div class="h-10 w-10 rounded-xl bg-charcoal text-white flex items-center justify-center"><i class="fa-solid fa-users"></i></div>
                     <div>
-                        <p class="text-sm font-bold text-neutral-900 uppercase tracking-wide">Usuarios registrados</p>
+                        <p class="text-sm font-bold text-neutral-900 tracking-tight">Usuarios registrados</p>
                         <p class="text-[11px] text-neutral-500 font-medium mt-1">Revise docentes, coordinadores y accesos.</p>
                     </div>
                 </button>
-                    <button type="button" data-action="workload-open" class="bg-white border border-neutral-200 p-5 rounded-lg shadow-sm hover:border-neutral-400 transition flex flex-col gap-3 text-left">
-                    <div class="h-10 w-10 rounded bg-neutral-100 text-neutral-900 flex items-center justify-center"><i class="fa-solid fa-chalkboard-user"></i></div>
+                <button type="button" data-action="workload-open" class="bg-white border border-neutral-200 p-5 rounded-2xl hover:bg-neutral-50 hover:border-neutral-300 transition-colors flex flex-col gap-3 text-left">
+                    <div class="h-10 w-10 rounded-xl bg-neutral-100 text-neutral-800 border border-neutral-200 flex items-center justify-center"><i class="fa-solid fa-chalkboard-user"></i></div>
                     <div>
-                        <p class="text-sm font-bold text-neutral-900 uppercase tracking-wide">Cargas académicas</p>
+                        <p class="text-sm font-bold text-neutral-900 tracking-tight">Cargas académicas</p>
                         <p class="text-[11px] text-neutral-500 font-medium mt-1">Relacione al docente con sus materias, años y secciones.</p>
                     </div>
                 </button>
             </div>
-            <div class="bg-white rounded-lg border border-neutral-200 shadow-sm p-5">
-                <p class="text-[10px] font-black text-loyola uppercase tracking-widest mb-3">Flujo recomendado</p>
+            <div class="bg-white rounded-2xl border border-neutral-200 p-5">
+                <p class="text-[10px] font-black text-neutral-700 uppercase tracking-widest mb-3">Flujo recomendado</p>
                 <ol class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-neutral-600 font-medium">
-                    <li class="bg-neutral-50 border border-neutral-200 rounded p-3"><span class="text-loyola font-black mr-2">01</span> Registre el usuario.</li>
-                    <li class="bg-neutral-50 border border-neutral-200 rounded p-3"><span class="text-loyola font-black mr-2">02</span> Asigne rol y carga.</li>
-                    <li class="bg-neutral-50 border border-neutral-200 rounded p-3"><span class="text-loyola font-black mr-2">03</span> Verifique el acceso.</li>
+                    <li class="bg-neutral-50 border border-neutral-200 rounded-xl p-3.5"><span class="text-loyola font-black mr-2">01</span> Registre el usuario.</li>
+                    <li class="bg-neutral-50 border border-neutral-200 rounded-xl p-3.5"><span class="text-loyola font-black mr-2">02</span> Asigne rol y carga.</li>
+                    <li class="bg-neutral-50 border border-neutral-200 rounded-xl p-3.5"><span class="text-loyola font-black mr-2">03</span> Verifique el acceso.</li>
                 </ol>
             </div>
         </section>
 
-        <section data-admin-panel="subjects" class="hidden px-8 py-6 max-w-7xl mx-auto space-y-6">
-            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-5">
+        <section data-admin-panel="subjects" class="hidden px-8 py-8 max-w-7xl mx-auto space-y-6">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-4">
                 <div>
                     <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Configuración académica</p>
                     <h2 class="text-2xl font-black text-neutral-900 tracking-tight">Gestionar Materias</h2>
                     <p class="text-xs text-neutral-500 font-medium mt-1">Materias evaluables por nivel, grado y sección.</p>
                 </div>
-                <div class="flex items-center gap-3">
-                    <button type="button" data-action="subject-new" class="bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3 py-2 rounded transition">Nueva materia</button>
-                    <button type="button" data-action="subject-list" class="bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-3 py-2 rounded transition">Ver materias</button>
-                    <button type="button" onclick="showAdminView('home')" class="flex items-center gap-2 text-loyola text-xs font-bold hover:underline">
-                        <span class="font-mono text-lg font-black leading-none">&lt;</span> Volver al panel
-                    </button>
+                <div class="flex flex-wrap items-center gap-3">
+                    <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5">«Dios está en los detalles»</blockquote>
+                    <div class="flex items-center gap-2">
+                        <button type="button" data-action="subject-new" class="bg-loyola hover:bg-red-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-colors">Nueva materia</button>
+                        <button type="button" data-action="subject-list" class="bg-white border border-neutral-300 hover:bg-neutral-50 text-neutral-800 text-xs font-bold px-3.5 py-2 rounded-lg transition-colors">Ver materias</button>
+                    </div>
                 </div>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 {% for level in academic_levels %}
-                <div class="bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">
+                <div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
                     <div class="bg-charcoal text-white px-4 py-3 flex items-center justify-between">
                         <h3 class="font-bold text-xs uppercase tracking-wide">{{ level.level }}</h3>
-                        <span class="text-[10px] text-neutral-400 font-bold">{{ level.grades|length }} grados</span>
+                        <span class="text-[10px] text-neutral-300 bg-neutral-800 border border-neutral-700 px-2 py-0.5 rounded-full font-semibold">{{ level.grades|length }} grados</span>
                     </div>
                     <div class="p-4 space-y-2">
                         {% for grade in level.grades %}
-                        <div class="flex items-center justify-between gap-3 bg-neutral-50 border border-neutral-200 rounded px-3 py-2">
-                            <span class="text-[11px] font-bold text-neutral-900">{{ grade.grade }}</span>
+                        <div class="flex items-center justify-between gap-3 bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5">
+                            <span class="text-xs font-bold text-neutral-900">{{ grade.grade }}</span>
                             <div class="flex items-center gap-1">
                                 {% for section in grade.sections %}
-                                <span class="w-6 h-6 rounded {% if section.subjects %}bg-loyola{% else %}bg-neutral-200 text-neutral-600{% endif %} text-white text-[10px] font-black flex items-center justify-center">{{ section.section }}</span>
+                                <span class="w-6 h-6 rounded-lg {% if section.subjects %}loyola-institutional-pill bg-loyola text-white border border-loyola{% else %}bg-neutral-100 text-neutral-600 border border-neutral-200{% endif %} text-[10px] font-bold flex items-center justify-center">{{ section.section }}</span>
                                 {% endfor %}
                             </div>
                         </div>
@@ -441,126 +557,120 @@
                     </div>
                 </div>
                 {% empty %}
-                <div class="bg-white p-5 rounded border border-neutral-200 text-xs text-neutral-500">No hay materias configuradas.</div>
+                <div class="bg-white p-5 rounded-2xl border border-neutral-200 text-xs text-neutral-500">No hay materias configuradas.</div>
                 {% endfor %}
             </div>
         </section>
 
-        <section data-admin-panel="periods" class="hidden px-8 py-6 max-w-7xl mx-auto space-y-6">
-            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-5">
+        <section data-admin-panel="periods" class="hidden px-8 py-8 max-w-7xl mx-auto space-y-6">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-4">
                 <div>
                     <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Calendario institucional</p>
                     <h2 class="text-2xl font-black text-neutral-900 tracking-tight">Control de Lapsos</h2>
                     <p class="text-xs text-neutral-500 font-medium mt-1">Apertura, seguimiento y cierre de notas por lapso.</p>
                 </div>
-                <button type="button" onclick="showAdminView('home')" class="flex items-center gap-2 text-loyola text-xs font-bold hover:underline">
-                    <span class="font-mono text-lg font-black leading-none">&lt;</span> Volver al panel
-                </button>
+                <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5">«Dios está en los detalles»</blockquote>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div class="bg-white border border-neutral-200 rounded-lg p-5 shadow-sm border-t-4 border-t-loyola">
+                <div class="bg-white border border-neutral-200 rounded-2xl p-5 border-t-4 border-t-loyola">
                     <p class="text-[10px] font-black text-loyola uppercase tracking-widest">Lapso 01</p>
                     <p class="text-lg font-black text-neutral-900 mt-2">Primer Lapso</p>
                     <p class="text-[11px] text-neutral-500 font-medium mt-1">2026-2027 · Activo</p>
-                    <button type="button" data-action="period-edit" data-id="p1" class="mt-4 inline-flex text-xs font-bold text-loyola hover:underline">Configurar evaluaciones <i class="fa-solid fa-chevron-right text-[8px] ml-1"></i></button>
+                    <button type="button" data-action="period-edit" data-id="p1" class="mt-4 inline-flex items-center text-xs font-bold text-loyola hover:underline">Configurar evaluaciones <i class="fa-solid fa-chevron-right text-[8px] ml-1"></i></button>
                 </div>
-                <div class="bg-white border border-neutral-200 rounded-lg p-5 shadow-sm border-t-4 border-t-neutral-300">
+                <div class="bg-white border border-neutral-200 rounded-2xl p-5 border-t-4 border-t-neutral-300">
                     <p class="text-[10px] font-black text-neutral-500 uppercase tracking-widest">Lapso 02</p>
                     <p class="text-lg font-black text-neutral-900 mt-2">Segundo Lapso</p>
                     <p class="text-[11px] text-neutral-500 font-medium mt-1">2026-2027 · Programado</p>
-                    <button type="button" data-action="period-edit" data-id="p2" class="mt-4 inline-flex text-xs font-bold text-loyola hover:underline">Configurar evaluaciones <i class="fa-solid fa-chevron-right text-[8px] ml-1"></i></button>
+                    <button type="button" data-action="period-edit" data-id="p2" class="mt-4 inline-flex items-center text-xs font-bold text-loyola hover:underline">Configurar evaluaciones <i class="fa-solid fa-chevron-right text-[8px] ml-1"></i></button>
                 </div>
-                <div class="bg-white border border-neutral-200 rounded-lg p-5 shadow-sm border-t-4 border-t-neutral-300">
+                <div class="bg-white border border-neutral-200 rounded-2xl p-5 border-t-4 border-t-neutral-300">
                     <p class="text-[10px] font-black text-neutral-500 uppercase tracking-widest">Lapso 03</p>
                     <p class="text-lg font-black text-neutral-900 mt-2">Tercer Lapso</p>
                     <p class="text-[11px] text-neutral-500 font-medium mt-1">2026-2027 · Programado</p>
-                    <button type="button" data-action="period-edit" data-id="p3" class="mt-4 inline-flex text-xs font-bold text-loyola hover:underline">Configurar evaluaciones <i class="fa-solid fa-chevron-right text-[8px] ml-1"></i></button>
+                    <button type="button" data-action="period-edit" data-id="p3" class="mt-4 inline-flex items-center text-xs font-bold text-loyola hover:underline">Configurar evaluaciones <i class="fa-solid fa-chevron-right text-[8px] ml-1"></i></button>
                 </div>
             </div>
-            <div class="bg-charcoal rounded-lg p-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="bg-charcoal rounded-2xl p-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <p class="text-[10px] font-black text-loyola uppercase tracking-widest">Cierre de notas</p>
+                    <p class="text-[10px] font-black text-neutral-400 uppercase tracking-widest">Cierre de notas</p>
                     <p class="text-sm font-bold mt-1">Bloquee la edición cuando finalice el lapso.</p>
                 </div>
-                <button type="button" data-action="period-close" class="bg-loyola hover:bg-red-800 text-white text-xs font-bold px-4 py-2 rounded transition">Administrar cierre</button>
+                <button type="button" data-action="period-close" class="bg-loyola hover:bg-red-800 text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors">Administrar cierre</button>
             </div>
         </section>
 
-        <section data-admin-panel="roster" class="hidden px-8 py-6 max-w-7xl mx-auto space-y-6">
-            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-5">
+        <section data-admin-panel="roster" class="hidden px-8 py-8 max-w-7xl mx-auto space-y-6">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-4">
                 <div>
                     <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Control de identidad</p>
                     <h2 class="text-2xl font-black text-neutral-900 tracking-tight">Padrón de Cédulas</h2>
                     <p class="text-xs text-neutral-500 font-medium mt-1">Verifique cédulas asignadas y accesos estudiantiles.</p>
                 </div>
-                <button type="button" onclick="showAdminView('home')" class="flex items-center gap-2 text-loyola text-xs font-bold hover:underline">
-                    <span class="font-mono text-lg font-black leading-none">&lt;</span> Volver al panel
-                </button>
+                <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5">«Dios está en los detalles»</blockquote>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div class="bg-loyola text-white p-5 rounded-lg shadow-sm">
-                    <p class="text-[11px] text-red-100 font-bold uppercase tracking-widest">Estudiantes registrados</p>
-                    <p id="admin-roster-students-count" class="text-4xl font-black mt-2">{{ student_count }}</p>
+                <div class="bg-white border border-neutral-200 p-5 rounded-2xl">
+                    <p class="text-[10px] text-neutral-500 font-bold uppercase tracking-wider">Estudiantes registrados</p>
+                    <p id="admin-roster-students-count" class="text-3xl font-black text-neutral-900 mt-1.5">{{ student_count }}</p>
                 </div>
-                <div class="bg-white border border-neutral-200 p-5 rounded-lg shadow-sm">
-                    <p class="text-[11px] text-neutral-500 font-bold uppercase tracking-widest">Grupos académicos</p>
-                    <p id="admin-roster-groups-count" class="text-4xl font-black text-neutral-900 mt-2">{{ directory_groups|length }}</p>
+                <div class="bg-white border border-neutral-200 p-5 rounded-2xl">
+                    <p class="text-[10px] text-neutral-500 font-bold uppercase tracking-wider">Grupos académicos</p>
+                    <p id="admin-roster-groups-count" class="text-3xl font-black text-neutral-900 mt-1.5">{{ directory_groups|length }}</p>
                 </div>
-                <div class="bg-white border border-neutral-200 p-5 rounded-lg shadow-sm">
-                    <p class="text-[11px] text-neutral-500 font-bold uppercase tracking-widest">Evaluaciones activas</p>
-                    <p id="admin-roster-exams-count" class="text-4xl font-black text-neutral-900 mt-2">{{ exam_count }}</p>
+                <div class="bg-white border border-neutral-200 p-5 rounded-2xl">
+                    <p class="text-[10px] text-neutral-500 font-bold uppercase tracking-wider">Evaluaciones activas</p>
+                    <p id="admin-roster-exams-count" class="text-3xl font-black text-loyola mt-1.5">{{ exam_count }}</p>
                 </div>
             </div>
-            <div class="bg-white rounded-lg border border-neutral-200 shadow-sm p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="bg-white rounded-2xl border border-neutral-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <p class="text-sm font-bold text-neutral-900">Padrón completo</p>
                     <p class="text-[11px] text-neutral-500 font-medium mt-1">Consulte y edite la cédula de cada estudiante.</p>
                 </div>
-                <button type="button" data-action="roster-open" class="bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-4 py-2 rounded transition">Abrir padrón</button>
+                <div class="flex items-center gap-2">
+                    <a href="{% url 'assessments:roster' %}" class="bg-white border border-neutral-300 hover:bg-neutral-50 text-neutral-800 text-xs font-bold px-3.5 py-2 rounded-lg transition-colors">Nómina por sección</a>
+                    <button type="button" data-action="roster-open" class="bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors">Abrir padrón</button>
+                </div>
             </div>
         </section>
 
-        <section data-admin-panel="evaluations" class="hidden px-8 py-6 max-w-7xl mx-auto space-y-6">
-            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-5">
+        <section data-admin-panel="evaluations" class="hidden px-8 py-8 max-w-7xl mx-auto space-y-6">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-4">
                 <div>
                     <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Seguimiento académico</p>
                     <h2 class="text-2xl font-black text-neutral-900 tracking-tight">Evaluaciones</h2>
                     <p class="text-xs text-neutral-500 font-medium mt-1">{{ calendar_month }} · Programación y seguimiento.</p>
                 </div>
-                <div class="flex items-center gap-3">
-                    <button type="button" disabled class="bg-loyola text-white text-xs font-bold px-3 py-2 rounded cursor-not-allowed">Solo lectura</button>
-                    <button type="button" onclick="showAdminView('home')" class="flex items-center gap-2 text-loyola text-xs font-bold hover:underline">
-                        <span class="font-mono text-lg font-black leading-none">&lt;</span> Volver al panel
-                    </button>
-                </div>
+                <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5">«Dios está en los detalles»</blockquote>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div class="lg:col-span-8 bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">
-                    <div class="bg-charcoal text-white px-4 py-3">
+                <div class="lg:col-span-8 bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+                    <div class="bg-charcoal text-white px-5 py-3.5">
                         <p class="text-xs font-bold uppercase tracking-wide">Próximas evaluaciones</p>
                     </div>
                     <div id="admin-evaluation-upcoming-list" class="p-4 space-y-2">
                         {% for exam in upcoming_exams %}
-                        <div class="flex items-center justify-between gap-3 bg-neutral-50 border border-neutral-200 rounded p-3">
+                        <div class="flex items-center justify-between gap-3 bg-neutral-50 border border-neutral-200 rounded-xl p-3">
                             <div class="flex items-center gap-3">
-                                <span class="bg-loyola text-white text-[10px] font-black px-2 py-1 rounded shadow-sm">{{ exam.start_window|date:"d M"|upper }}</span>
+                                <span class="bg-neutral-200/80 text-neutral-800 text-[10px] font-bold px-2.5 py-1 rounded-full">{{ exam.start_window|date:"d M"|upper }}</span>
                                 <div>
                                     <p class="text-xs font-bold text-neutral-900">{{ exam.title }}</p>
                                     <p class="text-[10px] text-neutral-500 font-medium">{% if exam.section %}{{ exam.grade }} - Secciones {{ exam.section }}{% else %}{{ exam.grade }}{% endif %} · {{ exam.creator.get_full_name }}</p>
                                 </div>
                             </div>
-                            <button type="button" data-action="evaluation-open-title" data-title="{{ exam.title|escapejs }}" class="text-loyola text-[11px] font-bold hover:underline">Abrir</button>
+                            <button type="button" data-action="evaluation-open-title" data-title="{{ exam.title|escapejs }}" class="text-loyola text-xs font-bold hover:underline">Abrir</button>
                         </div>
                         {% empty %}
                         <div class="text-xs text-neutral-500">No hay exámenes programados.</div>
                         {% endfor %}
                     </div>
                 </div>
-                <div class="lg:col-span-4 bg-white rounded-lg border border-neutral-200 shadow-sm p-5 space-y-3">
-                    <p class="text-[10px] font-black text-loyola uppercase tracking-widest">Accesos rápidos</p>
-                    <button type="button" data-action="evaluation-filter-all" class="w-full flex items-center justify-between bg-neutral-50 border border-neutral-200 rounded px-3 py-2 text-xs font-bold text-neutral-900 hover:border-loyola transition">Todas las evaluaciones <i class="fa-solid fa-chevron-right text-loyola text-[8px]"></i></button>
-                    <button type="button" data-action="evaluation-filter-active" class="w-full flex items-center justify-between bg-neutral-50 border border-neutral-200 rounded px-3 py-2 text-xs font-bold text-neutral-900 hover:border-loyola transition">Evaluaciones vigentes <i class="fa-solid fa-chevron-right text-loyola text-[8px]"></i></button>
-                    <button type="button" data-action="calendar-open" class="w-full flex items-center justify-between bg-neutral-50 border border-neutral-200 rounded px-3 py-2 text-xs font-bold text-neutral-900 hover:border-loyola transition">Calendario general <i class="fa-solid fa-chevron-right text-loyola text-[8px]"></i></button>
+                <div class="lg:col-span-4 bg-white rounded-2xl border border-neutral-200 p-5 space-y-3">
+                    <p class="text-[10px] font-black text-neutral-700 uppercase tracking-widest">Accesos rápidos</p>
+                    <button type="button" data-action="evaluation-filter-all" class="w-full flex items-center justify-between bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-neutral-900 hover:border-neutral-400 transition-colors">Todas las evaluaciones <i class="fa-solid fa-chevron-right text-loyola text-[8px]"></i></button>
+                    <button type="button" data-action="evaluation-filter-active" class="w-full flex items-center justify-between bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-neutral-900 hover:border-neutral-400 transition-colors">Evaluaciones vigentes <i class="fa-solid fa-chevron-right text-loyola text-[8px]"></i></button>
+                    <button type="button" data-action="calendar-open" class="w-full flex items-center justify-between bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-neutral-900 hover:border-neutral-400 transition-colors">Calendario general <i class="fa-solid fa-chevron-right text-loyola text-[8px]"></i></button>
                 </div>
             </div>
         </section>
@@ -574,13 +684,29 @@
          data-user-delete-url="{% url 'assessments:admin_user_delete' 0 %}"
          data-subjects-list-url="{% url 'assessments:admin_subjects_list' %}"
          data-subject-save-url="{% url 'assessments:admin_subject_save' %}"
-         data-subject-delete-url="{% url 'assessments:admin_subject_delete' 0 %}"></div>
+         data-subject-delete-url="{% url 'assessments:admin_subject_delete' 0 %}"
+         data-students-list-url="{% url 'assessments:admin_students_list' %}"
+         data-student-save-url="{% url 'assessments:admin_student_save' %}"
+         data-student-delete-url="{% url 'assessments:admin_student_delete' 0 %}"></div>
     {{ admin_portal_data|json_script:"admin-portal-data" }}
     {{ academic_levels|json_script:"admin-academic-levels" }}
     {{ admin_calendar_events|json_script:"admin-calendar-data" }}
     {{ admin_calendar_today|json_script:"admin-calendar-today" }}
-    <script src="{% static 'js/admin_mock_crud.js' %}"></script>
+    <script src="{% static 'js/admin_mock_crud.js' %}?v=20261210d"></script>
     <script>
+        (function initAdminHomeGreeting() {
+            const el = document.getElementById('admin-greeting-text');
+            if (!el) return;
+            const rawName = (el.getAttribute('data-admin-name') || '').trim();
+            const firstName = rawName.split(/\s+/)[0] || rawName;
+            const hour = new Date().getHours();
+            const prefix = hour >= 5 && hour < 12
+                ? 'Hola, buenos días'
+                : hour >= 12 && hour < 19
+                    ? 'Hola, buenas tardes'
+                    : 'Hola, buenas noches';
+            el.textContent = firstName ? (prefix + ', ' + firstName + '.') : (prefix + '.');
+        })();
         const ADMIN_VIEWS = ['home', 'users', 'subjects', 'periods', 'roster', 'evaluations'];
         const ADMIN_LABELS = {
             home: 'Inicio',
@@ -590,6 +716,28 @@
             roster: 'Padrón de Cédulas',
             evaluations: 'Evaluaciones'
         };
+
+        (function initMobileSidebarToggle() {
+            const toggle = document.getElementById('portal-sidebar-toggle');
+            if (!toggle) return;
+            const closeSidebar = function () {
+                document.body.classList.remove('portal-sidebar-open');
+                toggle.setAttribute('aria-expanded', 'false');
+            };
+            toggle.addEventListener('click', function (event) {
+                event.stopPropagation();
+                const open = document.body.classList.toggle('portal-sidebar-open');
+                toggle.setAttribute('aria-expanded', String(open));
+            });
+            document.addEventListener('click', function (event) {
+                if (document.body.classList.contains('portal-sidebar-open') && !event.target.closest('#portal-sidebar-toggle')) {
+                    closeSidebar();
+                }
+            });
+            window.addEventListener('resize', function () {
+                if (window.innerWidth >= 768) closeSidebar();
+            });
+        })();
 
         function closeAccordion(panel) {
             panel.classList.add('hidden');
@@ -626,10 +774,211 @@
             }
         }
 
-        function viewFromLocation() {
-            const hash = window.location.hash.replace('#', '');
-            return ADMIN_VIEWS.indexOf(hash) >= 0 ? hash : 'home';
+        function viewFromHash(hashStr) {
+            const clean = String(hashStr || '').replace(/^#/, '');
+            return ADMIN_VIEWS.indexOf(clean) >= 0 ? clean : 'home';
         }
+
+        function viewFromLocation() {
+            return viewFromHash(window.location.hash);
+        }
+
+        const adminNavHistory = (function () {
+            const key = 'portalNavHistory:admin';
+            const stateKey = 'portalNavIndex:admin';
+            const backBtn = document.getElementById('portal-nav-back');
+            const forwardBtn = document.getElementById('portal-nav-forward');
+
+            try {
+                sessionStorage.removeItem('portalNavHistory');
+                sessionStorage.removeItem('portalNavIndex');
+            } catch (_) {}
+
+            function isAdminPermittedUrl(rawHref) {
+                if (!rawHref) return false;
+                try {
+                    const parsed = new URL(rawHref, window.location.origin);
+                    if (parsed.origin !== window.location.origin) return false;
+                    const p = parsed.pathname || '/';
+                    if (p.indexOf('/login') === 0 || p.indexOf('/logout') === 0 || p.indexOf('/educator') === 0) {
+                        return false;
+                    }
+                    return (
+                        p === '/' ||
+                        p === '/supervision' ||
+                        p.indexOf('/supervision/') === 0 ||
+                        p === '/roster' ||
+                        p.indexOf('/roster/') === 0
+                    );
+                } catch (_) {
+                    return false;
+                }
+            }
+
+            function sanitizeStack(items) {
+                const out = [];
+                (Array.isArray(items) ? items : []).forEach(function (item) {
+                    if (typeof item !== 'string' || !isAdminPermittedUrl(item)) return;
+                    const normalized = new URL(item, window.location.origin).href;
+                    if (out[out.length - 1] !== normalized) {
+                        out.push(normalized);
+                    }
+                });
+                return out;
+            }
+
+            function readStack() {
+                try {
+                    const parsed = JSON.parse(sessionStorage.getItem(key) || '[]');
+                    return sanitizeStack(parsed);
+                } catch (_) {
+                    return [];
+                }
+            }
+
+            function writeStack(nextStack, nextIdx) {
+                let trimmed = sanitizeStack(nextStack);
+                let adjIdx = Math.min(Math.max(0, nextIdx), Math.max(0, trimmed.length - 1));
+                if (trimmed.length > 50) {
+                    const drop = trimmed.length - 50;
+                    trimmed = trimmed.slice(drop);
+                    adjIdx = Math.max(0, adjIdx - drop);
+                }
+                try {
+                    sessionStorage.setItem(key, JSON.stringify(trimmed));
+                    sessionStorage.setItem(stateKey, String(adjIdx));
+                } catch (_) {}
+                return { stack: trimmed, idx: adjIdx };
+            }
+
+            document.addEventListener('submit', function (event) {
+                const form = event.target;
+                if (form && form.action && form.action.indexOf('/logout') >= 0) {
+                    try {
+                        sessionStorage.removeItem(key);
+                        sessionStorage.removeItem(stateKey);
+                    } catch (_) {}
+                }
+            });
+
+            let stack = readStack();
+            let idx = Number(sessionStorage.getItem(stateKey));
+            const initialUrl = window.location.href;
+
+            if (Number.isFinite(idx) && idx >= 0 && idx < stack.length && stack[idx] === initialUrl) {
+                /* keep restored index */
+            } else {
+                if (stack.length && Number.isFinite(idx) && idx >= 0 && idx < stack.length) {
+                    stack = stack.slice(0, idx + 1);
+                }
+                if (stack[stack.length - 1] !== initialUrl) {
+                    stack.push(initialUrl);
+                }
+                idx = stack.length - 1;
+                const saved = writeStack(stack, idx);
+                stack = saved.stack;
+                idx = saved.idx;
+            }
+
+            function isSubViewActive() {
+                const rawHash = window.location.hash.replace(/^#/, '');
+                return rawHash !== '' && rawHash !== 'home';
+            }
+
+            function syncButtons() {
+                if (backBtn) {
+                    backBtn.disabled = idx <= 0 && !isSubViewActive();
+                }
+                if (forwardBtn) {
+                    forwardBtn.disabled = idx >= stack.length - 1;
+                }
+            }
+
+            function applyInPageUrl(targetHref) {
+                try {
+                    const target = new URL(targetHref, window.location.origin);
+                    if (target.origin === window.location.origin && target.pathname === window.location.pathname) {
+                        const hashName = target.hash.replace(/^#/, '');
+                        window.history.replaceState({ adminView: viewFromHash(hashName), directoryOpen: hashName === 'directory' }, '', target.href);
+                        if (hashName === 'directory') {
+                            openAdminDirectory(false);
+                        } else {
+                            setDirectoryOpen(false);
+                            showAdminView(viewFromHash(hashName), false);
+                        }
+                        syncButtons();
+                        return true;
+                    }
+                } catch (_) {}
+                return false;
+            }
+
+            if (backBtn) {
+                backBtn.addEventListener('click', function () {
+                    stack = readStack();
+                    if (idx > stack.length - 1) idx = Math.max(0, stack.length - 1);
+                    if (idx > 0) {
+                        idx -= 1;
+                        const saved = writeStack(stack, idx);
+                        stack = saved.stack;
+                        idx = saved.idx;
+                        if (!applyInPageUrl(stack[idx])) {
+                            window.location.href = isAdminPermittedUrl(stack[idx]) ? stack[idx] : '/supervision/';
+                        }
+                        return;
+                    }
+                    if (isSubViewActive()) {
+                        const homeHref = new URL('#home', window.location.href).href;
+                        stack = [homeHref].concat(stack);
+                        idx = 0;
+                        const saved = writeStack(stack, idx);
+                        stack = saved.stack;
+                        idx = saved.idx;
+                        applyInPageUrl(homeHref);
+                    }
+                });
+            }
+
+            if (forwardBtn) {
+                forwardBtn.addEventListener('click', function () {
+                    stack = readStack();
+                    if (idx >= stack.length - 1) return;
+                    idx += 1;
+                    const saved = writeStack(stack, idx);
+                    stack = saved.stack;
+                    idx = saved.idx;
+                    if (!applyInPageUrl(stack[idx])) {
+                        window.location.href = isAdminPermittedUrl(stack[idx]) ? stack[idx] : '/supervision/';
+                    }
+                });
+            }
+
+            return {
+                push: function (nextHref) {
+                    const resolved = new URL(nextHref || window.location.href, window.location.origin).href;
+                    if (!isAdminPermittedUrl(resolved)) return;
+                    if (stack[idx] !== resolved) {
+                        stack = stack.slice(0, idx + 1);
+                        stack.push(resolved);
+                        idx = stack.length - 1;
+                        const saved = writeStack(stack, idx);
+                        stack = saved.stack;
+                        idx = saved.idx;
+                    }
+                    syncButtons();
+                },
+                onPopState: function () {
+                    const nowHref = window.location.href;
+                    const matchIdx = stack.lastIndexOf(nowHref);
+                    if (matchIdx >= 0) {
+                        idx = matchIdx;
+                        writeStack(stack, idx);
+                    }
+                    syncButtons();
+                },
+                sync: syncButtons
+            };
+        })();
 
         function showAdminView(viewId, pushState) {
             const view = ADMIN_VIEWS.indexOf(viewId) >= 0 ? viewId : 'home';
@@ -651,6 +1000,9 @@
             }
             if (pushState !== false) {
                 window.history.pushState({ adminView: view, directoryOpen: false }, '', '#' + view);
+                adminNavHistory.push(window.location.href);
+            } else {
+                adminNavHistory.sync();
             }
             const main = document.querySelector('main');
             if (main) {
@@ -672,12 +1024,19 @@
         function openAdminDirectory(pushState) {
             showAdminView('home', false);
             setDirectoryOpen(true);
+            document.querySelectorAll('aside [data-admin-view]').forEach(function (link) {
+                const active = link.dataset.adminView === 'directory';
+                link.classList.toggle('active', active);
+            });
             const breadcrumb = document.getElementById('admin-breadcrumb');
             if (breadcrumb) {
                 breadcrumb.textContent = 'Directorio Académico';
             }
             if (pushState !== false) {
                 window.history.pushState({ adminView: 'home', directoryOpen: true }, '', '#directory');
+                adminNavHistory.push(window.location.href);
+            } else {
+                adminNavHistory.sync();
             }
             const content = document.getElementById('master-levels');
             if (content) {
@@ -693,11 +1052,15 @@
             const directoryOpen = Boolean(state.directoryOpen || window.location.hash === '#directory');
             setDirectoryOpen(directoryOpen);
             if (directoryOpen) {
+                document.querySelectorAll('aside [data-admin-view]').forEach(function (link) {
+                    link.classList.toggle('active', link.dataset.adminView === 'directory');
+                });
                 const breadcrumb = document.getElementById('admin-breadcrumb');
                 if (breadcrumb) {
                     breadcrumb.textContent = 'Directorio Académico';
                 }
             }
+            adminNavHistory.onPopState();
         });
 
         document.addEventListener('click', function (event) {

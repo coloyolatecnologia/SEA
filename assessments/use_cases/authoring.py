@@ -77,7 +77,7 @@ def _section_for_question(exam, question_data):
 
 
 def _subject_catalog():
-    names = set(Subject.objects.values_list("name", flat=True))
+    names = set(Subject.objects.filter(is_archived=False).values_list("name", flat=True))
     return names or set(SUBJECT_NAMES)
 
 
@@ -393,7 +393,7 @@ def deploy_exam_to_sections(*, exam, educator, sections):
             )
             _replace_questions(cloned, questions_payload)
             eligible_students = Student.objects.filter(
-                grade=norm_grade, section=norm_section
+                grade=norm_grade, section=norm_section, is_archived=False
             ).exclude(id_number__isnull=True).exclude(id_number="")[:36]
             ExamList.objects.bulk_create(
                 [ExamList(exam=cloned, cedula=stu) for stu in eligible_students],
@@ -479,7 +479,7 @@ def deploy_exam_to_sections(*, exam, educator, sections):
             )
             _replace_questions(cloned, questions_payload)
             eligible_students = Student.objects.filter(
-                grade=norm_grade, section=norm_section
+                grade=norm_grade, section=norm_section, is_archived=False
             ).exclude(id_number__isnull=True).exclude(id_number="")[:36]
             ExamList.objects.bulk_create(
                 [ExamList(exam=cloned, cedula=stu) for stu in eligible_students],

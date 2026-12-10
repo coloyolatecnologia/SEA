@@ -1,8 +1,9 @@
 {% load l10n %}
-<section id="view-evaluations" class="view-section p-8 max-w-7xl mx-auto space-y-6" data-default-subject="{{ available_subjects.0|default:'' }}" data-server-filtered="{% if history_server_filtered %}true{% else %}false{% endif %}" data-initial-grade="{{ eval_grade_filter|default:'' }}" data-initial-section="{{ eval_section_filter|default:'' }}">
+<section id="view-evaluations" class="view-section w-full min-w-0 box-border p-8 max-w-7xl mx-auto space-y-6" data-default-subject="{{ available_subjects.0|default:'' }}" data-server-filtered="{% if history_server_filtered %}true{% else %}false{% endif %}" data-initial-grade="{{ eval_grade_filter|default:'' }}" data-initial-section="{{ eval_section_filter|default:'' }}">
     <div class="flex flex-wrap items-center justify-between border-b border-neutral-200 pb-4 gap-4">
         <div>
             <h2 class="text-2xl font-black text-neutral-900" id="eval-section-heading">{% if eval_grade_filter or eval_section_filter %}Evaluaciones · {{ eval_grade_filter|default:"Todos los años" }}{% if eval_section_filter %} - Sección {{ eval_section_filter }}{% endif %}{% else %}Evaluaciones{% endif %}</h2>
+            <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-1.5">«Dios está en los detalles»</blockquote>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -247,7 +248,7 @@
                                             {% if question.auto_graded and question.is_correct %}
                                                 <span class="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold">Correcta</span>
                                             {% elif question.auto_graded %}
-                                                <span class="rounded-full bg-red-100 text-red-800 border border-red-300 px-2 py-0.5 text-[10px] font-bold">Incorrecta</span>
+                                                <span class="loyola-institutional-pill loyola-status-pill-pending rounded-full bg-loyola text-white border border-loyola px-2 py-0.5 text-[10px] font-bold">Incorrecta</span>
                                             {% else %}
                                                 <span class="rounded-full bg-neutral-200 text-neutral-800 px-2 py-0.5 text-[10px] font-bold">Calificación manual</span>
                                             {% endif %}

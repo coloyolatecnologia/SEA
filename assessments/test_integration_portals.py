@@ -81,7 +81,18 @@ class PortalsIntegrationTestCase(TestCase):
         self.client.force_login(self.admin_user)
         response = self.client.get(reverse("assessments:supervision"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Panel de Control")
+        self.assertContains(response, '<h2 class="text-2xl font-black text-neutral-900 tracking-tight">Inicio</h2>')
+        self.assertNotContains(response, "Supervisión Institucional")
+        self.assertNotContains(response, "Panel de Control")
+        self.assertNotContains(response, "#faeae8")
+        self.assertContains(response, "loyola-institutional-pill")
+        html = response.content.decode("utf-8")
+        self.assertLess(html.index('id="admin-home-hero"'), html.index('id="admin-calendar-panel"'))
+        self.assertLess(html.index('id="admin-calendar-panel"'), html.index('id="admin-institutional-vision"'))
+        self.assertLess(html.index('id="admin-calendar-panel"'), html.index("Ad Majorem Dei Gloriam"))
+        login_response = self.client_class().get(reverse("assessments:login"))
+        self.assertEqual(login_response.status_code, 200)
+        self.assertNotContains(login_response, "Sólo acceso institucional")
         self.assertContains(response, "Directorio Académico")
         self.assertContains(response, "Calendario de Evaluaciones")
         self.assertContains(response, "Próximos Exámenes")
@@ -100,7 +111,11 @@ class PortalsIntegrationTestCase(TestCase):
         self.assertContains(response, 'data-admin-panel="roster" class="hidden')
         self.assertContains(response, 'data-admin-panel="evaluations" class="hidden')
         self.assertContains(response, 'data-admin-view="directory"')
-        self.assertContains(response, "&lt;")
+        self.assertContains(response, 'id="portal-nav-back"')
+        self.assertContains(response, 'id="portal-nav-forward"')
+        self.assertContains(response, "portal-nav-arrow")
+        self.assertNotContains(response, "Volver al panel")
+        self.assertNotContains(response, "Solo lectura")
         self.assertNotContains(response, "navigateAdminHistory")
         self.assertNotContains(response, 'title="Retroceder"')
         self.assertNotContains(response, 'title="Avanzar"')
@@ -505,7 +520,9 @@ class PortalsIntegrationTestCase(TestCase):
         response = self.client.get(reverse("assessments:roster"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Portal Docente")
-        self.assertContains(response, 'href="/"')
+        self.assertContains(response, 'id="portal-nav-back"')
+        self.assertContains(response, 'data-fallback-url="/educator/"')
+        self.assertNotContains(response, "Volver al panel")
         self.assertNotContains(response, 'href="/supervision/"')
         self.assertContains(response, "Seleccione un año")
         self.assertContains(response, "Seleccione una sección")
@@ -1092,3 +1109,258 @@ class PortalsIntegrationTestCase(TestCase):
             reverse("assessments:exam_monitor_api", args=[exam.pk])
         )
         self.assertEqual(response.status_code, 403)
+
+    def test_admin_user_save_enforces_eight_char_password(self):
+        self.client.force_login(self.admin_user)
+        short_create = self.client.post(
+            reverse("assessments:admin_user_save"),
+            data=json.dumps(
+                {
+                    "name": "Docente Clave Corta",
+                    "email": "corta@test.com",
+                    "password": "short",
+                    "role": "Docente",
+                    "status": "Activo",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(short_create.status_code, 400)
+        self.assertIn("8 caracteres", short_create.json().get("error", ""))
+        self.assertFalse(User.objects.filter(email="corta@test.com").exists())
+
+        valid_create = self.client.post(
+            reverse("assessments:admin_user_save"),
+            data=json.dumps(
+                {
+                    "name": "Docente Clave Valida",
+                    "email": "valida@test.com",
+                    "password": "claveSegura8",
+                    "role": "Docente",
+                    "status": "Activo",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(valid_create.status_code, 200)
+        created_user = User.objects.get(email="valida@test.com")
+        self.assertTrue(created_user.check_password("claveSegura8"))
+
+        short_edit = self.client.post(
+            reverse("assessments:admin_user_save"),
+            data=json.dumps(
+                {
+                    "user_id": created_user.pk,
+                    "name": "Docente Clave Valida",
+                    "email": "valida@test.com",
+                    "password": "1234567",
+                    "role": "Docente",
+                    "status": "Activo",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(short_edit.status_code, 400)
+        self.assertIn("8 caracteres", short_edit.json().get("error", ""))
+        created_user.refresh_from_db()
+        self.assertTrue(created_user.check_password("claveSegura8"))
+
+        blank_pw_edit = self.client.post(
+            reverse("assessments:admin_user_save"),
+            data=json.dumps(
+                {
+                    "user_id": created_user.pk,
+                    "name": "Docente Renombrado",
+                    "email": "valida@test.com",
+                    "password": "",
+                    "role": "Docente",
+                    "status": "Activo",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(blank_pw_edit.status_code, 200)
+        created_user.refresh_from_db()
+        self.assertEqual(created_user.first_name, "Docente")
+        self.assertTrue(created_user.check_password("claveSegura8"))
+
+    def test_admin_delete_actions_hide_from_views_without_hard_deleting_db_rows(self):
+        subject = Subject.objects.create(
+            name="Robótica", slug="robotica", level="Educación Secundaria"
+        )
+        now = timezone.now()
+        Exam.objects.create(
+            creator=self.educator_user,
+            title="Examen Robótica",
+            subject="Robótica",
+            grade="4to Año",
+            section="A",
+            start_window=now,
+            end_window=now + timezone.timedelta(hours=1),
+            duration_minutes=30,
+        )
+        self.client.force_login(self.admin_user)
+
+        del_user_resp = self.client.post(
+            reverse("assessments:admin_user_delete", args=[self.educator_user.pk]),
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(del_user_resp.status_code, 200)
+        self.educator_user.refresh_from_db()
+        self.assertTrue(self.educator_user.is_archived)
+        self.assertFalse(self.educator_user.is_active)
+        self.assertTrue(User.objects.filter(pk=self.educator_user.pk).exists())
+
+        del_subj_resp = self.client.post(
+            reverse("assessments:admin_subject_delete", args=[subject.pk]),
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(del_subj_resp.status_code, 200)
+        subject.refresh_from_db()
+        self.assertTrue(subject.is_archived)
+        self.assertTrue(Subject.objects.filter(pk=subject.pk).exists())
+
+        dash_resp = self.client.get(reverse("assessments:supervision"))
+        self.assertEqual(dash_resp.status_code, 200)
+        portal_data = dash_resp.context["admin_portal_data"]
+        visible_emails = [u["email"] for u in portal_data["users"]]
+        visible_subjects = [s["name"] for s in portal_data["subjects"]]
+        self.assertNotIn(self.educator_user.email, visible_emails)
+        self.assertNotIn("Robótica", visible_subjects)
+
+        del_stu_resp = self.client.post(
+            reverse("assessments:student_delete", args=[self.student.pk])
+        )
+        self.assertEqual(del_stu_resp.status_code, 302)
+        self.student.refresh_from_db()
+        self.assertTrue(self.student.is_archived)
+        self.assertTrue(Student.objects.filter(pk=self.student.pk).exists())
+
+        roster_resp = self.client.get(
+            reverse("assessments:roster"),
+            {"grade": self.student.grade, "section": self.student.section},
+        )
+        self.assertEqual(roster_resp.status_code, 200)
+        self.assertNotContains(roster_resp, self.student.full_name)
+        self.assertContains(roster_resp, 'id="portal-nav-back"')
+        self.assertContains(roster_resp, 'id="portal-nav-forward"')
+        self.assertNotContains(roster_resp, "Volver al panel")
+
+    def test_unified_admin_and_educator_rosters_have_36_per_section_and_quotes(self):
+        call_command("seed_section_students", verbosity=0)
+        self.assertEqual(
+            Student.objects.filter(is_archived=False).count(),
+            45 * 36,
+        )
+        for grade in ("Maternal", "Preescolar", "1er Grado", "6to Grado", "3er Año", "4to Año", "5to Año"):
+            for sec in ("A", "B", "C"):
+                self.assertEqual(
+                    Student.objects.filter(grade=grade, section=sec, is_archived=False).count(),
+                    36,
+                    f"{grade} {sec} should have 36 students",
+                )
+        self.assertTrue(Student.objects.filter(id_number="30184232", first_name="Frank", grade="5to Año", section="A").exists())
+        self.assertTrue(Student.objects.filter(first_name="Tyron", last_name="Rojas", grade="5to Año", section="A").exists())
+        self.assertTrue(Student.objects.filter(id_number="28456901", first_name="Valeria", grade="4to Año", section="A").exists())
+        self.assertTrue(Student.objects.filter(id_number="30771665", first_name="Lucía", grade="Preescolar", section="A").exists())
+
+        self.client.force_login(self.admin_user)
+        admin_resp = self.client.get(reverse("assessments:supervision"))
+        self.assertEqual(admin_resp.status_code, 200)
+        self.assertContains(admin_resp, 'id="admin-greeting-text"')
+        self.assertContains(admin_resp, "Hola, buenos días")
+        self.assertContains(
+            admin_resp,
+            "No el mucho saber harta y satisface al ánima, mas el sentir y gustar de las cosas internamente.",
+        )
+        self.assertContains(admin_resp, "Ad Majorem Dei Gloriam")
+        self.assertContains(admin_resp, "«Dios está en los detalles»")
+        students_api_resp = self.client.get(reverse("assessments:admin_students_list"))
+        self.assertEqual(students_api_resp.status_code, 200)
+        portal_students = students_api_resp.json()["students"]
+        self.assertEqual(len(portal_students), 45 * 36)
+
+        self.client.force_login(self.educator_user)
+        edu_resp = self.client.get(reverse("assessments:educator_dashboard"))
+        self.assertEqual(edu_resp.status_code, 200)
+        self.assertContains(edu_resp, "«Dios está en los detalles»")
+        self.assertNotContains(
+            edu_resp,
+            "No el mucho saber harta y satisface al ánima",
+        )
+
+        now = timezone.now()
+        exam = Exam.objects.create(
+            creator=self.educator_user,
+            title="Examen Detalles",
+            subject="Programación",
+            grade="5to Año",
+            section="A",
+            start_window=now - timezone.timedelta(minutes=10),
+            end_window=now + timezone.timedelta(hours=1),
+            duration_minutes=30,
+            state=ExamState.DEPLOYED,
+            deployed_at=now,
+        )
+        Question.objects.create(
+            exam=exam,
+            question_type=QuestionType.SHORT_ANSWER,
+            prompt_content="¿Qué destaca en cada obra?",
+            max_points=Decimal("10.00"),
+            order_index=1,
+        )
+        entry_resp = self.client_class().get(
+            reverse("assessments:student_entry", args=[exam.link_token])
+        )
+        self.assertEqual(entry_resp.status_code, 200)
+        self.assertContains(entry_resp, "«Dios está en los detalles»")
+
+    def test_educator_nav_scoping_calendar_past_gray_modal_scroll_and_summary_stability(self):
+        now = timezone.now()
+        for idx in range(38):
+            Exam.objects.create(
+                creator=self.educator_user,
+                title=f"Evaluación Masiva {idx + 1:02d}",
+                subject="Programación",
+                grade="5to Año",
+                section="A",
+                start_window=now + timezone.timedelta(minutes=30),
+                end_window=now + timezone.timedelta(hours=2),
+                duration_minutes=45,
+                state=ExamState.DEPLOYED,
+                deployed_at=now,
+            )
+
+        login_resp = self.client_class().get(reverse("assessments:login"))
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertContains(login_resp, "portalNavHistory:educator")
+        self.assertContains(login_resp, "portalNavHistory:admin")
+
+        self.client.force_login(self.educator_user)
+        edu_resp = self.client.get(reverse("assessments:educator_dashboard"))
+        self.assertEqual(edu_resp.status_code, 200)
+        self.assertEqual(edu_resp["Cache-Control"], "max-age=0, no-cache, no-store, must-revalidate, private")
+        self.assertContains(edu_resp, 'data-nav-role="educator"')
+        self.assertContains(edu_resp, "cal-modal-scroll")
+        self.assertContains(edu_resp, "summary-filter-scroll")
+        self.assertContains(edu_resp, 'id="view-home" class="view-section active w-full min-w-0 box-border')
+        self.assertContains(edu_resp, "height: 7.75rem;")
+        self.assertNotContains(edu_resp, ">Vista general</p>")
+        if now.day > 1:
+            self.assertContains(edu_resp, "calendar-day-past text-neutral-400")
+
+        forbidden_resp = self.client.get(reverse("assessments:supervision"))
+        self.assertEqual(forbidden_resp.status_code, 403)
+        self.assertContains(forbidden_resp, "Volver al Portal Docente", status_code=403)
+
+        roster_login_redirect = self.client.get(reverse("assessments:roster"))
+        self.assertEqual(roster_login_redirect.status_code, 200)
+        self.assertContains(roster_login_redirect, 'data-nav-role="educator"')
+
+        self.client.force_login(self.admin_user)
+        sup_resp = self.client.get(reverse("assessments:supervision"))
+        self.assertEqual(sup_resp.status_code, 200)
+        self.assertContains(sup_resp, 'data-nav-role="admin"')
+        self.assertContains(sup_resp, "portalNavHistory:admin")

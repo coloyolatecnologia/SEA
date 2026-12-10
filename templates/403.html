@@ -1,0 +1,65 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="{% static 'img/logo-loyola.png' %}">
+    <title>Acceso restringido | Loyola Gumilla</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: { loyola: '#b42318', charcoal: '#24211f', canvas: '#f6f3ee' }
+                }
+            }
+        };
+    </script>
+</head>
+<body class="bg-canvas text-neutral-900 min-h-screen flex items-center justify-center p-6 antialiased">
+    {% if request.user.is_authenticated %}
+    <script>
+        (function () {
+            var safeHome = "{% if request.user.role == 'admin' %}{% url 'assessments:supervision' %}{% elif request.user.role == 'educator' %}{% url 'assessments:educator_dashboard' %}{% else %}{% url 'assessments:login' %}{% endif %}";
+            try {
+                var navEntries = window.performance && window.performance.getEntriesByType
+                    ? window.performance.getEntriesByType("navigation")
+                    : [];
+                var navType = navEntries && navEntries.length ? navEntries[0].type : "";
+                if (navType === "back_forward") {
+                    window.location.replace(safeHome);
+                }
+            } catch (_) {}
+        })();
+    </script>
+    {% endif %}
+    <main class="w-full max-w-md bg-white border border-neutral-200 rounded-2xl shadow-lg p-7 text-center space-y-4">
+        <div class="mx-auto w-12 h-12 rounded-xl bg-neutral-100 border border-neutral-200 flex items-center justify-center">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="Loyola Gumilla" class="w-8 h-8 object-contain">
+        </div>
+        <div class="space-y-1">
+            <p class="text-[10px] font-bold uppercase tracking-widest text-loyola">Permisos de rol</p>
+            <h1 class="text-lg font-black text-neutral-900">Vista fuera de tu espacio asignado</h1>
+            <p class="text-xs text-neutral-600 leading-relaxed">
+                Esta ruta corresponde a otro perfil institucional. Regresa a tu panel principal para continuar trabajando con normalidad.
+            </p>
+        </div>
+        <div class="pt-2">
+            {% if request.user.is_authenticated and request.user.role == 'educator' %}
+                <a href="{% url 'assessments:educator_dashboard' %}" class="inline-flex items-center justify-center w-full bg-loyola hover:bg-red-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors">
+                    Volver al Portal Docente
+                </a>
+            {% elif request.user.is_authenticated and request.user.role == 'admin' %}
+                <a href="{% url 'assessments:supervision' %}" class="inline-flex items-center justify-center w-full bg-loyola hover:bg-red-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors">
+                    Volver al Portal Administrador
+                </a>
+            {% else %}
+                <a href="{% url 'assessments:login' %}" class="inline-flex items-center justify-center w-full bg-loyola hover:bg-red-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors">
+                    Ir a Iniciar Sesión
+                </a>
+            {% endif %}
+        </div>
+    </main>
+</body>
+</html>

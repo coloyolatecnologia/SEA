@@ -37,7 +37,7 @@
         return el;
     }
 
-    function switchTopView(name) {
+    function switchTopView(name, skipHistoryPush) {
         var view = VIEWS.indexOf(name) >= 0 ? name : "home";
         document.body.classList.remove("student-mode");
         document.querySelectorAll(".view-section").forEach(function (section) {
@@ -59,22 +59,55 @@
         });
         var breadcrumb = byId("breadcrumb-current");
         if (breadcrumb) breadcrumb.textContent = LABELS[view];
-        if (window._educatorInitDone && window.history && typeof window.history.pushState === "function") {
+        if (!skipHistoryPush && window._educatorInitDone && window.history && typeof window.history.pushState === "function") {
             var curParams = new URLSearchParams(window.location.search);
             var curView = curParams.get("view") || "home";
             if (curView !== view) {
                 var nextUrlParams = new URLSearchParams();
-                nextUrlParams.set("view", view);
+                if (view !== "home") {
+                    nextUrlParams.set("view", view);
+                }
                 if (view === "evaluations") {
                     if (historyState.grade && historyState.grade !== "ALL") nextUrlParams.set("grade", historyState.grade);
                     if (historyState.section && historyState.section !== "ALL") nextUrlParams.set("section", historyState.section);
                 }
-                var nextHref = window.location.pathname + "?" + nextUrlParams.toString();
-                window.history.pushState(null, "", nextHref);
+                var qs = nextUrlParams.toString();
+                var nextHref = window.location.pathname + (qs ? ("?" + qs) : "");
+                window.history.pushState({ educatorView: view }, "", nextHref);
                 if (typeof window.portalPushNavUrl === "function") {
                     window.portalPushNavUrl(nextHref, false);
                 }
             }
+        }
+    }
+
+    function applyEducatorUrlState(targetUrlObj) {
+        var params = targetUrlObj.searchParams;
+        var nextView = params.get("view") || "home";
+        var view = VIEWS.indexOf(nextView) >= 0 ? nextView : "home";
+        switchTopView(view, true);
+        if (view === "evaluations") {
+            var g = params.get("grade") || "ALL";
+            var s = params.get("section") || "ALL";
+            applyEvaluationsScope(g, s, false);
+            var rawSub = params.get("subview") || "list";
+            var sub = rawSub === "history" ? "list" : rawSub;
+            switchEvalSubtab(SUBTABS.indexOf(sub) >= 0 ? sub : "list");
+        }
+    }
+
+    function educatorApplyInPageUrl(targetHref) {
+        try {
+            var parsed = new URL(targetHref, window.location.origin);
+            if (parsed.origin !== window.location.origin) return false;
+            if (parsed.pathname !== window.location.pathname) return false;
+            if (parsed.pathname !== "/educator/" && parsed.pathname !== "/educator") return false;
+            if (parsed.searchParams.get("edit") || parsed.searchParams.get("exam")) return false;
+            window.history.replaceState({ educatorView: parsed.searchParams.get("view") || "home" }, "", parsed.href);
+            applyEducatorUrlState(parsed);
+            return true;
+        } catch (_) {
+            return false;
         }
     }
 
@@ -144,27 +177,32 @@
             var badge = byId("badge-" + key);
             if (!badge) return;
             if (key === selected) {
-                badge.className = "px-3 py-1.5 bg-charcoal text-white rounded-lg text-xs font-bold transition-colors cursor-pointer ring-2 ring-neutral-900";
+                badge.className = "px-3 py-1.5 bg-charcoal text-white border border-charcoal rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap";
             } else {
-                badge.className = "px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-lg text-xs font-bold transition-colors cursor-pointer";
+                badge.className = "px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-transparent rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap";
             }
         });
     }
 
     function handleSummaryBadgeClick(filterType) {
+        var homeSection = byId("view-home");
+        var wasOnHome = Boolean(homeSection && homeSection.classList.contains("active"));
         switchTopView("home");
         closeModalById("summary-badge-modal");
         if (activeSummaryFilter === filterType) activeSummaryFilter = null;
         else activeSummaryFilter = filterType || null;
         var content = byId("home-inline-summary-content");
         if (content) {
+            content.scrollTop = 0;
             content.querySelectorAll("[data-summary-filter]").forEach(function (block) {
                 block.classList.toggle("hidden", block.getAttribute("data-summary-filter") !== (activeSummaryFilter || "none"));
             });
         }
         setSummaryBadgeVisual(activeSummaryFilter);
         var panel = byId("home-inline-summary-panel");
-        if (panel && activeSummaryFilter) panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        if (panel && activeSummaryFilter && !wasOnHome) {
+            panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
     }
 
     function openSectionStudents(grade, section) {
@@ -747,8 +785,109 @@
                     list.appendChild(card);
                 });
             }
+            list.scrollTop = 0;
         }
         openEducatorModal("calendar-modal");
+    }
+
+    function openMonthCalendarModal(event) {
+        if (event && event.preventDefault) event.preventDefault();
+        var grid = byId("calendar-days-grid");
+        var month = (grid && grid.getAttribute("data-month")) || "Calendario";
+        var yearMonth = (grid && grid.getAttribute("data-year-month")) || "";
+        var title = byId("cal-modal-title");
+        if (title) title.textContent = month;
+        var subtitle = byId("cal-modal-subtitle");
+        var createBtn = byId("cal-modal-create-btn");
+        if (createBtn) {
+            createBtn.disabled = false;
+            createBtn.classList.remove("hidden");
+        }
+        var allCalExams = readCalendarExamsData();
+        var data = readJson("calendar-evaluations-data") || {};
+        var monthExams = Array.isArray(allCalExams)
+            ? allCalExams.filter(function (e) {
+                return e && (!yearMonth || !e.date || e.date.indexOf(yearMonth) === 0);
+            }).sort(function (a, b) {
+                return String(a.date + " " + a.start_time).localeCompare(String(b.date + " " + b.start_time));
+            })
+            : [];
+        var list = byId("cal-modal-list");
+        if (list) {
+            list.innerHTML = "";
+            if (monthExams.length) {
+                if (subtitle) {
+                    subtitle.textContent = "Evaluaciones programadas en esta fecha · " + monthExams.length + " registrada(s)";
+                }
+                monthExams.forEach(function (examObj) {
+                    var card = textNode("div", "w-full text-left p-3 rounded-xl bg-neutral-50 border border-neutral-200 flex items-center justify-between gap-2");
+                    var copy = textNode("div", "min-w-0");
+                    copy.appendChild(textNode("p", "text-xs font-bold text-neutral-900 truncate", examObj.title));
+                    var meta = (examObj.date ? formatDateDisplay(examObj.date) : "") +
+                        (examObj.start_time ? (" · " + examObj.start_time) : "") +
+                        (examObj.grade ? (" · " + examObj.grade + (examObj.section ? (" - Sección " + examObj.section) : "")) : "");
+                    copy.appendChild(textNode("p", "text-[11px] text-neutral-500 mt-0.5 truncate", meta));
+                    card.appendChild(copy);
+                    if (examObj.id) {
+                        var isDraft = examObj.state === "draft";
+                        var actionLink = document.createElement("a");
+                        actionLink.href = isDraft ? ("?view=creator&exam=" + examObj.id) : (examObj.detail_url || ("/educator/exams/" + examObj.id + "/"));
+                        actionLink.className = isDraft
+                            ? "shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-neutral-900 text-white hover:bg-neutral-800"
+                            : "shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-loyola text-white hover:bg-red-800";
+                        actionLink.textContent = isDraft ? "Editar" : "Ver";
+                        card.appendChild(actionLink);
+                    }
+                    list.appendChild(card);
+                });
+            } else {
+                var dateKeys = Object.keys(data).sort();
+                if (!dateKeys.length) {
+                    if (subtitle) subtitle.textContent = "Evaluaciones programadas en esta fecha";
+                    list.appendChild(textNode("p", "text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl p-4 text-center", "No hay evaluaciones programadas este mes."));
+                } else {
+                    if (subtitle) subtitle.textContent = "Evaluaciones programadas en esta fecha";
+                    dateKeys.forEach(function (dateKey) {
+                        var card = textNode("div", "p-3 rounded-xl bg-neutral-50 border border-neutral-200");
+                        card.appendChild(textNode("p", "text-xs font-bold text-neutral-900", dateKey));
+                        (data[dateKey] || []).forEach(function (t) {
+                            card.appendChild(textNode("p", "text-[11px] text-neutral-600 mt-1", typeof t === "string" ? t : (t.title || "")));
+                        });
+                        list.appendChild(card);
+                    });
+                }
+            }
+            list.scrollTop = 0;
+        }
+        openEducatorModal("calendar-modal");
+    }
+
+    function syncCalendarPastDates() {
+        var grid = byId("calendar-days-grid");
+        if (!grid) return;
+        var todayIso = getActiveTodayIso();
+        if (!todayIso) return;
+        grid.querySelectorAll("button[data-date]").forEach(function (btn) {
+            var iso = btn.getAttribute("data-date") || "";
+            if (!iso) return;
+            var inMonth = btn.getAttribute("data-in-month") !== "false";
+            var isToday = iso === todayIso;
+            var isPast = iso < todayIso;
+            btn.setAttribute("data-is-today", isToday ? "true" : "false");
+            btn.setAttribute("data-is-past", isPast ? "true" : "false");
+            if (btn.parentElement) {
+                btn.parentElement.setAttribute("data-is-today", isToday ? "true" : "false");
+                btn.parentElement.setAttribute("data-is-past", isPast ? "true" : "false");
+            }
+            if (!inMonth) return;
+            if (isToday) {
+                btn.className = "absolute top-1 left-1 right-1 p-1.5 rounded-xl bg-charcoal text-white font-bold hover:bg-neutral-800 transition-colors z-10";
+            } else if (isPast) {
+                btn.className = "absolute top-1 left-1 right-1 p-1.5 rounded-xl calendar-day-past text-neutral-400 font-medium hover:bg-neutral-100/70 hover:text-neutral-500 transition-colors z-10";
+            } else {
+                btn.className = "absolute top-1 left-1 right-1 p-1.5 rounded-xl text-neutral-800 font-semibold hover:bg-neutral-100 transition-colors z-10";
+            }
+        });
     }
 
     // ============ Calendar Interactive Features ============
@@ -768,6 +907,7 @@
 
     function initCalendarInteractions() {
         calendarExams = readCalendarExamsData();
+        syncCalendarPastDates();
         bindExamEventClicks();
         initDragAndDrop();
     }
@@ -969,7 +1109,7 @@
 
         var bgColor, borderColor, textColor;
         if (exam.state === "deployed" && exam.is_active) {
-            bgColor = "#fef2f2"; borderColor = "#fecaca"; textColor = "#b91c1c";
+            bgColor = "#b42318"; borderColor = "#b42318"; textColor = "#ffffff";
         } else if (exam.state === "deployed") {
             bgColor = "#fffbeb"; borderColor = "#fde68a"; textColor = "#b45309";
         } else {
@@ -1657,6 +1797,16 @@
         window._educatorInitDone = true;
     }
 
+    window.addEventListener("popstate", function () {
+        if (!window._educatorInitDone) return;
+        try {
+            var nowUrl = new URL(window.location.href);
+            if (nowUrl.pathname === "/educator/" || nowUrl.pathname === "/educator") {
+                applyEducatorUrlState(nowUrl);
+            }
+        } catch (_) {}
+    });
+
     document.addEventListener("click", function (event) {
         if (!event.target || !event.target.closest) return;
         var link = event.target.closest('a[href^="#"]');
@@ -1694,6 +1844,8 @@
         resetHistoryFilters: resetHistoryFilters,
         switchEvalSubtab: switchEvalSubtab,
         openCalendarDayModal: openCalendarDayModal,
+        openMonthCalendarModal: openMonthCalendarModal,
+        educatorApplyInPageUrl: educatorApplyInPageUrl,
         handleGradingYearChange: handleGradingYearChange,
         handleGradingSectionChange: handleGradingSectionChange,
         handleGradingFilterChange: handleGradingFilterChange,

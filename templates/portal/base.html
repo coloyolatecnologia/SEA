@@ -9,10 +9,8 @@
 <body class="bg-canvas font-sans text-neutral-900 h-[100dvh] min-h-0 overflow-hidden flex flex-row antialiased" id="main-body">
     <div id="loyola-page-loader" class="loyola-page-loader" role="status" aria-live="polite" aria-label="Cargando">
         <div class="loyola-split-spinner" aria-hidden="true">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tl">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tr">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-bl">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-br">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-half-left">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-half-right">
         </div>
     </div>
     <script>
@@ -63,7 +61,7 @@
         </div>
     </div>
 
-    <script src="{% static 'js/portal.js' %}?v=20261209f" defer></script>
+    <script src="{% static 'js/portal.js' %}?v=20261210e" defer></script>
     <script src="{% static 'js/app.js' %}?v=20261209f" defer></script>
     {% block scripts %}{% endblock %}
 </body>

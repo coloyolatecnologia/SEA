@@ -196,7 +196,7 @@
         autosaveBadge.textContent = text;
         autosaveBadge.className = "text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap border " + (
             tone === "error"
-                ? "bg-red-50 border-red-200 text-red-700"
+                ? "loyola-institutional-pill loyola-status-pill-pending bg-loyola border-loyola text-white"
                 : tone === "saved"
                     ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                     : "bg-neutral-100 border-neutral-200 text-neutral-600"

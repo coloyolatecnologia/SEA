@@ -272,7 +272,7 @@ def _next_subject_slug(name, exclude_pk=None):
 
 def _fallback_educator_name():
     educator = (
-        User.objects.filter(role=UserRole.EDUCATOR)
+        User.objects.filter(role=UserRole.EDUCATOR, is_archived=False)
         .order_by("first_name", "last_name")
         .values("first_name", "last_name", "email")
         .first()
@@ -286,7 +286,11 @@ def _fallback_educator_name():
 
 
 def _serialize_subject(subject, teacher_by_subject=None, fallback_teacher=None):
-    educators = list(subject.educators.order_by("first_name", "last_name", "email"))
+    educators = [
+        educator
+        for educator in subject.educators.order_by("first_name", "last_name", "email")
+        if not educator.is_archived
+    ]
     assigned_teacher = educators[0] if educators else None
     fallback = fallback_teacher or "Equipo docente"
     teacher_name = (
@@ -326,7 +330,7 @@ def _admin_subjects_payload(exams=None):
             teacher_by_subject=teacher_by_subject,
             fallback_teacher=fallback_teacher,
         )
-        for subject in Subject.objects.prefetch_related("educators").order_by(
+        for subject in Subject.objects.filter(is_archived=False).prefetch_related("educators").order_by(
             "order_index", "name"
         )
     ]
@@ -334,7 +338,7 @@ def _admin_subjects_payload(exams=None):
 
 def _serialize_admin_user(staff_user):
     assigned = list(
-        staff_user.subjects.order_by("order_index", "name").values_list(
+        staff_user.subjects.filter(is_archived=False).order_by("order_index", "name").values_list(
             "pk", "name"
         )
     )
@@ -428,6 +432,9 @@ def _payload_custom_groups(data):
     return specs
 
 
+MIN_ADMIN_PASSWORD_LENGTH = 8
+
+
 @role_required(UserRole.ADMIN)
 @require_POST
 def admin_user_save(request):
@@ -480,14 +487,31 @@ def admin_user_save(request):
     duplicate = User.objects.filter(email__iexact=email)
     if user:
         duplicate = duplicate.exclude(pk=user.pk)
-    if duplicate.exists():
+    if duplicate.filter(is_archived=False).exists():
         return JsonResponse(
             {"ok": False, "error": "Ese correo ya está registrado."}, status=400
         )
 
-    if not user and not password:
+    is_new_entry = user is None
+    if user is None:
+        archived_match = duplicate.filter(is_archived=True).first()
+        if archived_match is not None:
+            user = archived_match
+
+    if is_new_entry and (not password or not password.strip()):
         return JsonResponse(
-            {"ok": False, "error": "La contraseña es obligatoria."},
+            {
+                "ok": False,
+                "error": "La contraseña es obligatoria y debe tener al menos 8 caracteres.",
+            },
+            status=400,
+        )
+    if password and (len(password) < MIN_ADMIN_PASSWORD_LENGTH or not password.strip()):
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "La contraseña debe tener al menos 8 caracteres.",
+            },
             status=400,
         )
 
@@ -498,7 +522,7 @@ def admin_user_save(request):
         return JsonResponse({"ok": False, "error": exc.messages[0]}, status=400)
 
     if subject_ids is not None:
-        subjects_by_id = Subject.objects.in_bulk(subject_ids)
+        subjects_by_id = Subject.objects.filter(is_archived=False).in_bulk(subject_ids)
         if len(subjects_by_id) != len(subject_ids):
             return JsonResponse(
                 {
@@ -512,7 +536,7 @@ def admin_user_save(request):
         subject_names = _payload_subjects(data)
         subjects_by_lower = {
             subject.name.lower(): subject
-            for subject in Subject.objects.all()
+            for subject in Subject.objects.filter(is_archived=False)
         }
         missing = [
             subject_name
@@ -587,10 +611,11 @@ def admin_user_save(request):
             user.first_name = first_name
             user.last_name = last_name
             user.role = role
-            user.is_active = _payload_active(data.get("status"), user.is_active)
+            user.is_archived = False
+            user.is_active = _payload_active(data.get("status"), True if is_new_entry else user.is_active)
             if password:
                 user.set_password(password)
-            elif not user_id:
+            elif is_new_entry:
                 user.set_unusable_password()
             user.save()
 
@@ -651,8 +676,10 @@ def admin_user_delete(request, pk):
             {"ok": False, "error": "No puedes eliminar tu propio usuario."},
             status=400,
         )
-    user.delete()
-    return JsonResponse({"ok": True})
+    user.is_archived = True
+    user.is_active = False
+    user.save(update_fields=["is_archived", "is_active"])
+    return JsonResponse({"ok": True, "archived": True})
 
 
 @role_required(UserRole.ADMIN)
@@ -719,17 +746,23 @@ def admin_subject_save(request):
     duplicate = Subject.objects.filter(Q(name__iexact=name) | Q(slug=slug_base))
     if subject_id:
         duplicate = duplicate.exclude(pk=subject_id)
-    existing = duplicate.first()
-    if existing is not None:
+    existing_active = duplicate.filter(is_archived=False).first()
+    if existing_active is not None:
         return JsonResponse(
             {
                 "ok": False,
                 "error": 'Ya existe una materia registrada como "{0}".'.format(
-                    existing.name
+                    existing_active.name
                 ),
             },
             status=400,
         )
+    restored_from_archive = False
+    if not subject_id:
+        archived_subject = duplicate.filter(is_archived=True).first()
+        if archived_subject is not None:
+            subject_id = archived_subject.pk
+            restored_from_archive = True
 
     try:
         with transaction.atomic():
@@ -746,6 +779,7 @@ def admin_subject_save(request):
                     subject.english_name = english_name
                 subject.level = level
                 subject.slug = _next_subject_slug(name, subject.pk)
+                subject.is_archived = False
                 subject.full_clean()
                 subject.save()
                 if previous_name != name:
@@ -797,7 +831,7 @@ def admin_subject_save(request):
     return JsonResponse(
         {
             "ok": True,
-            "created": not bool(subject_id),
+            "created": restored_from_archive or not bool(subject_id),
             "subject": _serialize_subject(
                 subject, fallback_teacher=_fallback_educator_name()
             ),
@@ -809,16 +843,119 @@ def admin_subject_save(request):
 @require_POST
 def admin_subject_delete(request, pk):
     subject = get_object_or_404(Subject, pk=pk)
-    if Exam.objects.filter(subject=subject.name).exists():
-        return JsonResponse(
-            {
-                "ok": False,
-                "error": "La materia tiene evaluaciones asociadas y no se puede eliminar.",
-            },
-            status=400,
+    subject.is_archived = True
+    subject.save(update_fields=["is_archived"])
+    return JsonResponse({"ok": True, "archived": True})
+
+
+def _serialize_admin_student(student):
+    has_cedula = bool(student.id_number)
+    return {
+        "id": f"st{student.pk}",
+        "db_id": student.pk,
+        "name": student.full_name,
+        "first_name": student.first_name,
+        "last_name": student.last_name,
+        "cedula": student.id_number_display if has_cedula else "Sin asignar",
+        "grade": student.grade,
+        "section": student.section,
+        "status": "Activo",
+        "access": "Autorizado" if has_cedula else "Pendiente",
+    }
+
+
+def _admin_students_payload():
+    group_order = {
+        (g.grade, g.section): g.order_index
+        for g in AcademicGroup.objects.order_by("order_index", "pk")
+    }
+    students = list(
+        Student.objects.filter(is_archived=False).order_by(
+            "last_name", "first_name", "pk"
         )
-    subject.delete()
-    return JsonResponse({"ok": True})
+    )
+    students.sort(
+        key=lambda st: (
+            group_order.get((st.grade, st.section), 9999),
+            st.grade or "",
+            st.section or "",
+            (st.last_name or "").lower(),
+            (st.first_name or "").lower(),
+        )
+    )
+    return [_serialize_admin_student(st) for st in students]
+
+
+@role_required(UserRole.ADMIN)
+@require_GET
+def admin_students_list(request):
+    return JsonResponse({"ok": True, "students": _admin_students_payload()})
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def admin_student_save(request):
+    data = _request_payload(request)
+    if data is None:
+        return JsonResponse(
+            {"ok": False, "error": "Solicitud JSON inválida."}, status=400
+        )
+    student_id = data.get("student_id") or data.get("db_id")
+    student = None
+    if student_id:
+        try:
+            student = Student.objects.filter(pk=int(student_id)).first()
+        except (TypeError, ValueError):
+            return JsonResponse(
+                {"ok": False, "error": "Identificador de estudiante inválido."},
+                status=400,
+            )
+        if student is None:
+            return JsonResponse(
+                {"ok": False, "error": "El estudiante no existe."}, status=404
+            )
+
+    full_name = normalize_subject_text(data.get("name"))
+    first_name = normalize_subject_text(data.get("first_name"))
+    last_name = normalize_subject_text(data.get("last_name"))
+    if full_name and not first_name:
+        first_name, _, last_name = full_name.partition(" ")
+        if not last_name and student:
+            last_name = student.last_name
+    raw_cedula = normalize_subject_text(data.get("cedula") or data.get("id_number"))
+    if raw_cedula.lower() in {"sin asignar", "—", "-"}:
+        raw_cedula = ""
+    grade = normalize_subject_text(data.get("grade")) or (student.grade if student else "")
+    section = normalize_subject_text(data.get("section")) or (student.section if student else "A")
+
+    try:
+        saved = save_student(
+            actor=request.user,
+            student=student,
+            id_number=raw_cedula,
+            first_name=first_name,
+            last_name=last_name,
+            grade=grade,
+            section=section,
+        )
+    except (InvalidExam, OperationNotAllowed, ValidationError) as exc:
+        msg = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
+        return JsonResponse({"ok": False, "error": msg}, status=400)
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "student": _serialize_admin_student(saved),
+        }
+    )
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def admin_student_delete(request, pk):
+    student = get_object_or_404(Student, pk=pk)
+    delete_student(actor=request.user, student=student)
+    return JsonResponse({"ok": True, "archived": True})
 
 
 SPANISH_MONTHS = [
@@ -863,9 +1000,8 @@ def _annotated_exams(queryset):
 
 def _student_directory():
     rows = (
-        Student.objects.values(
-            "grade", "section", "first_name", "last_name", "id_number"
-        )
+        Student.objects.filter(is_archived=False)
+        .values("grade", "section", "first_name", "last_name", "id_number")
         .order_by("grade", "section", "last_name", "first_name")
     )
     directory = []
@@ -888,7 +1024,7 @@ def _student_directory():
                 "name": (
                     f"{row['first_name']} {row['last_name']}"
                 ).strip(),
-                "id_number": row["id_number"],
+                "id_number": format_id_number(row["id_number"]) if row["id_number"] else "",
             }
         )
     return directory
@@ -1016,6 +1152,7 @@ def _academic_directory_levels(groups=None):
                 "student_count": Student.objects.filter(
                     grade=group.grade,
                     section=group.section,
+                    is_archived=False,
                 ).count(),
                 "exam_count": Exam.objects.filter(
                     grade=group.grade,
@@ -1388,7 +1525,11 @@ def redirect_allowed_for_role(redirect_to, role):
         )
         return any(path.startswith(prefix) for prefix in allowed_prefixes)
     if role == UserRole.EDUCATOR:
-        return path.startswith(reverse("assessments:educator_dashboard"))
+        allowed_prefixes = (
+            reverse("assessments:educator_dashboard"),
+            reverse("assessments:roster"),
+        )
+        return any(path.startswith(prefix) for prefix in allowed_prefixes)
     return False
 
 
@@ -1434,13 +1575,15 @@ def logout_view(request):
     return redirect("assessments:login")
 
 
+@never_cache
 @role_required(UserRole.ADMIN)
 def supervision_dashboard(request):
     exams = list(
         _annotated_exams(Exam.objects.all()).order_by("-created_at")
     )
     directory_groups = list(
-        Student.objects.values("grade", "section")
+        Student.objects.filter(is_archived=False)
+        .values("grade", "section")
         .annotate(student_count=Count("id"))
         .order_by("grade", "section")
     )
@@ -1452,7 +1595,10 @@ def supervision_dashboard(request):
     admin_users = [
         _serialize_admin_user(staff_user)
         for staff_user in (
-            User.objects.filter(role__in=[UserRole.ADMIN, UserRole.EDUCATOR])
+            User.objects.filter(
+                role__in=[UserRole.ADMIN, UserRole.EDUCATOR],
+                is_archived=False,
+            )
             .prefetch_related("subjects", "academic_groups")
             .order_by("first_name", "last_name", "email")
         )
@@ -1521,7 +1667,7 @@ def supervision_dashboard(request):
             key=lambda exam: exam.start_window,
         )[:3],
         "admin_portal_data": admin_portal_data,
-        "student_count": Student.objects.count(),
+        "student_count": Student.objects.filter(is_archived=False).count(),
         "exam_count": len(exams),
         "submission_count": Submission.objects.count(),
         "graded_count": Submission.objects.filter(
@@ -1802,11 +1948,12 @@ def _educator_dashboard_context(request, *, edit_exam=None):
         "graded_count": sum(exam.graded_count for exam in exams),
         "submission_count": sum(exam.submission_count for exam in exams),
         "student_count": scoped_student_count,
-        "total_student_count": Student.objects.count(),
+        "total_student_count": Student.objects.filter(is_archived=False).count(),
         "today": today,
     }
 
 
+@never_cache
 @role_required(UserRole.EDUCATOR)
 def educator_dashboard(request):
     context = _educator_dashboard_context(request)
@@ -3200,7 +3347,7 @@ def exam_detail(request, pk):
     )
     available_students = [
         student
-        for student in Student.objects.exclude(id_number__isnull=True)
+        for student in Student.objects.filter(is_archived=False).exclude(id_number__isnull=True)
         if student.id_number not in rostered_ids
     ]
     roster_entries = list(
@@ -3651,7 +3798,7 @@ def student_delete(request, pk):
     except OperationNotAllowed as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, "Estudiante eliminado.")
+        messages.success(request, "Estudiante retirado de la vista.")
     return redirect(f"{reverse('assessments:roster')}?grade={grade}&section={section}")
 
 
@@ -4298,10 +4445,11 @@ def roster_view(request, grade=None, section=None):
         else None
     )
 
-    first_student = Student.objects.order_by("grade", "section").first()
+    first_student = Student.objects.filter(is_archived=False).order_by("grade", "section").first()
     if assigned_groups and first_student:
         first_student = (
             Student.objects.filter(
+                is_archived=False,
                 grade__in=[g.grade for g in assigned_groups],
                 section__in=[g.section for g in assigned_groups],
             )
@@ -4330,7 +4478,9 @@ def roster_view(request, grade=None, section=None):
 
     db_students = list(
         Student.objects.filter(
-            grade__iexact=selected_grade, section__iexact=selected_section
+            is_archived=False,
+            grade__iexact=selected_grade,
+            section__iexact=selected_section,
         )
     )
     students_data = [
@@ -4412,10 +4562,11 @@ def roster_add(request):
         else None
     )
 
-    first_student = Student.objects.order_by("grade", "section").first()
+    first_student = Student.objects.filter(is_archived=False).order_by("grade", "section").first()
     if assigned_groups and first_student:
         first_student = (
             Student.objects.filter(
+                is_archived=False,
                 grade__in=[g.grade for g in assigned_groups],
                 section__in=[g.section for g in assigned_groups],
             )

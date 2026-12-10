@@ -7,16 +7,14 @@
     <meta name="csrf-token" content="{{ csrf_token }}">
     <link rel="icon" type="image/png" href="{% static 'img/logo-loyola.png' %}">
     <title>{% block title %}Portal de Evaluaciones{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261209h">
+    <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261210c">
     {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}auth-page{% endblock %}">
     <div id="loyola-page-loader" class="loyola-page-loader" role="status" aria-live="polite" aria-label="Cargando">
         <div class="loyola-split-spinner" aria-hidden="true">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tl">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-tr">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-bl">
-            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-piece-br">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-half-left">
+            <img src="{% static 'img/logo-loyola.png' %}" alt="" class="loyola-crest-piece loyola-half-right">
         </div>
     </div>
     <script>

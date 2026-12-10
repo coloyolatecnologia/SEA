@@ -788,11 +788,17 @@ class BuilderPopupAndHistoryIsolationTests(TestCase):
         self.assertContains(resp, "portal-nav-arrow")
         self.assertContains(resp, "img/logo-loyola.png")
         self.assertContains(resp, 'id="loyola-page-loader"')
+        self.assertContains(resp, "loyola-half-left")
+        self.assertContains(resp, "loyola-half-right")
+        self.assertNotContains(resp, "loyola-piece-tl")
 
         login_resp = self.client_class().get(reverse("assessments:login"))
         self.assertEqual(login_resp.status_code, 200)
         self.assertContains(login_resp, "img/logo-loyola.png")
         self.assertContains(login_resp, 'id="loyola-page-loader"')
+        self.assertContains(login_resp, "loyola-half-left")
+        self.assertContains(login_resp, "loyola-half-right")
+        self.assertNotContains(login_resp, "loyola-piece-tl")
         self.assertNotContains(login_resp, ">LG<")
 
     def test_exam_detail_uses_top_arrows_and_two_column_scrollable_roster(self):

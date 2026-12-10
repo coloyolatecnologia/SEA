@@ -36,6 +36,21 @@ urlpatterns = [
         views.admin_subject_delete,
         name="admin_subject_delete",
     ),
+    path(
+        "supervision/students/",
+        views.admin_students_list,
+        name="admin_students_list",
+    ),
+    path(
+        "supervision/students/save/",
+        views.admin_student_save,
+        name="admin_student_save",
+    ),
+    path(
+        "supervision/students/<int:pk>/delete/",
+        views.admin_student_delete,
+        name="admin_student_delete",
+    ),
     path("roster/", views.roster_view, name="roster"),
     path("roster/add/", views.roster_add, name="roster_add"),
     path("roster/students/save/", views.student_save, name="student_save"),
