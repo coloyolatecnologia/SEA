@@ -43,13 +43,35 @@ def env_list(name, default=""):
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-SECRET_KEY = required_env("DJANGO_SECRET_KEY")
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or os.environ.get("SECRET_KEY")
+if not SECRET_KEY:
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set in the environment.")
 DEBUG = env_bool("DJANGO_DEBUG", False)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
 CSRF_TRUSTED_ORIGINS = env_list(
     "DJANGO_CSRF_TRUSTED_ORIGINS",
     "http://localhost:8000,http://127.0.0.1:8000",
 )
+
+if os.environ.get("VERCEL") or os.environ.get("VERCEL_URL"):
+    if ".vercel.app" not in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(".vercel.app")
+    if "https://*.vercel.app" not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append("https://*.vercel.app")
+    for _vercel_var in (
+        "VERCEL_URL",
+        "VERCEL_BRANCH_URL",
+        "VERCEL_PROJECT_PRODUCTION_URL",
+    ):
+        _vercel_host = (os.environ.get(_vercel_var) or "").strip().rstrip("/")
+        if _vercel_host.startswith(("http://", "https://")):
+            _vercel_host = urlparse(_vercel_host).hostname or ""
+        if _vercel_host:
+            if _vercel_host not in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS:
+                ALLOWED_HOSTS.append(_vercel_host)
+            _origin = f"https://{_vercel_host}"
+            if _origin not in CSRF_TRUSTED_ORIGINS:
+                CSRF_TRUSTED_ORIGINS.append(_origin)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -69,6 +91,7 @@ LOGOUT_REDIRECT_URL = "assessments:login"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "assessments.schema_guard.RuntimeSchemaMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -114,21 +137,35 @@ def database_from_url(url):
 
     if parsed.scheme in {"postgresql", "postgres"}:
         options = {}
+        hostname = parsed.hostname or ""
         sslmode = query.get("sslmode", [os.environ.get("DB_SSLMODE", "")])[0]
+        if not sslmode and (
+            hostname.endswith(".supabase.co")
+            or hostname.endswith(".supabase.com")
+        ):
+            sslmode = "require"
         if sslmode:
             options["sslmode"] = sslmode
         options.update(
             {key: value[0] for key, value in query.items() if key.startswith("options[")}
         )
+        is_pooler = (
+            "pooler.supabase.com" in hostname
+            or parsed.port == 6543
+            or query.get("pgbouncer", [""])[0].lower() in {"1", "true", "yes"}
+        )
+        if is_pooler:
+            options.setdefault("prepare_threshold", None)
         return {
             "default": {
                 "ENGINE": "django.db.backends.postgresql",
-                "NAME": unquote(parsed.path).lstrip("/"),
+                "NAME": unquote(parsed.path).lstrip("/") or "postgres",
                 "USER": unquote(parsed.username or ""),
                 "PASSWORD": unquote(parsed.password or ""),
-                "HOST": parsed.hostname or "",
-                "PORT": str(parsed.port or ""),
-                "CONN_MAX_AGE": conn_max_age,
+                "HOST": hostname,
+                "PORT": str(parsed.port or "5432"),
+                "CONN_MAX_AGE": 0 if is_pooler else conn_max_age,
+                "DISABLE_SERVER_SIDE_CURSORS": is_pooler,
                 "OPTIONS": options,
             }
         }
@@ -136,7 +173,14 @@ def database_from_url(url):
     raise ImproperlyConfigured("DATABASE_URL must use postgres(ql):// or sqlite:///.")
 
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+DATABASE_URL = (
+    os.environ.get("DATABASE_URL")
+    or os.environ.get("SUPABASE_DB_URL")
+    or os.environ.get("POSTGRES_URL_NON_POOLING")
+    or os.environ.get("POSTGRES_URL")
+    or os.environ.get("POSTGRES_PRISMA_URL")
+    or ""
+).strip()
 DB_ENGINE = os.environ.get("DB_ENGINE", "postgresql").strip().lower()
 
 if DATABASE_URL:
@@ -149,16 +193,22 @@ elif DB_ENGINE == "sqlite":
         }
     }
 else:
+    _db_host = required_env("DB_HOST")
+    _is_pooler = "pooler.supabase.com" in _db_host or os.environ.get("DB_PORT") == "6543"
+    _db_options = {"sslmode": os.environ.get("DB_SSLMODE") or "require"}
+    if _is_pooler:
+        _db_options["prepare_threshold"] = None
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": required_env("DB_NAME"),
+            "NAME": os.environ.get("DB_NAME") or "postgres",
             "USER": required_env("DB_USER"),
             "PASSWORD": required_env("DB_PASSWORD"),
-            "HOST": required_env("DB_HOST"),
-            "PORT": required_env("DB_PORT"),
-            "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 0),
-            "OPTIONS": {"sslmode": required_env("DB_SSLMODE")},
+            "HOST": _db_host,
+            "PORT": os.environ.get("DB_PORT") or "5432",
+            "CONN_MAX_AGE": 0 if _is_pooler else env_int("DB_CONN_MAX_AGE", 0),
+            "DISABLE_SERVER_SIDE_CURSORS": _is_pooler,
+            "OPTIONS": _db_options,
         }
     }
 

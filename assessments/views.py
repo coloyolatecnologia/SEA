@@ -1,16 +1,20 @@
 import calendar
 import json
+import logging
 from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 from urllib.parse import urlparse
 
+from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import logout
+from django.contrib.auth import get_user, logout
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import AnonymousUser
 from django.contrib.auth.views import LoginView
+from django.contrib.sessions.backends.base import SessionBase
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import DatabaseError, IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, close_old_connections, transaction
 from django.db.models import Count, Max, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -126,6 +130,9 @@ from assessments.use_cases.grading import (
     compute_submission_breakdown,
     grade_submission,
 )
+from assessments.schema_guard import ensure_runtime_schema
+
+logger = logging.getLogger(__name__)
 
 
 def role_required(*roles):
@@ -1533,10 +1540,80 @@ def redirect_allowed_for_role(redirect_to, role):
     return False
 
 
+def _reset_request_to_anonymous(request):
+    anon = AnonymousUser()
+    request.user = anon
+    request._cached_user = anon
+    safe_session = SessionBase()
+    safe_session.modified = False
+    safe_session.accessed = False
+    request.session = safe_session
+    request._clear_broken_session_cookie = True
+
+
+def _safe_is_authenticated(request):
+    ensure_runtime_schema()
+    try:
+        return bool(request.user.is_authenticated)
+    except DatabaseError:
+        close_old_connections()
+        if ensure_runtime_schema(force=True):
+            try:
+                if hasattr(request, "_cached_user"):
+                    delattr(request, "_cached_user")
+                request.user = get_user(request)
+                return bool(request.user.is_authenticated)
+            except DatabaseError:
+                pass
+        logger.warning(
+            "Database error resolving session user; falling back to anonymous request.",
+            exc_info=True,
+        )
+        _reset_request_to_anonymous(request)
+        return False
+
+
 class RoleLoginView(LoginView):
     template_name = "staff/login.html"
     authentication_form = EmailAuthenticationForm
     redirect_authenticated_user = True
+
+    def dispatch(self, request, *args, **kwargs):
+        _safe_is_authenticated(request)
+        try:
+            response = super().dispatch(request, *args, **kwargs)
+        except DatabaseError:
+            close_old_connections()
+            if ensure_runtime_schema(force=True):
+                try:
+                    response = super().dispatch(request, *args, **kwargs)
+                except DatabaseError:
+                    response = self._render_db_unavailable_login(request)
+            else:
+                response = self._render_db_unavailable_login(request)
+        if getattr(request, "_clear_broken_session_cookie", False):
+            response.delete_cookie(settings.SESSION_COOKIE_NAME)
+        return response
+
+    def _render_db_unavailable_login(self, request):
+        logger.error("Unhandled database error during /login/ request.", exc_info=True)
+        _reset_request_to_anonymous(request)
+        form = self.authentication_form(request=request)
+        if request.method == "POST":
+            form.is_bound = True
+            form.data = request.POST
+            form._errors = form.error_class()
+            form.cleaned_data = {}
+            form.add_error(
+                None,
+                EmailAuthenticationForm.error_messages["db_unavailable"],
+            )
+        return render(
+            request,
+            self.template_name,
+            {"form": form},
+            status=503 if request.method == "POST" else 200,
+        )
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -1558,8 +1635,11 @@ class RoleLoginView(LoginView):
 
 
 def home(request):
-    if not request.user.is_authenticated:
-        return redirect("assessments:login")
+    if not _safe_is_authenticated(request):
+        response = redirect("assessments:login")
+        if getattr(request, "_clear_broken_session_cookie", False):
+            response.delete_cookie(settings.SESSION_COOKIE_NAME)
+        return response
     if request.user.role == UserRole.ADMIN:
         return redirect("assessments:supervision")
     if request.user.role == UserRole.EDUCATOR:

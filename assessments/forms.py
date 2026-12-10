@@ -5,6 +5,7 @@ from django import forms
 
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, close_old_connections
 from django.utils import timezone
 
 from assessments.domain.question_payloads import (
@@ -130,6 +131,10 @@ class EmailAuthenticationForm(AuthenticationForm):
             "Correo o contraseña incorrectos, o el acceso seleccionado no corresponde."
         ),
         "inactive": "Esta cuenta está inactiva.",
+        "db_unavailable": (
+            "El servicio de autenticación no está disponible temporalmente. "
+            "Intente nuevamente en unos momentos."
+        ),
     }
 
     role = forms.ChoiceField(
@@ -165,16 +170,58 @@ class EmailAuthenticationForm(AuthenticationForm):
         username = self.cleaned_data.get("username", "").strip()
         if "@" in username:
             return username.lower()
-        user = User.objects.filter(email__iexact=username).first()
+        try:
+            user = User.objects.filter(email__iexact=username).first()
+        except DatabaseError:
+            close_old_connections()
+            from assessments.schema_guard import ensure_runtime_schema
+
+            if ensure_runtime_schema(force=True):
+                try:
+                    user = User.objects.filter(email__iexact=username).first()
+                except DatabaseError as exc:
+                    raise ValidationError(
+                        self.error_messages["db_unavailable"],
+                        code="db_unavailable",
+                    ) from exc
+            else:
+                raise ValidationError(
+                    self.error_messages["db_unavailable"],
+                    code="db_unavailable",
+                )
         if user:
             return user.email
         return username
 
     def clean(self):
-        cleaned_data = super().clean()
+        try:
+            cleaned_data = super().clean()
+        except DatabaseError:
+            close_old_connections()
+            from assessments.schema_guard import ensure_runtime_schema
+
+            if ensure_runtime_schema(force=True):
+                try:
+                    cleaned_data = super().clean()
+                except DatabaseError as exc:
+                    raise ValidationError(
+                        self.error_messages["db_unavailable"],
+                        code="db_unavailable",
+                    ) from exc
+            else:
+                raise ValidationError(
+                    self.error_messages["db_unavailable"],
+                    code="db_unavailable",
+                )
         selected_role = self.cleaned_data.get("role")
-        if self.user_cache is not None and selected_role:
-            if self.user_cache.role != selected_role:
+        if self.user_cache is not None:
+            if getattr(self.user_cache, "is_archived", False):
+                self.user_cache = None
+                raise ValidationError(
+                    self.error_messages["inactive"],
+                    code="inactive",
+                )
+            if selected_role and self.user_cache.role != selected_role:
                 self.user_cache = None
                 raise ValidationError(
                     self.error_messages["invalid_login"],

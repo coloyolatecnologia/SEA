@@ -1364,3 +1364,81 @@ class PortalsIntegrationTestCase(TestCase):
         self.assertEqual(sup_resp.status_code, 200)
         self.assertContains(sup_resp, 'data-nav-role="admin"')
         self.assertContains(sup_resp, "portalNavHistory:admin")
+
+    def test_login_self_heals_missing_is_archived_column_and_handles_db_errors_gracefully(self):
+        from unittest.mock import patch
+        from django.db import DatabaseError as DjangoDatabaseError, connection
+        from assessments.schema_guard import ensure_runtime_schema, reset_schema_guard_cache
+        from config.settings import database_from_url
+
+        pooler_cfg = database_from_url(
+            "postgresql://postgres.projref:secret@aws-0-us-east-1.pooler.supabase.com:6543/postgres"
+        )["default"]
+        self.assertEqual(pooler_cfg["OPTIONS"].get("sslmode"), "require")
+        self.assertIsNone(pooler_cfg["OPTIONS"].get("prepare_threshold"))
+        self.assertEqual(pooler_cfg["CONN_MAX_AGE"], 0)
+        self.assertTrue(pooler_cfg["DISABLE_SERVER_SIDE_CURSORS"])
+
+        # Simulate Vercel's pre-0012 database missing is_archived while user has an active session cookie
+        self.client.force_login(self.admin_user)
+        with connection.cursor() as cursor:
+            cursor.execute('ALTER TABLE "assessments_user" DROP COLUMN "is_archived"')
+            cursor.execute('ALTER TABLE "assessments_student" DROP COLUMN "is_archived"')
+            cursor.execute('ALTER TABLE "assessments_subject" DROP COLUMN "is_archived"')
+        reset_schema_guard_cache()
+
+        authed_login_get = self.client.get(reverse("assessments:login"))
+        self.assertEqual(authed_login_get.status_code, 302)
+        self.assertEqual(authed_login_get["Location"], reverse("assessments:supervision"))
+
+        with connection.cursor() as cursor:
+            cursor.execute('ALTER TABLE "assessments_user" DROP COLUMN "is_archived"')
+        reset_schema_guard_cache()
+
+        anon_client = self.client_class()
+        post_resp = anon_client.post(
+            reverse("assessments:login"),
+            {
+                "role": "admin",
+                "username": self.admin_user.email,
+                "password": "adminpassword123",
+            },
+        )
+        self.assertEqual(post_resp.status_code, 302)
+        self.assertTrue(ensure_runtime_schema(force=True))
+
+        # Simulate transient Supabase outage during session/user lookup on GET /login/ and POST /login/
+        broken_client = self.client_class()
+        broken_client.cookies["sessionid"] = "stale-broken-session-cookie"
+        with patch(
+            "assessments.views.ensure_runtime_schema", return_value=False
+        ), patch(
+            "django.contrib.sessions.backends.db.SessionStore.load",
+            side_effect=DjangoDatabaseError("simulated pooler outage"),
+        ):
+            safe_get = broken_client.get(reverse("assessments:login"))
+            self.assertEqual(safe_get.status_code, 200)
+            self.assertContains(safe_get, "Bienvenido de nuevo")
+
+        with patch(
+            "assessments.schema_guard.ensure_runtime_schema", return_value=False
+        ), patch(
+            "assessments.views.ensure_runtime_schema", return_value=False
+        ), patch(
+            "django.contrib.auth.forms.authenticate",
+            side_effect=DjangoDatabaseError("simulated auth query outage"),
+        ):
+            safe_post = self.client_class().post(
+                reverse("assessments:login"),
+                {
+                    "role": "admin",
+                    "username": self.admin_user.email,
+                    "password": "AdminPassword123!",
+                },
+            )
+            self.assertIn(safe_post.status_code, (200, 503))
+            self.assertContains(
+                safe_post,
+                "El servicio de autenticación no está disponible temporalmente.",
+                status_code=safe_post.status_code,
+            )
