@@ -200,6 +200,11 @@ urlpatterns = [
         name="exam_save_api",
     ),
     path(
+        "educator/api/media/upload/",
+        views.media_upload_api,
+        name="media_upload_api",
+    ),
+    path(
         "educator/api/exams/<int:pk>/schedule/",
         views.exam_update_schedule_api,
         name="exam_update_schedule_api",

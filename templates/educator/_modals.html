@@ -201,8 +201,11 @@
 
             <div class="border-t border-neutral-100 pt-3">
                 <p class="text-xs font-bold text-neutral-900 uppercase tracking-wider mb-2">Acciones</p>
+                <p id="exam-detail-locked-note" class="hidden text-[11px] font-semibold text-neutral-600 bg-neutral-100 border border-neutral-200 rounded-lg px-3 py-2 mb-2">
+                    <i class="fa-solid fa-lock text-loyola mr-1.5" aria-hidden="true"></i>Evaluación publicada: la edición está bloqueada.
+                </p>
                 <div class="flex flex-wrap gap-2">
-                    <button type="button" onclick="openExamEditFromDetail()" class="flex-1 min-w-[140px] px-3 py-2 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white transition-colors flex items-center justify-center gap-1">
+                    <button type="button" id="exam-detail-edit-schedule-btn" onclick="openExamEditFromDetail()" class="flex-1 min-w-[140px] px-3 py-2 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white transition-colors flex items-center justify-center gap-1">
                         <i class="fa-solid fa-pen-to-square"></i> Editar horario
                     </button>
                     <a id="exam-detail-edit-link" href="#" class="flex-1 min-w-[140px] px-3 py-2 rounded-lg text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white transition-colors flex items-center justify-center gap-1">

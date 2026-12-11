@@ -28,36 +28,33 @@
                     <span class="bg-neutral-100 text-neutral-700 border border-neutral-300 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Entrega tardía permitida</span>
                 {% endif %}
             </div>
-            <p class="text-xs text-neutral-500 mt-1">{{ exam.start_window|date:"d/m/Y H:i" }} - {{ exam.end_window|date:"d/m/Y H:i" }} · {{ exam.duration_minutes }} min · {{ question_count }} preguntas · {{ total_points }} pts</p>
+            <p class="text-xs text-neutral-500 mt-1">{{ exam.start_window|date:"d/m/Y H:i" }} - {{ exam.end_window|date:"d/m/Y H:i" }} · {{ exam.duration_minutes }} min · {{ question_count }} preguntas · {{ total_points_es|default:total_points }} / 20 pts</p>
             <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-2">«Dios está en los detalles»</blockquote>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-            <a href="{% url 'assessments:exam_edit' exam.pk %}" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Editar</a>
+        <div id="exam-header-actions" class="flex flex-wrap items-center gap-2">
+            {% if exam.state == "draft" %}
+                <a href="{% url 'assessments:exam_edit' exam.pk %}" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Editar</a>
+            {% else %}
+                <span data-published-edit-lock class="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-neutral-100 border border-neutral-300 text-neutral-700">
+                    <i class="fa-solid fa-lock text-[10px] text-loyola" aria-hidden="true"></i> Publicada · Edición bloqueada
+                </span>
+            {% endif %}
             <form method="post" action="{% url 'assessments:exam_delete' exam.pk %}" data-confirm-title="Eliminar evaluación" data-confirm-label="Eliminar" data-confirm="Se eliminará permanentemente la evaluación «{{ exam.title }}» junto con todas sus preguntas y entregas registradas. Esta acción no se puede deshacer.">
                 {% csrf_token %}
                 <button type="submit" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-red-200 text-red-700 hover:bg-red-50">Eliminar</button>
             </form>
             <a href="{{ stats_url }}" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Estadísticas</a>
             {% if exam.state == "draft" %}
-                <form method="post" action="{% url 'assessments:exam_deploy' exam.pk %}" data-confirm="¿Publicar esta evaluación? El enlace quedará disponible para los estudiantes.">
-                    {% csrf_token %}
-                    <button type="submit" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-charcoal hover:bg-neutral-800 text-white">Publicar</button>
-                </form>
+                {% if can_publish_exam %}
+                    <form method="post" action="{% url 'assessments:exam_deploy' exam.pk %}" data-confirm="¿Publicar esta evaluación? El enlace quedará disponible para los estudiantes.">
+                        {% csrf_token %}
+                        <button type="submit" id="exam-publish-btn" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-charcoal hover:bg-neutral-800 text-white">Publicar</button>
+                    </form>
+                {% else %}
+                    <button type="button" id="exam-publish-btn" disabled aria-disabled="true" title="{{ publish_blocker }}" class="creator-publish-disabled text-xs font-bold px-3.5 py-2 rounded-lg bg-neutral-300 text-neutral-500 cursor-not-allowed">Publicar</button>
+                {% endif %}
             {% endif %}
             {% if exam.state == "deployed" %}
-                <form method="post" action="{% url 'assessments:exam_deploy_sections' exam.pk %}" class="inline-flex items-center gap-1.5 bg-neutral-50 border border-neutral-200 rounded-lg px-2 py-1">
-                    {% csrf_token %}
-                    <span class="text-[11px] font-bold text-neutral-700">Desplegar a otras secciones:</span>
-                    {% for sec in "ABC" %}
-                        {% if sec != exam.section %}
-                            <label class="inline-flex items-center gap-1 text-[11px] font-semibold text-neutral-700 cursor-pointer">
-                                <input type="checkbox" name="sections" value="{{ sec }}" class="rounded border-neutral-300 text-loyola focus:ring-loyola">
-                                {{ sec }}
-                            </label>
-                        {% endif %}
-                    {% endfor %}
-                    <button type="submit" class="text-[11px] font-bold px-2.5 py-1 rounded-md bg-loyola hover:bg-red-800 text-white">Desplegar</button>
-                </form>
                 <form method="post" action="{% url 'assessments:exam_close' exam.pk %}" data-confirm="¿Cerrar esta evaluación? Se enviarán todos los intentos en curso.">
                     {% csrf_token %}
                     <button type="submit" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-red-200 text-red-700 hover:bg-red-50">Cerrar evaluación</button>
@@ -74,6 +71,19 @@
         </div>
     </div>
 
+    {% if exam.state == "draft" and not can_publish_exam %}
+        <div data-draft-publish-blocked class="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-start gap-2.5 text-xs text-amber-950">
+                <i class="fa-solid fa-circle-exclamation text-amber-700 mt-0.5 shrink-0" aria-hidden="true"></i>
+                <div>
+                    <p class="font-bold">Borrador pendiente de completar antes de publicar</p>
+                    <p class="text-[11px] text-amber-900 mt-0.5">{{ publish_blocker }}</p>
+                </div>
+            </div>
+            <a href="{% url 'assessments:exam_edit' exam.pk %}" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-charcoal hover:bg-neutral-800 text-white shrink-0">Editar y completar</a>
+        </div>
+    {% endif %}
+
     <div class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="min-w-0">
             <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Enlace del estudiante</span>
@@ -82,6 +92,29 @@
         <a href="{{ public_url }}" target="_blank" rel="noopener" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-3.5 py-2 rounded-lg shrink-0">Abrir</a>
         <button type="button" class="text-xs font-bold bg-loyola hover:bg-red-800 text-white px-3.5 py-2 rounded-lg shrink-0" data-copy-target="exam-link">Copiar enlace</button>
     </div>
+
+    {% if exam.state == "deployed" %}
+        <div id="exam-deploy-sections-panel" class="bg-white border border-neutral-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+                <span class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Distribución por secciones</span>
+                <p class="text-xs font-semibold text-neutral-700 mt-0.5">Desplegar a otras secciones{% if exam.section %} <span class="text-neutral-400 font-normal">(actual: Sección {{ exam.section }})</span>{% endif %}</p>
+            </div>
+            <form id="exam-deploy-sections-form" method="post" action="{% url 'assessments:exam_deploy_sections' exam.pk %}" class="flex flex-wrap items-center gap-3">
+                {% csrf_token %}
+                <div class="inline-flex items-center gap-2 bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-1.5">
+                    {% for sec in "ABC" %}
+                        {% if sec != exam.section %}
+                            <label class="inline-flex items-center gap-1.5 text-xs font-bold text-neutral-800 cursor-pointer select-none px-1">
+                                <input type="checkbox" name="sections" value="{{ sec }}" class="rounded border-neutral-300 text-loyola focus:ring-loyola">
+                                <span>Sección {{ sec }}</span>
+                            </label>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+                <button type="submit" id="exam-deploy-sections-submit" aria-label="Subir evaluación a las secciones seleccionadas" class="text-xs font-bold px-4 py-2 rounded-lg bg-loyola hover:bg-red-800 active:bg-red-900 text-white transition-colors shrink-0">Subir</button>
+            </form>
+        </div>
+    {% endif %}
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div class="lg:col-span-5 bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-between gap-2.5">
@@ -127,7 +160,7 @@
                             </td>
                             <td class="px-3 py-2.5 text-neutral-500 whitespace-nowrap">{{ submission.started_at|date:"d/m H:i" }}</td>
                             <td class="px-3 py-2.5 text-neutral-500 whitespace-nowrap">{% if submission.submitted_at %}{{ submission.submitted_at|date:"d/m H:i" }}{% else %}—{% endif %}</td>
-                            <td class="px-3 py-2.5 font-bold text-neutral-800 whitespace-nowrap">{% if submission.final_score is not None %}{{ submission.final_score }} / {{ total_points }}{% else %}<span class="loyola-status-pill loyola-status-pill-pending inline-flex items-center rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold">Pendiente</span>{% endif %}</td>
+                            <td class="px-3 py-2.5 font-bold text-neutral-800 whitespace-nowrap">{% if submission.final_score is not None %}{{ submission.final_score }} / 20{% else %}<span class="loyola-status-pill loyola-status-pill-pending inline-flex items-center rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold">Pendiente</span>{% endif %}</td>
                             <td class="px-4 py-2.5 text-right whitespace-nowrap">
                                 {% if submission.status == "in_progress" %}<span class="text-neutral-400">En curso</span>
                                 {% else %}<a class="text-loyola font-bold underline" href="{% url 'assessments:submission_grade' exam.pk submission.pk %}">{% if submission.status == "graded" %}Revisar nota{% else %}Calificar{% endif %}</a>{% endif %}
@@ -240,17 +273,25 @@
     </div>
 
     <div id="eval-subview-content" data-eval-panel="content" class="hidden space-y-5">
+        {% if exam.state != "draft" %}
+            <div class="bg-neutral-100 border border-neutral-300 rounded-2xl px-5 py-3.5 flex items-center gap-3 text-xs text-neutral-800 font-semibold">
+                <i class="fa-solid fa-lock text-loyola shrink-0" aria-hidden="true"></i>
+                <span>Evaluación publicada: las preguntas, secciones, recursos y configuración están bloqueados para edición. Si necesitas realizar cambios, crea un nuevo borrador.</span>
+            </div>
+        {% endif %}
         <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
             <div class="border-b border-neutral-100 pb-3">
                 <h3 class="text-sm font-black text-neutral-900">Secciones</h3>
                 <p class="text-[11px] text-neutral-500">Organiza el contenido en bloques. La sección General se crea automáticamente.</p>
             </div>
+            {% if exam.state == "draft" %}
             <form method="post" action="{% url 'assessments:section_create' exam.pk %}" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {% csrf_token %}
                 <div><label for="{{ section_form.title.id_for_label }}">{{ section_form.title.label }}</label>{{ section_form.title }}{% for error in section_form.title.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
                 <div class="sm:col-span-2"><label for="{{ section_form.description.id_for_label }}">{{ section_form.description.label }}</label>{{ section_form.description }}{% for error in section_form.description.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}</div>
                 <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-900 hover:bg-neutral-700 text-white px-4 py-2 rounded-lg">Agregar sección</button></div>
             </form>
+            {% endif %}
             <div class="space-y-3">
                 {% for row in section_rows %}
                     <article class="border border-neutral-200 rounded-xl p-4 space-y-3">
@@ -258,12 +299,15 @@
                             <div><span class="text-[10px] font-bold text-loyola uppercase tracking-wider">Sección {{ row.section.order_index }}</span><h4 class="text-sm font-black text-neutral-900">{{ row.section.title }}</h4>{% if row.section.description %}<p class="text-[11px] text-neutral-500">{{ row.section.description }}</p>{% endif %}</div>
                             <div class="flex items-center gap-2">
                                 <span class="text-[10px] text-neutral-500 font-semibold">{{ row.questions|length }} preguntas · {{ row.media|length }} recursos</span>
+                                {% if exam.state == "draft" %}
                                 <form method="post" action="{% url 'assessments:section_delete' row.section.pk %}" data-confirm-title="Eliminar sección" data-confirm-label="Eliminar" data-confirm="Se eliminará la sección «{{ row.section.title }}». Su contenido se moverá a otra sección disponible.">
                                     {% csrf_token %}
                                     <button type="submit" class="text-[11px] font-bold text-red-700 hover:text-red-900">Eliminar</button>
                                 </form>
+                                {% endif %}
                             </div>
                         </div>
+                        {% if exam.state == "draft" %}
                         <details class="border-t border-neutral-100 pt-3">
                             <summary class="cursor-pointer text-xs font-bold text-neutral-700 hover:text-loyola inline-flex items-center gap-1.5"><i class="fa-solid fa-pen text-[10px] text-loyola" aria-hidden="true"></i> Editar sección</summary>
                             <form method="post" action="{% url 'assessments:section_update' row.section.pk %}" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
@@ -274,23 +318,27 @@
                                 <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar sección</button></div>
                             </form>
                         </details>
+                        {% endif %}
                     </article>
                 {% empty %}
                     <p class="text-xs text-neutral-500 text-center py-4">No hay secciones registradas.</p>
                 {% endfor %}
             </div>
+            {% if exam.state == "draft" %}
             <form method="post" action="{% url 'assessments:section_reorder' exam.pk %}" class="flex flex-wrap items-end gap-3 border-t border-neutral-100 pt-4">
                 {% csrf_token %}
                 <div class="flex-1 min-w-[240px]"><label for="section-order" class="mb-1 block text-[11px] font-bold text-neutral-600">Orden de secciones (IDs separados por coma)</label><input type="text" id="section-order" name="order" value="{% for row in section_rows %}{{ row.section.pk }}{% if not forloop.last %},{% endif %}{% endfor %}" class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"></div>
                 <button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar orden</button>
             </form>
+            {% endif %}
         </div>
 
         <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
             <div class="border-b border-neutral-100 pb-3">
                 <h3 class="text-sm font-black text-neutral-900">Preguntas</h3>
-                <p class="text-[11px] text-neutral-500">{{ question_count }} preguntas · {{ total_points }} puntos totales. Edición deshabilitada cuando existen entregas.</p>
+                <p class="text-[11px] text-neutral-500">{{ question_count }} preguntas · {{ total_points }} puntos totales.{% if exam.state != "draft" %} Evaluación publicada en modo solo lectura.{% else %} Edición deshabilitada una vez publicada la evaluación.{% endif %}</p>
             </div>
+            {% if exam.state == "draft" %}
             <form method="post" action="{% url 'assessments:question_create' exam.pk %}" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {% csrf_token %}
                 <div><label for="{{ question_form.section.id_for_label }}">{{ question_form.section.label }}</label>{{ question_form.section }}</div>
@@ -301,18 +349,22 @@
                 <div class="sm:col-span-3"><label for="{{ question_form.correct_answer.id_for_label }}">{{ question_form.correct_answer.label }}</label>{{ question_form.correct_answer }}<p class="helptext">{{ question_form.correct_answer.help_text }}</p></div>
                 <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-900 hover:bg-neutral-700 text-white px-4 py-2 rounded-lg">Agregar pregunta</button></div>
             </form>
+            {% endif %}
             <div class="space-y-3">
                 {% for row in question_rows %}
                     <article class="border border-neutral-200 rounded-xl p-4 space-y-3">
                         <div class="flex flex-wrap items-start justify-between gap-2">
                             <div><span class="text-[10px] font-bold text-loyola uppercase tracking-wider">Pregunta {{ row.number }}</span><h4 class="text-xs font-bold text-neutral-900 mt-0.5">{{ row.question.prompt_content }}</h4><p class="text-[10px] text-neutral-500">Sección: {{ row.question.section.title|default:"General" }} · <i class="{{ row.question.question_type|question_type_icon }} mr-1.5 text-loyola" aria-hidden="true"></i>{{ row.question.get_question_type_display }} · {{ row.question.max_points }} pts</p></div>
+                            {% if exam.state == "draft" %}
                             <form method="post" action="{% url 'assessments:question_delete' row.question.pk %}" data-confirm-title="Eliminar pregunta" data-confirm-label="Eliminar" data-confirm="Se eliminará permanentemente la pregunta {{ row.number }} de esta evaluación. Esta acción no se puede deshacer.">
                                 {% csrf_token %}
                                 <button type="submit" class="text-[11px] font-bold text-red-700 hover:text-red-900">Eliminar</button>
                             </form>
+                            {% endif %}
                         </div>
                         {% if row.options %}<ol class="space-y-1 text-[11px] text-neutral-600">{% for option in row.options %}<li><span class="font-bold text-neutral-800">{{ option.key }}.</span> {{ option.text }}</li>{% endfor %}</ol>{% endif %}
                         <p class="text-[11px] text-neutral-500"><span class="font-bold text-neutral-800">Respuesta:</span> {{ row.correct_answer }}</p>
+                        {% if exam.state == "draft" %}
                         <details class="border-t border-neutral-100 pt-3">
                             <summary class="cursor-pointer text-xs font-bold text-neutral-700 hover:text-loyola">Editar pregunta</summary>
                             <form method="post" action="{% url 'assessments:question_update' row.question.pk %}" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
@@ -326,16 +378,19 @@
                                 <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar pregunta</button></div>
                             </form>
                         </details>
+                        {% endif %}
                     </article>
                 {% empty %}
                     <p class="text-xs text-neutral-500 text-center py-6">No hay preguntas asociadas.</p>
                 {% endfor %}
             </div>
+            {% if exam.state == "draft" %}
             <form method="post" action="{% url 'assessments:question_reorder' exam.pk %}" class="flex flex-wrap items-end gap-3 border-t border-neutral-100 pt-4">
                 {% csrf_token %}
                 <div class="flex-1 min-w-[240px]"><label for="question-order" class="mb-1 block text-[11px] font-bold text-neutral-600">Orden de preguntas (IDs separados por coma)</label><input type="text" id="question-order" name="order" value="{% for row in question_rows %}{{ row.question.pk }}{% if not forloop.last %},{% endif %}{% endfor %}" class="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"></div>
                 <button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar orden</button>
             </form>
+            {% endif %}
         </div>
 
         <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
@@ -343,6 +398,7 @@
                 <h3 class="text-sm font-black text-neutral-900">Material multimedia</h3>
                 <p class="text-[11px] text-neutral-500">Adjunta imágenes, audios, videos, documentos o enlaces de Drive por sección o pregunta.</p>
             </div>
+            {% if exam.state == "draft" %}
             <form method="post" action="{% url 'assessments:media_create' exam.pk %}" enctype="multipart/form-data" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {% csrf_token %}
                 <div><label for="{{ media_form.media_type.id_for_label }}">{{ media_form.media_type.label }}</label>{{ media_form.media_type }}</div>
@@ -353,6 +409,7 @@
                 <div class="sm:col-span-2"><label for="{{ media_form.file.id_for_label }}">{{ media_form.file.label }}</label>{{ media_form.file }}</div>
                 <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-900 hover:bg-neutral-700 text-white px-4 py-2 rounded-lg">Agregar material</button></div>
             </form>
+            {% endif %}
             <div class="space-y-4">
                 {% for item in general_media %}
                     {% include "educator/_media_item.html" with item=item %}
@@ -395,14 +452,16 @@
                                 </div>
                                 <div class="flex items-center gap-2 shrink-0">
                                     {% if item.submission and item.submission.status == "graded" %}
-                                        <span class="rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold tabular-nums">{{ item.submission.final_score }} / {{ total_points }}</span>
+                                        <span class="rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold tabular-nums">{{ item.submission.final_score }} / 20</span>
                                         <a href="{{ item.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Revisar</a>
                                     {% elif item.submission and item.submission.status == "submitted" %}
                                         <span class="rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold tabular-nums">Entregado{% if item.submission.final_score is not None %} · {{ item.submission.final_score }} pts{% endif %}</span>
                                         <a href="{{ item.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Calificar</a>
                                     {% elif item.submission and item.submission.status == "in_progress" %}
                                         <span class="rounded-full bg-neutral-900 text-white px-2.5 py-0.5 text-[10px] font-bold">En curso</span>
-                                    {% elif item.entry.is_used %}
+                                    {% elif item.missing_id %}
+                                        <span class="rounded-full bg-neutral-100 text-neutral-600 border border-neutral-300 px-2.5 py-0.5 text-[10px] font-bold">Sin cédula</span>
+                                    {% elif item.entry and item.entry.is_used %}
                                         <span class="rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold">Entregado</span>
                                     {% else %}
                                         <span class="loyola-status-pill loyola-status-pill-pending rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold">Pendiente</span>

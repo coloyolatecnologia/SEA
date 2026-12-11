@@ -909,7 +909,6 @@
         calendarExams = readCalendarExamsData();
         syncCalendarPastDates();
         bindExamEventClicks();
-        initDragAndDrop();
     }
 
     function bindExamEventClicks() {
@@ -919,10 +918,13 @@
                 var examId = parseInt(eventEl.getAttribute("data-exam-id"), 10);
                 openExamDetailModal(examId);
             });
-            // Make draggable
-            eventEl.setAttribute("draggable", "true");
-            eventEl.addEventListener("dragstart", handleDragStart);
-            eventEl.addEventListener("dragend", handleDragEnd);
+            var examState = (eventEl.dataset.examState || "").toLowerCase();
+            var isDraft = examState === "draft";
+            eventEl.setAttribute("draggable", isDraft ? "true" : "false");
+            if (isDraft) {
+                eventEl.addEventListener("dragstart", handleDragStart);
+                eventEl.addEventListener("dragend", handleDragEnd);
+            }
         });
 
         // Bind drop zones (calendar day events containers)
@@ -960,8 +962,24 @@
         byId("exam-detail-submissions").textContent = 
             exam.submission_count + " enviadas, " + exam.graded_count + " calificadas, " + exam.in_progress_count + " en curso";
 
-        // Set links
-        byId("exam-detail-edit-link").href = exam.detail_url;
+        // Set links & published read-only lock
+        var isDraft = exam.state === "draft";
+        var detailLink = byId("exam-detail-edit-link");
+        if (detailLink) {
+            detailLink.href = exam.detail_url;
+            detailLink.innerHTML = isDraft
+                ? '<i class="fa-solid fa-gear"></i> Configuración completa'
+                : '<i class="fa-solid fa-eye"></i> Ver evaluación';
+        }
+        var editSchedBtn = byId("exam-detail-edit-schedule-btn");
+        if (editSchedBtn) {
+            editSchedBtn.classList.toggle("hidden", !isDraft);
+            editSchedBtn.disabled = !isDraft;
+        }
+        var lockedNote = byId("exam-detail-locked-note");
+        if (lockedNote) {
+            lockedNote.classList.toggle("hidden", isDraft);
+        }
         modal.dataset.examId = examId;
         modal.dataset.scheduleUpdateUrl = exam.schedule_update_url;
 
@@ -987,7 +1005,7 @@
         if (!modal) return;
         var examId = parseInt(modal.dataset.examId, 10);
         var exam = calendarExams.find(function (e) { return e.id === examId; });
-        if (!exam) return;
+        if (!exam || exam.state !== "draft") return;
 
         var editDateInput = byId("edit-exam-date");
         var todayIso = getActiveTodayIso();
@@ -1204,6 +1222,10 @@
         var newDate = dropZone.getAttribute("data-date");
         var exam = calendarExams.find(function (e) { return e.id === examId; });
         if (!exam || exam.date === newDate) return;
+        if (exam.state !== "draft") {
+            alert("No se puede editar el horario de una evaluación ya publicada.");
+            return;
+        }
 
         var todayIso = getActiveTodayIso();
         if (todayIso && newDate && newDate < todayIso) {
@@ -1374,9 +1396,108 @@
         renderGradingDetail();
     }
 
+    var MIN_AWARDED_SCORE = 0.1;
+    var MAX_EXAM_POINTS = 20;
+
     function parseGradingNum(val) {
-        var n = parseFloat(String(val == null ? "0" : val).replace(",", "."));
+        var n = parseFloat(String(val == null ? "0" : val).trim().replace(",", "."));
         return isNaN(n) ? 0 : n;
+    }
+
+    function formatSpanishScore(val) {
+        return Number(val || 0).toFixed(2).replace(".", ",");
+    }
+
+    function formatSpanishCompact(val) {
+        return formatSpanishScore(val).replace(/,00$/, "");
+    }
+
+    function setInlineScoreWarning(input, warning) {
+        if (!input) return;
+        input.classList.toggle("is-invalid", Boolean(warning));
+        var wrap = input.closest("div");
+        var errEl = wrap ? wrap.querySelector("[data-inline-score-error]") : null;
+        if (errEl) {
+            errEl.textContent = warning || "";
+            errEl.classList.toggle("hidden", !warning);
+        }
+    }
+
+    function setGradingFeedback(message, tone) {
+        var feedback = byId("grading-save-feedback");
+        if (!feedback) return;
+        feedback.textContent = message || "";
+        feedback.className = tone === "error"
+            ? "text-[11px] font-bold text-loyola"
+            : tone === "success"
+                ? "text-[11px] font-bold text-emerald-700"
+                : "text-[11px] font-semibold text-neutral-600";
+    }
+
+    function sanitizeInlineScoreInput(input, opts) {
+        if (!input) return { value: 0, warning: "", isBelowMin: true };
+        var isBlur = Boolean(opts && opts.isBlur);
+        var raw = String(input.value || "");
+        var rawMax = parseGradingNum(input.getAttribute("data-max-points") || input.getAttribute("max"));
+        var max = rawMax > 0 ? Math.min(rawMax, MAX_EXAM_POINTS) : MAX_EXAM_POINTS;
+        var text = raw.replace(/\./g, ",").replace(/[^0-9,]/g, "");
+        var firstComma = text.indexOf(",");
+        var intPart = firstComma >= 0 ? text.slice(0, firstComma) : text;
+        var decPart = firstComma >= 0 ? text.slice(firstComma + 1).replace(/,/g, "") : "";
+        intPart = intPart.slice(0, 2);
+        decPart = decPart.slice(0, 2);
+        if (firstComma === 0 && !intPart) intPart = "0";
+        var nextVal = firstComma >= 0 ? (intPart + "," + decPart) : intPart;
+        if (isBlur && nextVal.endsWith(",")) {
+            nextVal = nextVal.slice(0, -1);
+        }
+
+        var warning = "";
+        if (raw !== nextVal && /[_\-+a-zA-Z]/.test(raw)) {
+            warning = "Solo números y coma decimal (máx. 2 enteros y 2 decimales).";
+        }
+        var numeric = parseGradingNum(nextVal);
+        if (max > 0 && numeric > max) {
+            nextVal = formatSpanishCompact(max);
+            numeric = max;
+            warning = "Máximo permitido: " + formatSpanishCompact(max) + " pts";
+        }
+        if (input.value !== nextVal) {
+            input.value = nextVal;
+        }
+        var isBelowMin = !nextVal.trim() || numeric < MIN_AWARDED_SCORE;
+        if (isBlur && !warning && isBelowMin) {
+            warning = "No se puede guardar con 0 o 0,00. Asigna al menos 0,1 (ej. 0,1 o 0,2).";
+        }
+        setInlineScoreWarning(input, warning);
+        return { value: Math.max(0, numeric), warning: warning, isBelowMin: isBelowMin };
+    }
+
+    function rowForGradingInput(inputEl) {
+        if (inputEl && inputEl.closest) {
+            var qSet = inputEl.closest(".grading-questions-set");
+            if (qSet && qSet.id) {
+                var match = gradingRows().find(function (row) {
+                    return row.getAttribute("data-q-set") === qSet.id;
+                });
+                if (match) return match;
+            }
+        }
+        return selectedGradingRow();
+    }
+
+    function syncInlineFinalScore(inputEl, warningMsg) {
+        var row = rowForGradingInput(inputEl);
+        if (!row) return;
+        var breakdown = computeSelectedGradingBreakdown(row);
+        var scoreInput = byId("grading-final-score");
+        if (scoreInput) {
+            scoreInput.value = formatSpanishScore(breakdown.total);
+        }
+        var summary = "Sin guardar · Auto: " + formatSpanishScore(breakdown.autoEarned) +
+            " + Manual: " + formatSpanishScore(breakdown.manualTotal) +
+            " = " + formatSpanishScore(breakdown.total) + " pts";
+        setGradingFeedback(warningMsg ? (warningMsg + " · " + summary) : summary, warningMsg ? "error" : "neutral");
     }
 
     function selectedGradingRow() {
@@ -1391,6 +1512,8 @@
             return { total: 0, autoEarned: 0, manualTotal: 0, manualScores: {}, hasManualInputs: false };
         }
         var autoEarned = parseGradingNum(selected.getAttribute("data-auto-earned"));
+        var rawTotalPoints = parseGradingNum(selected.getAttribute("data-total-points"));
+        var totalPoints = rawTotalPoints > 0 ? Math.min(rawTotalPoints, MAX_EXAM_POINTS) : MAX_EXAM_POINTS;
         var qSet = byId(selected.getAttribute("data-q-set"));
         var inputs = qSet
             ? Array.prototype.slice.call(qSet.querySelectorAll("[data-inline-manual-score]"))
@@ -1398,7 +1521,8 @@
         var manualTotal = 0;
         var manualScores = {};
         inputs.forEach(function (input) {
-            var max = parseGradingNum(input.getAttribute("max"));
+            var qRawMax = parseGradingNum(input.getAttribute("data-max-points") || input.getAttribute("max"));
+            var max = qRawMax > 0 ? Math.min(qRawMax, MAX_EXAM_POINTS) : MAX_EXAM_POINTS;
             var val = parseGradingNum(input.value);
             if (val < 0) val = 0;
             if (max > 0 && val > max) val = max;
@@ -1408,9 +1532,10 @@
                 manualScores[qid] = val.toFixed(2);
             }
         });
-        var total = inputs.length
+        var rawTotal = inputs.length
             ? (autoEarned + manualTotal)
             : (parseGradingNum(selected.getAttribute("data-score")) || autoEarned);
+        var total = Math.min(totalPoints, MAX_EXAM_POINTS, Math.max(0, rawTotal));
         return {
             total: total,
             autoEarned: autoEarned,
@@ -1420,7 +1545,7 @@
         };
     }
 
-    function renderGradingDetail() {
+    function renderGradingDetail(overrideFeedback) {
         var title = byId("grading-student-title");
         var subtitle = byId("grading-exam-subtitle");
         var score = byId("grading-final-score");
@@ -1429,6 +1554,13 @@
         var detailLink = byId("grading-detail-link");
         var feedback = byId("grading-save-feedback");
         var selected = selectedGradingRow();
+        gradingRows().forEach(function (row) {
+            var isSelected = selected && row === selected;
+            row.classList.toggle("border-neutral-900", Boolean(isSelected));
+            row.classList.toggle("bg-neutral-50", Boolean(isSelected));
+            row.classList.toggle("border-neutral-100", !isSelected);
+            row.classList.toggle("bg-white", !isSelected);
+        });
         document.querySelectorAll(".grading-questions-set").forEach(function (set) {
             set.classList.toggle("hidden", !selected || set.id !== selected.getAttribute("data-q-set"));
         });
@@ -1454,10 +1586,11 @@
         if (!selected) {
             if (title) title.textContent = "Sin selección";
             if (subtitle) subtitle.textContent = "Ajusta los filtros de año o sección";
-            if (score) score.value = "0.00";
+            if (score) score.value = "0,00";
             if (maxPointsEl) maxPointsEl.textContent = "/20";
             if (detailLink) detailLink.setAttribute("href", "#");
             if (save) save.disabled = true;
+            if (feedback && overrideFeedback) feedback.textContent = overrideFeedback;
             return;
         }
         var name = selected.getAttribute("data-name") || "";
@@ -1469,17 +1602,35 @@
                 (selected.getAttribute("data-grade") || "") + " - Sección " +
                 (selected.getAttribute("data-section") || "");
         }
-        if (maxPointsEl) maxPointsEl.textContent = "/" + totalPoints;
+        if (maxPointsEl) maxPointsEl.textContent = "/20";
         var breakdown = computeSelectedGradingBreakdown(selected);
-        if (score) score.value = breakdown.total.toFixed(2);
+        if (score) score.value = formatSpanishScore(breakdown.total);
         if (detailLink) detailLink.setAttribute("href", selected.getAttribute("data-detail-url") || "#");
         if (save) save.disabled = false;
         if (feedback) {
-            var isGraded = (selected.getAttribute("data-status") || "").toUpperCase() === "GRADED";
-            feedback.textContent = isGraded
-                ? "Calificada · Auto: " + breakdown.autoEarned.toFixed(2) + " pts + Manual: " + breakdown.manualTotal.toFixed(2) + " pts"
-                : "Auto-calificado: " + breakdown.autoEarned.toFixed(2) + " pts · Asigna puntos a respuesta corta y guarda";
+            if (overrideFeedback) {
+                feedback.textContent = overrideFeedback;
+            } else {
+                var isGraded = (selected.getAttribute("data-status") || "").toUpperCase() === "GRADED";
+                feedback.textContent = isGraded
+                    ? "Calificada · Auto: " + formatSpanishScore(breakdown.autoEarned) + " pts + Manual: " + formatSpanishScore(breakdown.manualTotal) + " pts"
+                    : "Auto-calificado: " + formatSpanishScore(breakdown.autoEarned) + " pts · Asigna puntos y guarda";
+            }
         }
+    }
+
+    function findNextGradingRow(currentRow, visibleRowsBeforeSave) {
+        if (!visibleRowsBeforeSave || !visibleRowsBeforeSave.length) return null;
+        var currentPos = visibleRowsBeforeSave.indexOf(currentRow);
+        var after = currentPos >= 0 ? visibleRowsBeforeSave.slice(currentPos + 1) : [];
+        var before = currentPos > 0 ? visibleRowsBeforeSave.slice(0, currentPos) : [];
+        var orderedCandidates = after.concat(before);
+        var nextUngraded = orderedCandidates.find(function (row) {
+            return row !== currentRow && (row.getAttribute("data-status") || "").toUpperCase() !== "GRADED";
+        });
+        if (nextUngraded) return nextUngraded;
+        if (after.length > 0) return after[0];
+        return null;
     }
 
     async function saveInlineGradingSubmission() {
@@ -1491,12 +1642,58 @@
             if (fallbackUrl && fallbackUrl !== "#") window.location.href = fallbackUrl;
             return;
         }
+        var qSet = byId(selected.getAttribute("data-q-set"));
+        var examTotalPoints = parseGradingNum(selected.getAttribute("data-total-points"));
+        if (examTotalPoints < MIN_AWARDED_SCORE) {
+            setGradingFeedback("Error: No se puede calificar una evaluación con 0 puntos totales (mínimo 0,1 puntos).", "error");
+            return;
+        }
+        var hasZeroPointQuestion = false;
+        var firstBareZeroInput = null;
+        if (qSet) {
+            qSet.querySelectorAll("[data-inline-manual-score]").forEach(function (inp) {
+                var qMax = parseGradingNum(inp.getAttribute("data-max-points") || inp.getAttribute("max"));
+                if (qMax < MIN_AWARDED_SCORE) {
+                    hasZeroPointQuestion = true;
+                }
+                var res = sanitizeInlineScoreInput(inp, { isBlur: true });
+                if (res.isBelowMin) {
+                    setInlineScoreWarning(inp, "No se puede guardar con 0 o 0,00. Asigna al menos 0,1 (ej. 0,1 o 0,2).");
+                    if (!firstBareZeroInput) firstBareZeroInput = inp;
+                }
+            });
+        }
+        if (hasZeroPointQuestion) {
+            setGradingFeedback("Error: No se puede calificar porque una pregunta tiene menos de 0,1 puntos.", "error");
+            return;
+        }
+        if (firstBareZeroInput) {
+            syncInlineFinalScore(firstBareZeroInput, "");
+            setGradingFeedback(
+                "No se puede guardar la nota con 0 o 0,00 en una pregunta. Asigna al menos 0,1 puntos (por ejemplo 0,1 o 0,2).",
+                "error"
+            );
+            try {
+                firstBareZeroInput.scrollIntoView({ behavior: "smooth", block: "center" });
+                firstBareZeroInput.focus();
+                firstBareZeroInput.select();
+            } catch (_) {}
+            return;
+        }
+        var visibleBefore = filteredGradingRows();
+        var savedName = selected.getAttribute("data-name") || "Estudiante";
         var breakdown = computeSelectedGradingBreakdown(selected);
+        if (breakdown.total < MIN_AWARDED_SCORE) {
+            setGradingFeedback(
+                "No se puede guardar una calificación final de 0 o 0,00. Asigna al menos 0,1 puntos (por ejemplo 0,1 o 0,2).",
+                "error"
+            );
+            return;
+        }
         var saveBtn = byId("grading-save-btn");
-        var feedback = byId("grading-save-feedback");
         var scoreInput = byId("grading-final-score");
         if (saveBtn) saveBtn.disabled = true;
-        if (feedback) feedback.textContent = "Guardando calificación...";
+        setGradingFeedback("Guardando calificación...", "neutral");
 
         try {
             var payload = { score: breakdown.total.toFixed(2) };
@@ -1516,25 +1713,45 @@
             if (!response.ok || !result.ok) {
                 throw new Error(result.error || "No se pudo guardar la calificación.");
             }
-            var savedScore = parseGradingNum(result.score);
-            var totalPts = parseGradingNum(selected.getAttribute("data-total-points")) || 20;
+            var savedScore = Math.min(MAX_EXAM_POINTS, parseGradingNum(result.score));
             selected.setAttribute("data-score", savedScore.toFixed(2));
             selected.setAttribute("data-status", result.status || "GRADED");
             var pill = selected.querySelector("[data-row-score-pill]");
             if (pill) {
-                pill.textContent = savedScore.toFixed(2) + "/" + totalPts;
+                pill.textContent = formatSpanishScore(savedScore) + "/20";
+                pill.className = "text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-emerald-100 text-emerald-900 border border-emerald-200";
             }
             if (scoreInput) {
-                scoreInput.value = savedScore.toFixed(2);
+                scoreInput.value = formatSpanishScore(savedScore);
             }
-            if (feedback) {
-                feedback.textContent = "Calificación guardada (" + savedScore.toFixed(2) + " / " + totalPts + " pts)";
+
+            var nextRow = findNextGradingRow(selected, visibleBefore);
+            var savedBanner = "Nota guardada para " + savedName + " (" + formatSpanishScore(savedScore) + "/20 pts)";
+            if (nextRow) {
+                gradingState.selected = Number(nextRow.getAttribute("data-index"));
+                gradingState.qPage = 1;
+                var nextName = nextRow.getAttribute("data-name") || "Siguiente entrega";
+                renderGradingRows();
+                renderGradingDetail(savedBanner + " · Siguiente entrega: " + nextName);
+                setGradingFeedback(savedBanner + " · Siguiente entrega: " + nextName, "success");
+                try {
+                    nextRow.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                } catch (_) {}
+                var scrollEl = byId("grading-questions-scroll");
+                if (scrollEl) scrollEl.scrollTop = 0;
+                var nextQSet = byId(nextRow.getAttribute("data-q-set"));
+                var firstInput = nextQSet ? nextQSet.querySelector("[data-inline-manual-score]") : null;
+                if (firstInput) {
+                    window.setTimeout(function () { firstInput.focus(); }, 60);
+                }
+            } else {
+                renderGradingRows();
+                renderGradingDetail(savedBanner + " · Todas las entregas visibles han sido calificadas. Puedes hacer clic en cualquier entrega anterior para editarla.");
+                setGradingFeedback(savedBanner + " · Todas las entregas visibles han sido calificadas. Puedes hacer clic en cualquier entrega anterior para editarla.", "success");
             }
             renderSectionTiles();
         } catch (err) {
-            if (feedback) {
-                feedback.textContent = "Error: " + (err && err.message ? err.message : "No se pudo guardar.");
-            }
+            setGradingFeedback("Error: " + (err && err.message ? err.message : "No se pudo guardar."), "error");
         } finally {
             if (saveBtn) saveBtn.disabled = false;
         }
@@ -1737,7 +1954,112 @@
         syncCreatorExamLinks();
     }
 
+    function bindInlineGradingListeners() {
+        var gradingScroll = byId("grading-questions-scroll");
+        if (!gradingScroll || gradingScroll.dataset.gradingListenersBound === "true") {
+            return;
+        }
+        gradingScroll.dataset.gradingListenersBound = "true";
+
+        gradingScroll.addEventListener("focusin", function (evt) {
+            if (!evt.target || !evt.target.hasAttribute || !evt.target.hasAttribute("data-inline-manual-score")) {
+                return;
+            }
+            var v = String(evt.target.value || "").trim();
+            if (v === "0,00" || v === "0.00" || v === "0") {
+                try { evt.target.select(); } catch (_) {}
+            }
+        });
+
+        gradingScroll.addEventListener("keydown", function (evt) {
+            if (!evt.target || !evt.target.hasAttribute || !evt.target.hasAttribute("data-inline-manual-score")) {
+                return;
+            }
+            if (evt.ctrlKey || evt.metaKey || evt.altKey) return;
+            var navKeys = ["Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "Home", "End", "Enter"];
+            if (navKeys.indexOf(evt.key) >= 0) return;
+
+            var inp = evt.target;
+            var start = inp.selectionStart != null ? inp.selectionStart : inp.value.length;
+            var end = inp.selectionEnd != null ? inp.selectionEnd : inp.value.length;
+            var before = inp.value.slice(0, start);
+            var after = inp.value.slice(end);
+
+            if (evt.key === ".") {
+                evt.preventDefault();
+                if ((before + after).indexOf(",") < 0) {
+                    var left = before || "0";
+                    inp.value = left + "," + after;
+                    var caretPos = left.length + 1;
+                    var resDot = sanitizeInlineScoreInput(inp);
+                    try {
+                        var clampedCaret = Math.min(caretPos, inp.value.length);
+                        inp.setSelectionRange(clampedCaret, clampedCaret);
+                    } catch (_) {}
+                    syncInlineFinalScore(inp, resDot.warning);
+                }
+                return;
+            }
+
+            if (!/^[0-9,]$/.test(evt.key)) {
+                evt.preventDefault();
+                setInlineScoreWarning(inp, "Solo números y coma decimal (máx. 2 enteros y 2 decimales).");
+                return;
+            }
+
+            var candidate = before + evt.key + after;
+            if (evt.key === "," && (before + after).indexOf(",") >= 0) {
+                evt.preventDefault();
+                return;
+            }
+            var parts = candidate.split(",");
+            if (parts[0].length > 2 || (parts.length > 1 && parts[1].length > 2)) {
+                evt.preventDefault();
+                setInlineScoreWarning(inp, "Máximo 2 dígitos enteros y 2 decimales (ej. 3,50).");
+                return;
+            }
+            var max = parseGradingNum(inp.getAttribute("data-max-points") || inp.getAttribute("max"));
+            var candNum = parseGradingNum(candidate);
+            if (max > 0 && candNum > max) {
+                evt.preventDefault();
+                inp.value = formatSpanishCompact(max);
+                setInlineScoreWarning(inp, "Máximo permitido: " + formatSpanishCompact(max) + " pts");
+                syncInlineFinalScore(inp, "Máximo permitido: " + formatSpanishCompact(max) + " pts");
+                return;
+            }
+        });
+
+        var onInlineManualChange = function (evt) {
+            if (!evt.target || !evt.target.hasAttribute || !evt.target.hasAttribute("data-inline-manual-score")) {
+                return;
+            }
+            var res = sanitizeInlineScoreInput(evt.target);
+            syncInlineFinalScore(evt.target, res.warning);
+        };
+        gradingScroll.addEventListener("input", onInlineManualChange);
+        gradingScroll.addEventListener("change", onInlineManualChange);
+        gradingScroll.addEventListener("paste", function (evt) {
+            if (!evt.target || !evt.target.hasAttribute || !evt.target.hasAttribute("data-inline-manual-score")) {
+                return;
+            }
+            var targetInput = evt.target;
+            window.setTimeout(function () {
+                var res = sanitizeInlineScoreInput(targetInput);
+                syncInlineFinalScore(targetInput, res.warning);
+            }, 0);
+        });
+        gradingScroll.addEventListener("focusout", function (evt) {
+            if (!evt.target || !evt.target.hasAttribute || !evt.target.hasAttribute("data-inline-manual-score")) {
+                return;
+            }
+            var res = sanitizeInlineScoreInput(evt.target, { isBlur: true });
+            syncInlineFinalScore(evt.target, res.warning);
+        });
+    }
+
     function init() {
+        if (window._educatorInitDone) return;
+        bindInlineGradingListeners();
         var initEl = byId("portal-init-data");
         var params = new URLSearchParams(window.location.search);
         var view = params.get("view") || (initEl && initEl.getAttribute("data-active-view")) || "home";
@@ -1753,29 +2075,10 @@
                 block.classList.toggle("hidden", block.getAttribute("data-summary-filter") !== "none");
             });
         }
-        updateStatsByExam();
-        initCreatorSelectors();
-        initCalendarInteractions();
-        initHomeGreeting();
-        var gradingScroll = byId("grading-questions-scroll");
-        if (gradingScroll) {
-            var onInlineManualChange = function (evt) {
-                if (!evt.target || !evt.target.hasAttribute || !evt.target.hasAttribute("data-inline-manual-score")) {
-                    return;
-                }
-                var selected = selectedGradingRow();
-                if (!selected) return;
-                var breakdown = computeSelectedGradingBreakdown(selected);
-                var scoreInput = byId("grading-final-score");
-                if (scoreInput) scoreInput.value = breakdown.total.toFixed(2);
-                var feedback = byId("grading-save-feedback");
-                if (feedback) {
-                    feedback.textContent = "Sin guardar · Auto: " + breakdown.autoEarned.toFixed(2) + " + Manual: " + breakdown.manualTotal.toFixed(2) + " = " + breakdown.total.toFixed(2) + " pts";
-                }
-            };
-            gradingScroll.addEventListener("input", onInlineManualChange);
-            gradingScroll.addEventListener("change", onInlineManualChange);
-        }
+        try { updateStatsByExam(); } catch (err) { console.error(err); }
+        try { initCreatorSelectors(); } catch (err) { console.error(err); }
+        try { initCalendarInteractions(); } catch (err) { console.error(err); }
+        try { initHomeGreeting(); } catch (err) { console.error(err); }
         var urlGrade = params.get("grade") || "";
         var urlSection = params.get("section") || "";
         var urlDate = params.get("date") || "";
@@ -1817,7 +2120,11 @@
             openEducatorModal(id);
         }
     });
-    document.addEventListener("DOMContentLoaded", init);
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+    } else {
+        init();
+    }
 
     var api = {
         switchTopView: switchTopView,

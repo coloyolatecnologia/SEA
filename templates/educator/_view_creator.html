@@ -1,5 +1,6 @@
 <section id="view-creator" class="view-section bg-white min-h-full p-6 lg:p-8 pb-20"
          data-save-url="{% url 'assessments:exam_save_api' %}"
+         data-media-upload-url="{% url 'assessments:media_upload_api' %}"
          data-deploy-url="{% url 'assessments:exam_deploy' 0 %}"
          data-detail-url="{% url 'assessments:exam_detail' 0 %}"
          data-user-key="{{ request.user.pk|default:'anon' }}"
@@ -52,6 +53,27 @@
         .creator-option-row.is-correct .creator-option-correct-badge { display: inline-flex; }
         .student-mode .creator-option-row.is-correct { border-color: #e5e5e5; background-color: #fff; }
         #creator-add-menu.hidden { display: none !important; }
+        .creator-dropzone {
+            border: 1.5px dashed #d4d4d8;
+            background-color: #fafafa;
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+        .creator-dropzone:hover,
+        .creator-dropzone.is-dragover {
+            border-color: #b42318 !important;
+            background-color: #fef2f2 !important;
+        }
+        .creator-publish-disabled,
+        .creator-publish-disabled:hover {
+            background-color: #d4d4d8 !important;
+            color: #71717a !important;
+            border: 1px solid #d4d4d8 !important;
+            cursor: not-allowed !important;
+            box-shadow: none !important;
+        }
+        .creator-points-invalid {
+            box-shadow: 0 0 0 2px #b42318 !important;
+        }
     </style>
 
     <div class="max-w-7xl mx-auto space-y-5">
@@ -90,36 +112,36 @@
                                 <button type="button" data-action="toggle-add-menu" class="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-white border border-neutral-200 hover:bg-neutral-100 text-neutral-600 flex items-center justify-center shrink-0" title="Cerrar" aria-label="Cerrar"><i class="fa-solid fa-xmark text-xs"></i></button>
                             </div>
                             <div class="p-4 overflow-y-auto min-h-0">
-                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                                    <button type="button" data-action="add-section" data-type="simple" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
+                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5" data-add-menu-grid>
+                                    <button type="button" data-action="pick-type" data-type="simple" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
                                         <i class="fa-solid fa-list-check text-loyola mb-1.5"></i>
                                         <p class="text-[11px] font-bold text-neutral-900 leading-tight">Selección simple</p>
                                     </button>
-                                    <button type="button" data-action="add-section" data-type="multiple" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
+                                    <button type="button" data-action="pick-type" data-type="multiple" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
                                         <i class="fa-solid fa-square-check text-loyola mb-1.5"></i>
                                         <p class="text-[11px] font-bold text-neutral-900 leading-tight">Selección múltiple</p>
                                     </button>
-                                    <button type="button" data-action="add-section" data-type="truefalse" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
+                                    <button type="button" data-action="pick-type" data-type="truefalse" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
                                         <i class="fa-solid fa-toggle-on text-loyola mb-1.5"></i>
                                         <p class="text-[11px] font-bold text-neutral-900 leading-tight">Verdadero / Falso</p>
                                     </button>
-                                    <button type="button" data-action="add-section" data-type="short" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
+                                    <button type="button" data-action="pick-type" data-type="short" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
                                         <i class="fa-solid fa-pen-clip text-loyola mb-1.5"></i>
                                         <p class="text-[11px] font-bold text-neutral-900 leading-tight">Respuesta corta</p>
                                     </button>
-                                    <button type="button" data-action="add-section" data-type="fill" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
+                                    <button type="button" data-action="pick-type" data-type="fill" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
                                         <i class="fa-solid fa-pen-to-square text-loyola mb-1.5"></i>
                                         <p class="text-[11px] font-bold text-neutral-900 leading-tight">Rellenar espacios</p>
                                     </button>
-                                    <button type="button" data-action="add-section" data-type="dragdrop" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
+                                    <button type="button" data-action="pick-type" data-type="dragdrop" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
                                         <i class="fa-solid fa-arrows-up-down-left-right text-loyola mb-1.5"></i>
                                         <p class="text-[11px] font-bold text-neutral-900 leading-tight">Arrastrar y soltar</p>
                                     </button>
-                                    <button type="button" data-action="add-section" data-type="matching" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
+                                    <button type="button" data-action="pick-type" data-type="matching" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
                                         <i class="fa-solid fa-link text-loyola mb-1.5"></i>
                                         <p class="text-[11px] font-bold text-neutral-900 leading-tight">Emparejamiento</p>
                                     </button>
-                                    <button type="button" data-action="add-section" data-type="multimedia" class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
+                                    <button type="button" data-action="pick-type" data-type="multimedia" data-multimedia-option class="p-3 rounded-xl border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-left transition-colors">
                                         <i class="fa-solid fa-photo-film text-loyola mb-1.5"></i>
                                         <p class="text-[11px] font-bold text-neutral-900 leading-tight">Multimedia</p>
                                     </button>
@@ -141,18 +163,12 @@
                         <span id="creator-lock-badge" class="hidden text-[10px] font-bold text-neutral-800 bg-neutral-100 border border-neutral-200 px-2 py-0.5 rounded">Fijada</span>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-2">
-                        <div class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5">
-                            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Preguntas</p>
-                            <p class="text-lg font-black text-neutral-900 leading-tight"><span id="creator-total-questions" class="tabular-nums">0</span></p>
+                    <div class="space-y-3" data-creator-config-fields>
+                        <div>
+                            <label for="creator-title" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Título del Examen</label>
+                            <input type="text" id="creator-title" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 font-semibold focus:outline-none focus:border-neutral-900 bg-white">
                         </div>
-                        <div class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5">
-                            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Puntos</p>
-                            <p class="text-lg font-black text-neutral-900 leading-tight"><span id="creator-total-points" class="tabular-nums">0</span> <span class="text-xs font-bold text-neutral-500">pts</span></p>
-                        </div>
-                    </div>
 
-                    <div class="space-y-3">
                         <div>
                             <label for="creator-subject" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Materia</label>
                             <select id="creator-subject" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium">
@@ -162,11 +178,6 @@
                                     <option value="">Sin materias asignadas</option>
                                 {% endfor %}
                             </select>
-                        </div>
-
-                        <div>
-                            <label for="creator-title" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Título del Examen</label>
-                            <input type="text" id="creator-title" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 font-semibold focus:outline-none focus:border-neutral-900 bg-white">
                         </div>
 
                         <div id="creator-level-container" class="hidden">
@@ -224,19 +235,26 @@
                         </label>
                     </div>
 
-                    <div class="flex items-center gap-2 pt-1">
-                        <button type="button" onclick="creatorSetAllCollapsed(true)" class="flex-1 text-[11px] font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 py-1.5 rounded-lg transition-colors">Colapsar Todo</button>
-                        <button type="button" onclick="creatorSetAllCollapsed(false)" class="flex-1 text-[11px] font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 py-1.5 rounded-lg transition-colors">Expandir Todo</button>
+                    <div id="creator-totals-summary" class="grid grid-cols-2 gap-2 border-t border-neutral-100 pt-3">
+                        <div class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                            <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Preguntas</span>
+                            <span id="creator-total-questions" class="text-base font-black text-neutral-900 tabular-nums">0</span>
+                        </div>
+                        <div id="creator-total-points-card" class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                            <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Puntos</span>
+                            <span class="text-base font-black text-neutral-900 leading-tight"><span id="creator-total-points" class="tabular-nums">0</span> <span class="text-[11px] font-bold text-neutral-500">/ 20 pts</span></span>
+                        </div>
                     </div>
 
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button" data-action="save-draft" class="bg-white border border-neutral-300 text-neutral-900 text-xs font-bold py-3 rounded-xl transition-colors flex items-center justify-center gap-2 hover:bg-neutral-50">
                             <i class="fa-solid fa-floppy-disk"></i> {% if edit_exam_data %}Guardar cambios{% else %}Guardar borrador{% endif %}
                         </button>
-                        <button type="button" data-action="save-publish" class="bg-loyola hover:bg-red-800 text-white text-xs font-bold py-3 rounded-xl transition-colors flex items-center justify-center gap-2">
-                            <i class="fa-solid fa-paper-plane"></i> {% if edit_exam_data and edit_exam_data.state == "deployed" %}Guardar y mantener activa{% else %}Guardar y publicar{% endif %}
+                        <button type="button" id="creator-publish-btn" data-action="save-publish" disabled aria-disabled="true" class="creator-publish-disabled bg-neutral-300 text-neutral-500 cursor-not-allowed text-xs font-bold py-3 rounded-xl transition-colors flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-paper-plane"></i> Guardar y publicar
                         </button>
                     </div>
+                    <p id="creator-publish-hint" class="hidden text-[10px] font-semibold text-neutral-500 leading-snug"></p>
                 </div>
 
                 <div id="creator-student-panel" class="student-only bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">

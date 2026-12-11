@@ -29,18 +29,25 @@ MEDIA_ALLOWED_EXTENSIONS = {
     ".gif",
     ".jpeg",
     ".jpg",
+    ".m4a",
     ".mp3",
     ".mp4",
+    ".ogg",
     ".pdf",
     ".png",
     ".txt",
     ".wav",
+    ".webm",
     ".webp",
 }
 MEDIA_ALLOWED_CONTENT_TYPES = {
     "application/pdf",
+    "audio/mp4",
     "audio/mpeg",
+    "audio/ogg",
     "audio/wav",
+    "audio/webm",
+    "audio/x-m4a",
     "audio/x-wav",
     "image/gif",
     "image/jpeg",
@@ -48,6 +55,8 @@ MEDIA_ALLOWED_CONTENT_TYPES = {
     "image/webp",
     "text/plain",
     "video/mp4",
+    "video/ogg",
+    "video/webm",
 }
 MEDIA_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
@@ -424,8 +433,13 @@ class QuestionForm(forms.Form):
         label="Puntos",
         max_digits=6,
         decimal_places=2,
-        min_value=Decimal("0.01"),
-        widget=forms.NumberInput(attrs={"min": "0.01", "step": "0.01"}),
+        min_value=Decimal("0.10"),
+        max_value=Decimal("20.00"),
+        error_messages={
+            "min_value": "Cada pregunta debe tener una puntuación mínima de 0,1 puntos.",
+            "max_value": "La puntuación de cada pregunta no puede superar los 20,00 puntos.",
+        },
+        widget=forms.NumberInput(attrs={"min": "0.1", "max": "20", "step": "0.1"}),
     )
     options_text = forms.CharField(
         label="Opciones de respuesta",
@@ -558,6 +572,25 @@ class BaseQuestionFormSet(forms.BaseFormSet):
         form_kwargs["section_choices"] = section_choices
         super().__init__(*args, form_kwargs=form_kwargs, **kwargs)
 
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        total = Decimal("0.00")
+        count = 0
+        for form in self.forms:
+            cleaned = getattr(form, "cleaned_data", None) or {}
+            if not cleaned or cleaned.get("DELETE"):
+                continue
+            pts = cleaned.get("max_points")
+            if pts is not None:
+                total += Decimal(str(pts))
+                count += 1
+        if count and total > Decimal("20.00"):
+            raise ValidationError(
+                "La puntuación total de la evaluación no puede superar los 20,00 puntos."
+            )
+
 
 QuestionFormSet = forms.formset_factory(
     QuestionForm,
@@ -573,7 +606,13 @@ class GradeSubmissionForm(forms.Form):
         max_digits=7,
         decimal_places=2,
         min_value=Decimal("0"),
-        widget=forms.NumberInput(attrs={"min": "0", "step": "0.01"}),
+        widget=forms.TextInput(
+            attrs={
+                "inputmode": "decimal",
+                "autocomplete": "off",
+                "class": "grading-score-input w-full text-right text-base font-black border border-neutral-900 rounded-lg px-3 py-2 bg-white text-[#111111]",
+            }
+        ),
     )
     feedback = forms.CharField(
         label="Retroalimentación",
@@ -583,17 +622,32 @@ class GradeSubmissionForm(forms.Form):
 
 
     def __init__(self, *args, max_score=None, **kwargs):
-        self.max_score = max_score
-        super().__init__(*args, **kwargs)
+        cap = Decimal("20.00")
         if max_score is not None:
-            self.fields["final_score"].help_text = f"Máximo: {max_score}"
-            self.fields["final_score"].widget.attrs["max"] = str(max_score)
+            effective = min(Decimal(str(max_score)), cap).quantize(Decimal("0.01"))
+        else:
+            effective = cap
+        self.max_score = effective
+        super().__init__(*args, **kwargs)
+        max_es = f"{effective:.2f}".replace(".", ",")
+        self.fields["final_score"].help_text = f"Máximo: {max_es} / 20,00 pts"
+        self.fields["final_score"].widget.attrs["max"] = str(effective)
 
     def clean_final_score(self):
-        score = self.cleaned_data["final_score"]
-        if self.max_score is not None and score > self.max_score:
+        raw_val = str(self.data.get(self.add_prefix("final_score"), "") or "").strip()
+        if any(ch in raw_val for ch in ("_", "-", "+")):
             raise ValidationError(
-                f"La calificación no puede superar {self.max_score}."
+                "La calificación solo admite números y coma decimal."
+            )
+        score = self.cleaned_data["final_score"]
+        if score < Decimal("0.10"):
+            raise ValidationError(
+                "No se puede guardar una calificación con 0 o 0,00. Asigna al menos 0,1 puntos (por ejemplo 0,1 o 0,2)."
+            )
+        if self.max_score is not None and score > self.max_score:
+            max_es = f"{self.max_score:.2f}".replace(".", ",")
+            raise ValidationError(
+                f"La calificación no puede superar {max_es}."
             )
         return score
 

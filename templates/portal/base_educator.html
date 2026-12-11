@@ -55,7 +55,7 @@
     html.dark-mode .text-neutral-600 { color: #d4d4d8 !important; }
     html.dark-mode .text-neutral-500,
     html.dark-mode .text-neutral-400 { color: #a1a1aa !important; }
-    html.dark-mode input:not([type="checkbox"]):not([type="radio"]),
+    html.dark-mode input:not([type="checkbox"]):not([type="radio"]):not(.grading-score-input),
     html.dark-mode select,
     html.dark-mode textarea {
         background-color: #27272a !important;
@@ -63,7 +63,69 @@
         border-color: #3f3f46 !important;
     }
     html.dark-mode .bg-loyola { background-color: #b42318 !important; color: #ffffff !important; }
+    html.dark-mode .creator-publish-disabled,
+    html.dark-mode .creator-publish-disabled:hover {
+        background-color: #3f3f46 !important;
+        color: #a1a1aa !important;
+        border-color: #52525b !important;
+    }
+    html.dark-mode .creator-dropzone {
+        background-color: #18181b !important;
+        border-color: #52525b !important;
+    }
     html.dark-mode .calendar-day-past { color: #71717a !important; }
+    html.dark-mode .grading-score-pill {
+        background-color: #111111 !important;
+        color: #ffffff !important;
+        border-color: #3f3f46 !important;
+    }
+    html.dark-mode .grading-score-pill:hover {
+        background-color: #1f1f22 !important;
+        border-color: #52525b !important;
+    }
+    html.dark-mode input.grading-score-input {
+        background-color: #ffffff !important;
+        color: #111111 !important;
+        border-color: #111111 !important;
+    }
+    html.dark-mode .grading-score-pill input.grading-score-input {
+        background-color: #09090b !important;
+        color: #ffffff !important;
+        border-color: #52525b !important;
+    }
+    html.dark-mode .grading-score-pill input.grading-score-input:hover {
+        border-color: #a1a1aa !important;
+    }
+    html.dark-mode .grading-score-pill input.grading-score-input:focus {
+        background-color: #000000 !important;
+        border-color: #ffffff !important;
+    }
+    html.dark-mode .grading-action-detail,
+    html.dark-mode .grading-action-detail:visited {
+        background-color: #111111 !important;
+        border-color: #3f3f46 !important;
+        color: #ffffff !important;
+    }
+    html.dark-mode .grading-action-detail:hover {
+        background-color: #262626 !important;
+        border-color: #52525b !important;
+        color: #ffffff !important;
+    }
+    html.dark-mode .grading-action-detail:active {
+        background-color: #000000 !important;
+        border-color: #52525b !important;
+        color: #ffffff !important;
+    }
+    html.dark-mode .grading-action-save:hover:not(:disabled) {
+        background-color: #991b1b !important;
+        border-color: #991b1b !important;
+        color: #ffffff !important;
+    }
+    html.dark-mode .grading-action-save:active:not(:disabled) {
+        background-color: #7f1d1d !important;
+        border-color: #7f1d1d !important;
+        color: #ffffff !important;
+    }
     html.dark-mode .creator-option-row,
     html.dark-mode .creator-option-row.is-correct {
         background-color: #ffffff !important;

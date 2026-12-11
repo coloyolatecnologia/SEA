@@ -62,7 +62,7 @@
                         <tr class="history-exam-row" data-exam-id="{{ exam.pk }}" data-grade="{{ exam.grade|default:'' }}" data-section="{{ exam.section|default:'' }}" data-in-progress="{{ exam.in_progress_count|default:0 }}" data-submitted="{{ exam.submitted_count|default:0 }}" data-duration="{{ exam.duration_minutes|default:0 }}">
                             <td class="px-5 py-3.5 font-bold text-neutral-900">
                                 {{ exam.title }}
-                                <span class="block text-[10px] text-neutral-500 font-medium mt-0.5">{{ exam.subject|default:"General" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.grade|default:"General" }} - Sec. {{ exam.section|default:"—" }}</span>
+                                <span class="block text-[10px] text-neutral-500 font-medium mt-0.5">{{ exam.subject|default:"General" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.total_points_es|default:"0" }} / 20 pts · {{ exam.grade|default:"General" }} - Sec. {{ exam.section|default:"—" }}</span>
                             </td>
                             <td class="px-5 py-3.5 text-neutral-500">{{ exam.start_window|date:"d M Y H:i" }} · {{ exam.end_window|date:"d M Y H:i" }}</td>
                             <td class="px-5 py-3.5">
@@ -197,7 +197,7 @@
                         <button type="button" onclick="selectGradingSubmissionById({{ forloop.counter0 }})" class="grading-submission-row w-full text-left p-3 rounded-xl border bg-white border-neutral-100 hover:bg-neutral-50 transition-colors" data-index="{{ forloop.counter0 }}" data-submission-id="{{ submission.submission_id }}" data-grade-api-url="{{ submission.grade_api_url }}" data-name="{{ submission.name }}" data-id-card="{{ submission.id_card|default:'' }}" data-grade="{{ submission.grade }}" data-section="{{ submission.section }}" data-status="{{ submission.status|upper|default:'PENDING' }}" data-score="{{ submission.score|default:0|unlocalize }}" data-auto-earned="{{ submission.auto_earned|default:0|unlocalize }}" data-total-points="{{ submission.total_points|default:20|unlocalize }}" data-exam-title="{{ submission.exam_title }}" data-detail-url="{{ submission.detail_url|default:'' }}" data-q-set="grading-q-set-{{ forloop.counter0 }}">
                             <div class="flex items-center justify-between gap-2">
                                 <p class="text-xs font-bold text-neutral-900 truncate">{{ submission.name }}</p>
-                                <span data-row-score-pill class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-neutral-100 text-neutral-700">{{ submission.score|default:0 }}/{{ submission.total_points|default:20 }}</span>
+                                <span data-row-score-pill class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-neutral-100 text-neutral-700">{{ submission.score_es|default:"0,00" }}/20</span>
                             </div>
                             <p class="text-[10px] text-neutral-500 mt-0.5">{{ submission.grade }} - Sec. {{ submission.section }} · {{ submission.exam_title }}</p>
                         </button>
@@ -215,8 +215,8 @@
                         <p id="grading-exam-subtitle" class="text-xs text-neutral-500">Ajusta los filtros de año o sección</p>
                     </div>
                     <div class="text-right">
-                        <label for="grading-final-score" class="block text-[10px] font-bold text-neutral-500 uppercase">Calificación Final (<span id="grading-max-points">/20</span>)</label>
-                        <input type="number" id="grading-final-score" step="0.25" min="0" value="0.00" readonly class="mt-1 w-28 text-right text-base font-black border border-neutral-300 rounded-lg px-2.5 py-1.5 bg-neutral-50">
+                        <label for="grading-final-score" class="block text-[10px] font-bold text-neutral-900 uppercase">Calificación Final (<span id="grading-max-points">/20</span>)</label>
+                        <input type="text" id="grading-final-score" value="0,00" readonly aria-live="polite" class="grading-score-input mt-1 w-28 text-right text-base font-black border border-neutral-900 rounded-lg px-2.5 py-1.5 bg-white text-[#111111]">
                     </div>
                 </div>
 
@@ -255,18 +255,25 @@
                                         </div>
                                         <span class="text-neutral-600">{% if question.auto_graded %}{{ question.score|default:0 }} / {{ question.max_score|default:0 }} pts{% else %}Máx: {{ question.max_score|default:0 }} pts{% endif %}</span>
                                     </div>
-                                    <p class="text-xs font-semibold text-neutral-900">{{ question.prompt }}</p>
-                                    <p class="text-xs text-neutral-800 bg-white/90 p-2.5 rounded-lg border {% if question.auto_graded and question.is_correct %}border-emerald-200{% elif question.auto_graded %}border-red-200{% else %}border-neutral-200{% endif %}">"{{ question.answer|default:'Sin respuesta registrada' }}"</p>
+                                    {% if question.is_fill_blank %}
+                                        <p class="text-xs font-semibold text-neutral-900 leading-relaxed" data-fill-inline-prompt>
+                                            {% for seg in question.fill_segments %}{% if seg.kind == "blank" %}<span class="grading-fill-inline {% if not seg.filled %}grading-fill-empty{% elif question.auto_graded and question.is_correct %}grading-fill-correct{% elif question.auto_graded %}grading-fill-incorrect{% else %}grading-fill-manual{% endif %}" data-fill-inline-answer>{{ seg.value }}</span>{% else %}{{ seg.value }}{% endif %}{% endfor %}
+                                        </p>
+                                    {% else %}
+                                        <p class="text-xs font-semibold text-neutral-900">{{ question.prompt }}</p>
+                                        <p class="text-xs text-neutral-800 bg-white/90 p-2.5 rounded-lg border {% if question.auto_graded and question.is_correct %}border-emerald-200{% elif question.auto_graded %}border-red-200{% else %}border-neutral-200{% endif %}">"{{ question.answer|default:'Sin respuesta registrada' }}"</p>
+                                    {% endif %}
                                     {% if question.correct_answer %}
                                         <p class="text-[11px] text-neutral-600"><span class="font-bold text-neutral-800">Esperada:</span> {{ question.correct_answer }}</p>
                                     {% endif %}
                                     {% if question.needs_manual %}
-                                        <div class="flex items-center justify-end pt-1">
-                                            <label class="inline-flex items-center gap-2 bg-white border border-neutral-300 rounded-lg px-2.5 py-1.5">
-                                                <span class="text-[10px] font-bold uppercase tracking-wider text-neutral-700">Puntos otorgados:</span>
-                                                <input type="number" step="0.25" min="0" max="{{ question.max_score|unlocalize }}" value="{{ question.manual_score|default:0|unlocalize }}" data-inline-manual-score data-question-id="{{ question.id }}" class="w-20 text-right text-xs font-black border border-neutral-300 rounded px-2 py-0.5 bg-white">
-                                                <span class="text-[10px] text-neutral-500">/ {{ question.max_score|default:0 }}</span>
+                                        <div class="flex flex-col items-end gap-1 pt-1">
+                                            <label class="grading-score-pill inline-flex items-center gap-2 bg-[#111111] hover:bg-[#1f1f22] text-white border border-[#111111] rounded-lg px-2.5 py-1.5 transition-colors">
+                                                <span class="text-[10px] font-black uppercase tracking-wider text-white">Puntos:</span>
+                                                <input type="text" inputmode="decimal" autocomplete="off" maxlength="5" max="{{ question.max_score|unlocalize }}" data-max-points="{{ question.max_score|unlocalize }}" value="{{ question.manual_score_es|default:'0,00' }}" data-inline-manual-score data-question-id="{{ question.id }}" class="grading-score-input w-20 text-right text-xs font-black border border-neutral-600 rounded px-2 py-0.5 bg-[#09090b] text-white focus:border-white">
+                                                <span class="text-[10px] font-bold text-white">/ {{ question.max_score_es|default:question.max_score }}</span>
                                             </label>
+                                            <span data-inline-score-error class="hidden text-[10px] font-bold text-loyola"></span>
                                         </div>
                                     {% endif %}
                                 </div>
@@ -282,8 +289,8 @@
                 <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-100">
                     <span id="grading-save-feedback" class="text-[11px] font-semibold text-neutral-500">Listo para guardar calificación</span>
                     <div class="flex items-center gap-2">
-                        <a id="grading-detail-link" href="{% if grading_submissions %}{{ grading_submissions.0.detail_url|default:'#' }}{% else %}#{% endif %}" class="border border-neutral-300 hover:bg-neutral-50 text-neutral-800 text-xs font-bold px-4 py-2.5 rounded-lg">Abrir vista detallada</a>
-                        <button type="button" id="grading-save-btn" onclick="saveInlineGradingSubmission()" class="bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-5 py-2.5 rounded-lg disabled:opacity-40">Guardar Nota del Examen</button>
+                        <a id="grading-detail-link" href="{% if grading_submissions %}{{ grading_submissions.0.detail_url|default:'#' }}{% else %}#{% endif %}" class="grading-action-detail inline-flex items-center justify-center bg-[#111111] hover:bg-neutral-800 active:bg-black text-white hover:text-white border border-[#111111] hover:border-neutral-800 text-xs font-bold px-4 py-2.5 rounded-lg transition-colors">Abrir vista detallada</a>
+                        <button type="button" id="grading-save-btn" onclick="saveInlineGradingSubmission()" class="grading-action-save bg-loyola hover:bg-red-800 active:bg-red-900 text-white border border-loyola hover:border-red-800 text-xs font-bold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Guardar Nota del Examen</button>
                     </div>
                 </div>
             </div>

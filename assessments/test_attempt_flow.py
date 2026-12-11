@@ -461,7 +461,7 @@ class AttemptFlowTests(TestCase):
         self.assertContains(grade_resp, "bg-emerald-50/75")
         self.assertContains(grade_resp, "bg-red-50/75")
         self.assertContains(grade_resp, "Calificación manual")
-        self.assertContains(grade_resp, 'value="7.00"')
+        self.assertContains(grade_resp, 'value="7,00"')
 
     def test_all_objective_types_populate_grade_and_short_answer_adds_cleanly(self):
         # self.question is SHORT_ANSWER (manual, 10.00 pts -> resize to 5.00 pts for 20-pt exam)
@@ -584,7 +584,7 @@ class AttemptFlowTests(TestCase):
         grade_page = self.client.get(grade_url)
         self.assertEqual(grade_page.status_code, 200)
         self.assertContains(grade_page, 'data-auto-earned="13.00"')
-        self.assertContains(grade_page, 'value="13.00"')
+        self.assertContains(grade_page, 'value="13,00"')
         self.assertContains(grade_page, f'name="manual_score_{self.question.pk}"')
 
         dash_page = self.client.get(

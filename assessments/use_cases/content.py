@@ -1,23 +1,37 @@
+from decimal import Decimal
+from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
+from django.core.files.storage import default_storage
 from django.db import transaction
+from django.db.models import Sum
 
 from assessments.models import (
     Exam,
     ExamMedia,
     ExamSection,
+    ExamState,
     MediaType,
     Question,
     StudentAnswer,
     UserRole,
 )
-from assessments.use_cases.authoring import _normalize_question
+from assessments.use_cases.authoring import MAX_EXAM_POINTS, _normalize_question
 from assessments.use_cases.exceptions import InvalidExam, OperationNotAllowed
 
 
 def _owned_exam(exam, educator):
     if educator.role != UserRole.EDUCATOR or exam.creator_id != educator.pk:
         raise OperationNotAllowed("No puedes administrar esta evaluación.")
+    return exam
+
+
+def _editable_owned_exam(exam, educator):
+    _owned_exam(exam, educator)
+    if exam.state != ExamState.DRAFT:
+        raise OperationNotAllowed(
+            "No se puede editar el contenido de una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios."
+        )
     return exam
 
 
@@ -34,7 +48,7 @@ def _question_in_exam(exam, question_id):
 
 
 def create_section(*, exam, educator, title, description=""):
-    _owned_exam(exam, educator)
+    _editable_owned_exam(exam, educator)
     title = (title or "").strip()
     if not title:
         raise InvalidExam("El título de la sección es obligatorio.")
@@ -48,7 +62,7 @@ def create_section(*, exam, educator, title, description=""):
 
 
 def update_section(*, section, educator, title, description=""):
-    _owned_exam(section.exam, educator)
+    _editable_owned_exam(section.exam, educator)
     title = (title or "").strip()
     if not title:
         raise InvalidExam("El título de la sección es obligatorio.")
@@ -59,7 +73,7 @@ def update_section(*, section, educator, title, description=""):
 
 
 def delete_section(*, section, educator):
-    exam = _owned_exam(section.exam, educator)
+    exam = _editable_owned_exam(section.exam, educator)
     with transaction.atomic():
         fallback = (
             ExamSection.objects.filter(exam=exam)
@@ -87,7 +101,7 @@ def delete_section(*, section, educator):
 
 
 def reorder_sections(*, exam, educator, ordered_ids):
-    _owned_exam(exam, educator)
+    _editable_owned_exam(exam, educator)
     sections = list(ExamSection.objects.filter(exam=exam))
     by_id = {str(section.pk): section for section in sections}
     if len(ordered_ids) != len(by_id) or set(ordered_ids) != set(by_id):
@@ -104,21 +118,39 @@ def reorder_sections(*, exam, educator, ordered_ids):
 
 
 def create_question(*, exam, educator, section, question_data):
-    _owned_exam(exam, educator)
+    _editable_owned_exam(exam, educator)
     section = _section_in_exam(exam, section)
     if section is None:
         raise InvalidExam("Selecciona una sección válida.")
     next_order = Question.objects.filter(exam=exam).count() + 1
     fields = _normalize_question(question_data, next_order)
+    existing_total = (
+        Question.objects.filter(exam=exam).aggregate(total=Sum("max_points"))["total"]
+        or Decimal("0.00")
+    )
+    if existing_total + fields["max_points"] > MAX_EXAM_POINTS:
+        raise InvalidExam(
+            "La puntuación total de la evaluación no puede superar los 20,00 puntos."
+        )
     return Question.objects.create(exam=exam, section=section, **fields)
 
 
 def update_question(*, question, educator, section, question_data):
-    exam = _owned_exam(question.exam, educator)
+    exam = _editable_owned_exam(question.exam, educator)
     section = _section_in_exam(exam, section)
     if section is None:
         raise InvalidExam("Selecciona una sección válida.")
     fields = _normalize_question(question_data, question.order_index)
+    other_total = (
+        Question.objects.filter(exam=exam)
+        .exclude(pk=question.pk)
+        .aggregate(total=Sum("max_points"))["total"]
+        or Decimal("0.00")
+    )
+    if other_total + fields["max_points"] > MAX_EXAM_POINTS:
+        raise InvalidExam(
+            "La puntuación total de la evaluación no puede superar los 20,00 puntos."
+        )
     for field, value in fields.items():
         if field != "order_index":
             setattr(question, field, value)
@@ -136,7 +168,7 @@ def update_question(*, question, educator, section, question_data):
 
 
 def delete_question(*, question, educator):
-    _owned_exam(question.exam, educator)
+    _editable_owned_exam(question.exam, educator)
     if StudentAnswer.objects.filter(question=question).exists():
         raise OperationNotAllowed(
             "No se puede eliminar una pregunta que ya tiene respuestas guardadas."
@@ -154,7 +186,7 @@ def delete_question(*, question, educator):
 
 
 def reorder_questions(*, exam, educator, ordered_ids):
-    _owned_exam(exam, educator)
+    _editable_owned_exam(exam, educator)
     questions = list(Question.objects.filter(exam=exam))
     by_id = {str(question.pk): question for question in questions}
     if len(ordered_ids) != len(by_id) or set(ordered_ids) != set(by_id):
@@ -189,28 +221,48 @@ def _normalize_media_url(url):
     return url
 
 
-def create_media(*, exam, educator, section_id=None, question_id=None, media_type=None, title="", url="", uploaded_file=None):
-    _owned_exam(exam, educator)
+def _normalize_uploaded_file_path(file_path):
+    raw = str(file_path or "").strip().replace("\\", "/").lstrip("/")
+    if not raw:
+        return ""
+    parts = PurePosixPath(raw).parts
+    if not parts or parts[0] != "exam-media" or ".." in parts:
+        raise InvalidExam("La ruta del archivo multimedia no es válida.")
+    normalized = "/".join(parts)
+    if not default_storage.exists(normalized):
+        raise InvalidExam("El archivo multimedia cargado no se encontró en el servidor.")
+    return normalized
+
+
+def create_media(*, exam, educator, section_id=None, question_id=None, media_type=None, title="", url="", uploaded_file=None, file_path=""):
+    _editable_owned_exam(exam, educator)
     if media_type not in MediaType.values:
         raise InvalidExam("El tipo de medio no es válido.")
-    if not (url or "").strip() and uploaded_file is None:
+    norm_file_path = _normalize_uploaded_file_path(file_path) if file_path else ""
+    clean_url = "" if norm_file_path else _normalize_media_url(url)
+    if not clean_url and uploaded_file is None and not norm_file_path:
         raise InvalidExam("Indica una URL o selecciona un archivo.")
     section, question = _validate_media_target(exam, section_id, question_id)
     next_order = ExamMedia.objects.filter(exam=exam).count() + 1
-    return ExamMedia.objects.create(
+    media = ExamMedia(
         exam=exam,
         section=section,
         question=question,
         media_type=media_type,
         title=(title or "").strip(),
-        url=_normalize_media_url(url),
-        file=uploaded_file,
+        url=clean_url,
         order_index=next_order,
     )
+    if uploaded_file is not None:
+        media.file = uploaded_file
+    elif norm_file_path:
+        media.file.name = norm_file_path
+    media.save()
+    return media
 
 
 def update_media(*, media, educator, title="", url="", uploaded_file=None):
-    _owned_exam(media.exam, educator)
+    _editable_owned_exam(media.exam, educator)
     media.title = (title or "").strip()
     media.url = _normalize_media_url(url)
     if uploaded_file is not None:
@@ -220,5 +272,5 @@ def update_media(*, media, educator, title="", url="", uploaded_file=None):
 
 
 def delete_media(*, media, educator):
-    _owned_exam(media.exam, educator)
+    _editable_owned_exam(media.exam, educator)
     media.delete()

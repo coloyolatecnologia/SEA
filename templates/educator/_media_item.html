@@ -5,10 +5,12 @@
             <h4 class="text-xs font-black text-neutral-900">{{ item.media.title|default:"Material sin título" }}</h4>
             <p class="text-[10px] text-neutral-500">{% if item.media.section %}Sección: {{ item.media.section.title }}{% elif item.media.question %}Pregunta: {{ item.media.question.order_index }}{% else %}General{% endif %}</p>
         </div>
+        {% if exam.state == "draft" %}
         <form method="post" action="{% url 'assessments:media_delete' item.media.pk %}" data-confirm-title="Eliminar material" data-confirm-label="Eliminar" data-confirm="Se eliminará el material multimedia «{{ item.media.title|default:'Material sin título' }}» de esta evaluación. Esta acción no se puede deshacer.">
             {% csrf_token %}
             <button type="submit" class="text-[11px] font-bold text-red-700 hover:text-red-900">Eliminar</button>
         </form>
+        {% endif %}
     </div>
     {% if item.media.embed_url %}
         <a href="{{ item.media.embed_url }}" target="_blank" rel="noopener" class="text-[11px] font-bold text-loyola hover:underline">Abrir recurso</a>
@@ -16,6 +18,7 @@
     {% if item.media.file %}
         <a href="{{ item.media.file.url }}" target="_blank" rel="noopener" class="text-[11px] font-bold text-loyola hover:underline">Descargar archivo</a>
     {% endif %}
+    {% if exam.state == "draft" %}
     <details class="border-t border-neutral-100 pt-3">
         <summary class="cursor-pointer text-xs font-bold text-neutral-700 hover:text-loyola">Editar material</summary>
         <form method="post" action="{% url 'assessments:media_update' item.media.pk %}" enctype="multipart/form-data" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
@@ -30,4 +33,5 @@
             <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar material</button></div>
         </form>
     </details>
+    {% endif %}
 </article>

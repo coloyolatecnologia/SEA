@@ -127,6 +127,121 @@
         opacity: 1 !important;
         cursor: pointer;
     }
+    .grading-score-pill {
+        background-color: #111111 !important;
+        border-color: #111111 !important;
+        color: #ffffff !important;
+        transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .grading-score-pill:hover {
+        background-color: #1f1f22 !important;
+        border-color: #27272a !important;
+    }
+    .grading-score-pill:focus-within {
+        box-shadow: 0 0 0 2px rgba(17, 17, 17, 0.28);
+    }
+    .grading-score-pill span {
+        color: #ffffff !important;
+    }
+    .grading-score-input {
+        color: #111111 !important;
+        background-color: #ffffff !important;
+        border-color: #111111 !important;
+        font-weight: 900;
+    }
+    .grading-score-input:focus {
+        outline: none;
+        box-shadow: 0 0 0 2px rgba(17, 17, 17, 0.18);
+    }
+    .grading-score-input.is-invalid {
+        border-color: #b42318 !important;
+        box-shadow: 0 0 0 2px rgba(180, 35, 24, 0.22);
+    }
+    .grading-score-pill .grading-score-input {
+        color: #ffffff !important;
+        background-color: #09090b !important;
+        border-color: #52525b !important;
+        caret-color: #ffffff;
+        font-weight: 900;
+    }
+    .grading-score-pill .grading-score-input:hover {
+        border-color: #a1a1aa !important;
+    }
+    .grading-score-pill .grading-score-input:focus {
+        outline: none;
+        background-color: #000000 !important;
+        border-color: #ffffff !important;
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22);
+    }
+    .grading-score-pill .grading-score-input.is-invalid {
+        border-color: #f87171 !important;
+        box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.35);
+    }
+    .grading-action-detail,
+    .grading-action-detail:visited {
+        background-color: #111111 !important;
+        border-color: #111111 !important;
+        color: #ffffff !important;
+        text-decoration: none;
+    }
+    .grading-action-detail:hover {
+        background-color: #262626 !important;
+        border-color: #262626 !important;
+        color: #ffffff !important;
+    }
+    .grading-action-detail:active {
+        background-color: #000000 !important;
+        border-color: #000000 !important;
+        color: #ffffff !important;
+    }
+    .grading-action-save {
+        background-color: #b42318 !important;
+        border-color: #b42318 !important;
+        color: #ffffff !important;
+    }
+    .grading-action-save:hover:not(:disabled) {
+        background-color: #991b1b !important;
+        border-color: #991b1b !important;
+        color: #ffffff !important;
+    }
+    .grading-action-save:active:not(:disabled) {
+        background-color: #7f1d1d !important;
+        border-color: #7f1d1d !important;
+        color: #ffffff !important;
+    }
+    .grading-fill-inline {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.08rem 0.5rem;
+        margin: 0 0.2rem;
+        border-radius: 0.4rem;
+        font-weight: 800;
+        border-bottom-width: 2px;
+        vertical-align: baseline;
+    }
+    .grading-fill-correct {
+        background-color: #dcfce7;
+        color: #14532d;
+        border-color: #16a34a;
+    }
+    .grading-fill-incorrect {
+        background-color: #fee2e2;
+        color: #991b1b;
+        border-color: #b42318;
+    }
+    .grading-fill-manual {
+        background-color: #f4f4f5;
+        color: #111111;
+        border-color: #111111;
+    }
+    .grading-fill-empty {
+        background-color: #f4f4f5;
+        color: #71717a;
+        border-color: #a1a1aa;
+        border-bottom-style: dashed;
+        font-style: italic;
+        font-weight: 600;
+    }
     .portal-nav-arrow:hover:not(:disabled) {
         background-color: #991b1b !important;
     }

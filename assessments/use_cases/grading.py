@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
@@ -5,6 +6,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from assessments.domain.question_payloads import (
+    _normalize_compare_text,
     choice_is_multi,
     correct_answer_display,
     evaluate_question_answer,
@@ -23,6 +25,116 @@ from assessments.use_cases.exceptions import (
     InvalidGrade,
     OperationNotAllowed,
 )
+
+
+_FILL_BLANK_RE = re.compile(r"(?:\[\s*_{2,}\s*\]|_{2,})")
+_STRICT_MANUAL_SCORE_RE = re.compile(r"^\d{1,2}(?:[.,]\d{1,2})?$")
+MIN_QUESTION_POINTS = Decimal("0.10")
+MIN_AWARDED_QUESTION_SCORE = Decimal("0.10")
+MAX_EXAM_POINTS = Decimal("20.00")
+
+
+def _parse_strict_score_input(raw_value, *, allow_three_int_digits=False):
+    text = str(raw_value if raw_value is not None else "").strip()
+    if not text:
+        return Decimal("0.00")
+    if "_" in text or "-" in text or "+" in text:
+        raise InvalidGrade("El puntaje solo admite números y coma decimal (máx. 2 enteros y 2 decimales).")
+    pattern = (
+        re.compile(r"^\d{1,3}(?:[.,]\d{1,2})?$")
+        if allow_three_int_digits
+        else _STRICT_MANUAL_SCORE_RE
+    )
+    if not pattern.match(text):
+        raise InvalidGrade("El puntaje solo admite hasta 2 dígitos enteros y 2 decimales (ej. 7,50).")
+    try:
+        return Decimal(text.replace(",", ".")).quantize(Decimal("0.01"))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise InvalidGrade("Puntaje manual inválido.") from exc
+
+
+def format_spanish_score(value):
+    dec = Decimal(str(value if value is not None else "0.00")).quantize(Decimal("0.01"))
+    return f"{dec:.2f}".replace(".", ",")
+
+
+def _split_fill_answer_pieces(clean_answer, blank_count, correct_payload=None):
+    if not clean_answer or blank_count <= 0:
+        return []
+    if blank_count == 1:
+        return [clean_answer]
+
+    slash_parts = [piece.strip() for piece in re.split(r"\s*/\s*", clean_answer) if piece.strip()]
+    if len(slash_parts) == blank_count:
+        return slash_parts
+
+    if isinstance(correct_payload, dict):
+        norm_answer = _normalize_compare_text(clean_answer)
+        candidates = []
+        raw_ans = str(correct_payload.get("answer") or "").strip()
+        if raw_ans:
+            candidates.append(raw_ans)
+        for opt in (correct_payload.get("options") or []):
+            opt_text = (
+                str(opt.get("text") or "").strip()
+                if isinstance(opt, dict)
+                else str(opt or "").strip()
+            )
+            if opt_text:
+                candidates.append(opt_text)
+        for cand in candidates:
+            if norm_answer and _normalize_compare_text(cand) == norm_answer:
+                cand_parts = [p.strip() for p in re.split(r"\s*/\s*", cand) if p.strip()]
+                if len(cand_parts) == blank_count:
+                    return cand_parts
+
+    words = [tok.strip() for tok in clean_answer.split() if tok.strip()]
+    if len(words) == blank_count:
+        return words
+
+    return slash_parts
+
+
+def build_fill_blank_prompt_segments(
+    prompt_content, answer_text, *, has_response=False, correct_payload=None
+):
+    """Split a fill-in-the-blank prompt on blank markers and embed student answers inline."""
+    raw_prompt = str(prompt_content or "").strip()
+    clean_answer = str(answer_text or "").strip() if has_response else ""
+    parts = _FILL_BLANK_RE.split(raw_prompt)
+    has_explicit_blanks = len(parts) > 1
+    if not has_explicit_blanks:
+        parts = [f"{raw_prompt} " if raw_prompt else "", ""]
+    blank_count = max(0, len(parts) - 1)
+    answer_pieces = _split_fill_answer_pieces(
+        clean_answer, blank_count, correct_payload=correct_payload
+    )
+
+    segments = []
+    for idx, part in enumerate(parts):
+        if part:
+            segments.append({"kind": "text", "value": part})
+        if idx < blank_count:
+            if blank_count > 1 and len(answer_pieces) == blank_count:
+                piece = answer_pieces[idx]
+            elif idx == 0 and clean_answer:
+                piece = clean_answer
+            else:
+                piece = ""
+            segments.append(
+                {
+                    "kind": "blank",
+                    "value": piece if piece else "Sin respuesta",
+                    "filled": bool(piece),
+                }
+            )
+    return segments
+
+
+def _is_fill_blank_question(question):
+    payload = question.correct_answer_payload if isinstance(question.correct_answer_payload, dict) else {}
+    ui_type = str(payload.get("ui_type") or "").strip().lower()
+    return question.question_type == QuestionType.SHORT_ANSWER and ui_type == "fill"
 
 
 def _question_type_label(question):
@@ -114,11 +226,25 @@ def compute_submission_breakdown(submission, *, backfill=True):
             else:
                 ungraded_manual_count += 1
 
+        is_fill_blank = _is_fill_blank_question(question)
+        fill_segments = (
+            build_fill_blank_prompt_segments(
+                question.prompt_content,
+                disp_response,
+                has_response=has_resp,
+                correct_payload=question.correct_answer_payload,
+            )
+            if is_fill_blank
+            else []
+        )
+
         rows.append(
             {
                 "number": index,
                 "question": question,
                 "type_display": _question_type_label(question),
+                "is_fill_blank": is_fill_blank,
+                "fill_segments": fill_segments,
                 "response": disp_response,
                 "has_response": has_resp,
                 "correct_answer": correct_answer_display(
@@ -131,6 +257,9 @@ def compute_submission_breakdown(submission, *, backfill=True):
                 "needs_manual": not eval_result["auto_graded"],
                 "manual_score": saved_manual,
                 "display_manual_score": saved_manual if saved_manual is not None else Decimal("0.00"),
+                "display_manual_score_es": format_spanish_score(
+                    saved_manual if saved_manual is not None else Decimal("0.00")
+                ),
             }
         )
 
@@ -152,11 +281,13 @@ def compute_submission_breakdown(submission, *, backfill=True):
                 q_max = Decimal(str(row["question"].max_points)).quantize(Decimal("0.01"))
                 alloc = min(q_max, remaining_manual).quantize(Decimal("0.01"))
                 row["display_manual_score"] = alloc
+                row["display_manual_score_es"] = format_spanish_score(alloc)
                 manual_earned_total += alloc
                 remaining_manual = max(Decimal("0.00"), remaining_manual - alloc)
 
+    effective_max = min(total_points, MAX_EXAM_POINTS) if total_points > 0 else MAX_EXAM_POINTS
     computed_total = min(
-        total_points,
+        effective_max,
         max(Decimal("0.00"), (auto_earned_total + manual_earned_total).quantize(Decimal("0.01"))),
     )
 
@@ -177,7 +308,7 @@ def compute_submission_breakdown(submission, *, backfill=True):
             )
 
     display_final_score = (
-        Decimal(str(submission.final_score)).quantize(Decimal("0.01"))
+        min(effective_max, Decimal(str(submission.final_score)).quantize(Decimal("0.01")))
         if (
             submission.status == SubmissionStatus.GRADED
             and submission.final_score is not None
@@ -189,6 +320,8 @@ def compute_submission_breakdown(submission, *, backfill=True):
     return {
         "rows": rows,
         "total_points": total_points,
+        "effective_max_points": effective_max,
+        "scale_max_points": MAX_EXAM_POINTS,
         "auto_earned_total": auto_earned_total,
         "auto_max_total": auto_max_total,
         "manual_earned_total": manual_earned_total,
@@ -219,6 +352,18 @@ def grade_submission(*, submission, educator, score=None, feedback=None, manual_
         total_points = (
             sum((Decimal(str(q.max_points or 0)) for q in questions), Decimal("0.00")).quantize(Decimal("0.01"))
         )
+        if not questions or total_points < MIN_QUESTION_POINTS:
+            raise InvalidGrade(
+                "No se puede calificar una evaluación con 0 puntos totales (mínimo 0,1 puntos)."
+            )
+        for question in questions:
+            if (
+                question.max_points is None
+                or Decimal(str(question.max_points)) < MIN_QUESTION_POINTS
+            ):
+                raise InvalidGrade(
+                    "No se puede calificar porque una o más preguntas tienen menos de 0,1 puntos."
+                )
 
         if manual_scores is not None and isinstance(manual_scores, dict):
             existing_answers = {
@@ -232,17 +377,19 @@ def grade_submission(*, submission, educator, score=None, feedback=None, manual_
                 if qid_str not in manual_scores and question.pk not in manual_scores:
                     continue
                 raw_pts = manual_scores.get(qid_str, manual_scores.get(question.pk))
-                if raw_pts in (None, ""):
-                    pts = Decimal("0.00")
-                else:
-                    try:
-                        pts = Decimal(str(raw_pts)).quantize(Decimal("0.01"))
-                    except (InvalidOperation, TypeError, ValueError) as exc:
-                        raise InvalidGrade("Puntaje manual inválido.") from exc
-                q_max = Decimal(str(question.max_points)).quantize(Decimal("0.01"))
-                if pts < 0 or pts > q_max:
+                if raw_pts is None or str(raw_pts).strip() == "":
                     raise InvalidGrade(
-                        f"El puntaje de la pregunta debe estar entre 0 y {q_max}."
+                        "No se puede guardar la calificación con 0 o campo vacío en una pregunta. Asigna al menos 0,1 puntos (ej. 0,1 o 0,2)."
+                    )
+                pts = _parse_strict_score_input(raw_pts, allow_three_int_digits=False)
+                q_max = Decimal(str(question.max_points)).quantize(Decimal("0.01"))
+                if pts < MIN_AWARDED_QUESTION_SCORE:
+                    raise InvalidGrade(
+                        f"No se puede guardar la calificación con 0 o 0,00 en una pregunta. Asigna al menos 0,1 puntos (ej. 0,1 o 0,2) hasta {format_spanish_score(q_max)}."
+                    )
+                if pts > q_max:
+                    raise InvalidGrade(
+                        f"El puntaje de la pregunta no puede superar su máximo de {format_spanish_score(q_max)} puntos."
                     )
                 current_ans = existing_answers.get(question.pk)
                 if current_ans is not None:
@@ -262,17 +409,29 @@ def grade_submission(*, submission, educator, score=None, feedback=None, manual_
                     )
 
             breakdown = compute_submission_breakdown(locked_submission, backfill=False)
+            for row in breakdown["rows"]:
+                if row["needs_manual"]:
+                    assigned = row["manual_score"]
+                    if assigned is None or assigned < MIN_AWARDED_QUESTION_SCORE:
+                        raise InvalidGrade(
+                            "No se puede guardar la calificación porque una o más preguntas tienen 0 o 0,00. Asigna al menos 0,1 puntos (ej. 0,1 o 0,2)."
+                        )
             final_score = breakdown["computed_total_score"]
         else:
             if score is None:
                 breakdown = compute_submission_breakdown(locked_submission, backfill=False)
                 final_score = breakdown["computed_total_score"]
             else:
-                final_score = Decimal(str(score)).quantize(Decimal("0.01"))
+                final_score = _parse_strict_score_input(score, allow_three_int_digits=True)
 
-        if final_score < 0 or final_score > total_points:
+        if final_score < MIN_AWARDED_QUESTION_SCORE:
             raise InvalidGrade(
-                f"La calificación debe estar entre 0 y {total_points}."
+                "No se puede guardar una calificación con 0 o 0,00. Asigna al menos 0,1 puntos (ej. 0,1 o 0,2)."
+            )
+        effective_max = min(total_points, MAX_EXAM_POINTS)
+        if final_score > effective_max:
+            raise InvalidGrade(
+                f"La calificación no puede superar {format_spanish_score(effective_max)}."
             )
 
         locked_submission.status = SubmissionStatus.GRADED

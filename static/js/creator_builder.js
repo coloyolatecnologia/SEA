@@ -31,11 +31,15 @@
         matching: "Tema del Docente",
         multimedia: "Recursos y preguntas",
     };
+    const MIN_POINTS = 0.1;
+    const MAX_EXAM_POINTS = 20;
+    const RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título";
     const state = {
         generated: 0,
         simulationSubmitted: null,
         editingExamId: null,
         editingOriginalDate: "",
+        addMenuTargetSection: null,
         autosaveTimer: null,
         autosaving: false,
         savingExplicit: false,
@@ -50,6 +54,9 @@
     let addMenu = null;
     let totalQuestions = null;
     let totalPoints = null;
+    let totalPointsCard = null;
+    let publishBtn = null;
+    let publishHint = null;
     let studentTitle = null;
     let studentMeta = null;
     let studentProgress = null;
@@ -79,11 +86,79 @@
         return SECTION_HINTS[type] || "Tema del Docente";
     }
 
+    function isMultimediaSection(section) {
+        if (!section) return false;
+        const mode = (section.getAttribute("data-section-mode") || "").trim().toLowerCase();
+        if (mode === "multimedia") return true;
+        const secType = (section.getAttribute("data-section-type") || "").trim().toLowerCase();
+        if (secType === "multimedia") return true;
+        return Boolean(section.querySelector("[data-section-media-list]"));
+    }
+
+    function getSectionInitialQuestionType(section) {
+        if (!section || isMultimediaSection(section)) {
+            return null;
+        }
+        const initial = (
+            section.getAttribute("data-initial-question-type") ||
+            section.getAttribute("data-section-type") ||
+            ""
+        )
+            .trim()
+            .toLowerCase();
+        if (initial && initial !== "multimedia" && LABELS[initial]) {
+            return initial;
+        }
+        const firstCard = section.querySelector("[data-question]");
+        const firstType = firstCard
+            ? (firstCard.getAttribute("data-item-type") || "").trim().toLowerCase()
+            : "";
+        if (firstType && firstType !== "multimedia" && LABELS[firstType]) {
+            return firstType;
+        }
+        return "simple";
+    }
+
+    function parsePointsValue(raw) {
+        if (raw === null || raw === undefined) return NaN;
+        const cleaned = String(raw).trim().replace(",", ".");
+        if (!cleaned) return NaN;
+        const num = Number(cleaned);
+        return Number.isFinite(num) ? num : NaN;
+    }
+
     function formatNumber(value) {
         const number = Number(value) || 0;
-        return Number.isInteger(number)
-            ? String(number)
-            : number.toFixed(1).replace(/\.0$/, "");
+        if (Number.isInteger(number)) {
+            return String(number);
+        }
+        return String(Number(number.toFixed(2)));
+    }
+
+    function formatSpanishCompact(value) {
+        return formatNumber(value).replace(".", ",");
+    }
+
+    function getAllocatedPoints(excludeCard) {
+        if (!root) return 0;
+        let sum = 0;
+        root.querySelectorAll("[data-question]").forEach(function (card) {
+            if (excludeCard && card === excludeCard) return;
+            const input = card.querySelector("[data-points]");
+            const val = input ? parsePointsValue(input.value) : NaN;
+            if (!Number.isNaN(val) && val >= MIN_POINTS) {
+                sum += val;
+            }
+        });
+        return Math.round(sum * 100) / 100;
+    }
+
+    function nextDefaultQuestionPoints() {
+        const allocated = getAllocatedPoints(null);
+        const remaining = Math.round((MAX_EXAM_POINTS - allocated) * 100) / 100;
+        if (remaining >= 5) return 5;
+        if (remaining >= MIN_POINTS) return remaining;
+        return MIN_POINTS;
     }
 
     function formatDate(value) {
@@ -122,6 +197,9 @@
         addMenu = root.querySelector("#creator-add-menu");
         totalQuestions = root.querySelector("#creator-total-questions");
         totalPoints = root.querySelector("#creator-total-points");
+        totalPointsCard = root.querySelector("#creator-total-points-card");
+        publishBtn = root.querySelector("#creator-publish-btn");
+        publishHint = root.querySelector("#creator-publish-hint");
         studentTitle = root.querySelector("#student-exam-title");
         studentMeta = root.querySelector("#student-exam-meta");
         studentProgress = root.querySelector("#student-answer-progress");
@@ -383,9 +461,13 @@
         root.addEventListener("click", handleClick);
         root.addEventListener("change", handleChange);
         root.addEventListener("input", handleInput);
+        root.addEventListener("dragenter", handleDragOver);
+        root.addEventListener("dragover", handleDragOver);
+        root.addEventListener("dragleave", handleDragLeave);
+        root.addEventListener("drop", handleDrop);
         document.addEventListener("keydown", function (event) {
             if (event.key === "Escape" && addMenu && !addMenu.classList.contains("hidden")) {
-                addMenu.classList.add("hidden");
+                closeAddMenu();
             }
         });
 
@@ -437,6 +519,7 @@
                 sectionSelect.appendChild(opt);
                 sectionSelect.value = "";
                 syncStudentMeta();
+                syncPublishButtonState();
                 return;
             }
             const allowed = Array.isArray(sectionsByGrade[selectedGrade]) ? sectionsByGrade[selectedGrade] : [];
@@ -453,6 +536,7 @@
             });
             sectionSelect.value = allowed.includes(previousSection) ? previousSection : "";
             syncStudentMeta();
+            syncPublishButtonState();
         }
         if (gradeSelect) {
             gradeSelect.addEventListener("change", syncSectionsForGrade);
@@ -507,6 +591,13 @@
 
     function loadExamIntoCreator(examData) {
         if (!root || !examData) return;
+        if (examData.state && examData.state !== "draft") {
+            showFeedback(
+                "No se puede editar una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios.",
+                "error"
+            );
+            return;
+        }
         state.suppressDirty = true;
         state.editingExamId = examData.id || null;
         state.editingOriginalDate = examData.date || "";
@@ -558,7 +649,19 @@
             addSection("simple", false);
         } else {
             sections.forEach(function (secData) {
-                const secType = LABELS[secData.type] ? secData.type : "simple";
+                const rawMedia = Array.isArray(secData.media) ? secData.media : [];
+                const rawQuestions = Array.isArray(secData.questions) ? secData.questions : [];
+                let inferredType = secData.type;
+                if (!LABELS[inferredType]) {
+                    if (rawMedia.length > 0) {
+                        inferredType = "multimedia";
+                    } else if (rawQuestions.length > 0 && LABELS[rawQuestions[0].type]) {
+                        inferredType = rawQuestions[0].type;
+                    } else {
+                        inferredType = "simple";
+                    }
+                }
+                const secType = LABELS[inferredType] ? inferredType : "simple";
                 addSection(secType, false);
                 const sectionElNode = sectionsContainer.lastElementChild;
                 if (!sectionElNode) return;
@@ -568,7 +671,13 @@
                 }
                 const mediaList = Array.isArray(secData.media) ? secData.media : [];
                 mediaList.forEach(function (m) {
-                    addSectionMediaRow(sectionElNode, m.kind || "imagen", m.url || "", m.title || "");
+                    addSectionMediaRow(
+                        sectionElNode,
+                        m.kind || "imagen",
+                        m.url || "",
+                        m.title || "",
+                        m.file_path || ""
+                    );
                 });
                 const qList = sectionElNode.querySelector("[data-question-list]");
                 if (qList) qList.innerHTML = "";
@@ -581,7 +690,9 @@
                     const promptEl = card.querySelector("[data-prompt]");
                     const pointsEl = card.querySelector("[data-points]");
                     if (promptEl) promptEl.value = qData.prompt || "";
-                    if (pointsEl && qData.points) pointsEl.value = String(qData.points);
+                    if (pointsEl && qData.points !== undefined && qData.points !== null) {
+                        pointsEl.value = String(qData.points);
+                    }
 
                     if (qType === "simple" || qType === "multiple" || qType === "fill") {
                         const optList = card.querySelector("[data-options]");
@@ -605,13 +716,17 @@
                         });
                     }
 
-                    if (qData.media && qData.media.url) {
+                    if (qData.media && (qData.media.url || qData.media.file_path)) {
                         const mk = card.querySelector("[data-media-kind]");
                         const mu = card.querySelector("[data-media-url]");
                         const mt = card.querySelector("[data-media-title]");
+                        const mfp = card.querySelector("[data-media-file-path]");
                         if (mk && qData.media.kind) mk.value = qData.media.kind;
                         if (mu) mu.value = qData.media.url || "";
                         if (mt) mt.value = qData.media.title || "";
+                        if (mfp) mfp.value = qData.media.file_path || "";
+                        setQuestionMediaExpanded(card, true);
+                        updateQuestionMediaVisual(card);
                     }
                 });
             });
@@ -627,6 +742,221 @@
             return;
         }
         input.dataset.wasChecked = input.checked ? "true" : "false";
+    }
+
+    function openAddMenu(targetSection) {
+        if (!addMenu) return;
+        if (targetSection && !isMultimediaSection(targetSection)) {
+            const initialType = getSectionInitialQuestionType(targetSection);
+            addQuestionItem(targetSection, initialType, true);
+            markDirtyAndPersist();
+            return;
+        }
+        state.addMenuTargetSection = targetSection || null;
+        const isInSection = Boolean(state.addMenuTargetSection);
+        const multimediaBtn = addMenu.querySelector("[data-multimedia-option]");
+        if (multimediaBtn) {
+            multimediaBtn.classList.toggle("hidden", isInSection);
+            multimediaBtn.disabled = isInSection;
+        }
+        addMenu.setAttribute("data-menu-mode", isInSection ? "question" : "section");
+        addMenu.classList.remove("hidden");
+    }
+
+    function closeAddMenu() {
+        if (!addMenu) return;
+        addMenu.classList.add("hidden");
+        state.addMenuTargetSection = null;
+    }
+
+    function setQuestionMediaExpanded(card, expanded) {
+        if (!card) return;
+        const panel = card.querySelector("[data-question-media-panel]");
+        const toggleBtn = card.querySelector('[data-action="toggle-question-media"]');
+        const label = card.querySelector("[data-question-media-toggle-label]");
+        if (panel) {
+            panel.classList.toggle("hidden", !expanded);
+        }
+        if (toggleBtn) {
+            toggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        }
+        if (label) {
+            label.textContent = expanded ? "Ocultar multimedia" : "Adjuntar multimedia (opcional)";
+        }
+    }
+
+    function updateQuestionMediaVisual(card) {
+        if (!card) return;
+        const urlInput = card.querySelector("[data-media-url]");
+        const fpInput = card.querySelector("[data-media-file-path]");
+        const titleInput = card.querySelector("[data-media-title]");
+        const chip = card.querySelector("[data-media-file-chip]");
+        const nameEl = card.querySelector("[data-media-file-name]");
+        const badge = card.querySelector("[data-question-media-badge]");
+        const hasUrl = Boolean(urlInput && urlInput.value.trim());
+        const filePath = fpInput ? fpInput.value.trim() : "";
+        const hasLocal = Boolean(filePath);
+        if (chip && nameEl) {
+            chip.classList.toggle("hidden", !hasLocal);
+            if (hasLocal) {
+                const displayName = (titleInput && titleInput.value.trim()) || filePath.split("/").pop() || "Archivo cargado";
+                nameEl.textContent = displayName;
+            }
+        }
+        if (badge) {
+            badge.classList.toggle("hidden", !(hasUrl || hasLocal));
+        }
+    }
+
+    function setUploadStatus(container, message, tone) {
+        const statusEl = container && container.querySelector("[data-media-upload-status]");
+        if (!statusEl) return;
+        if (!message) {
+            statusEl.textContent = "";
+            statusEl.classList.add("hidden");
+            return;
+        }
+        statusEl.textContent = message;
+        statusEl.className = "text-[10px] font-bold " + (
+            tone === "error"
+                ? "text-red-700"
+                : tone === "success"
+                    ? "text-emerald-700"
+                    : "text-neutral-600"
+        );
+    }
+
+    async function uploadLocalMediaFile(file) {
+        const uploadUrl = root && root.dataset.mediaUploadUrl;
+        if (!uploadUrl) {
+            throw new Error("El endpoint de carga multimedia no está configurado.");
+        }
+        const csrfToken = getCookie("csrftoken");
+        const formData = new FormData();
+        formData.append("file", file);
+        const response = await fetch(uploadUrl, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: csrfToken ? { "X-CSRFToken": csrfToken } : {},
+            body: formData,
+        });
+        const result = await response.json().catch(function () { return null; });
+        if (!response.ok || !result || !result.ok) {
+            throw new Error((result && result.error) || "No se pudo subir el archivo multimedia.");
+        }
+        return result;
+    }
+
+    async function handleMediaFilesForTarget(files, dropzone) {
+        if (!files || !files.length || !dropzone) return;
+        const scope = dropzone.getAttribute("data-dropzone-scope") || "question";
+        const fileList = Array.prototype.slice.call(files);
+
+        if (scope === "section") {
+            const section = dropzone.closest("[data-section]");
+            if (!section) return;
+            setUploadStatus(section, "Subiendo archivo(s) multimedia...", "info");
+            let uploadedCount = 0;
+            for (let i = 0; i < fileList.length; i += 1) {
+                try {
+                    const data = await uploadLocalMediaFile(fileList[i]);
+                    addSectionMediaRow(
+                        section,
+                        data.kind || "document",
+                        data.url || "",
+                        data.title || fileList[i].name,
+                        data.file_path || ""
+                    );
+                    uploadedCount += 1;
+                } catch (err) {
+                    setUploadStatus(section, err.message || "Error al subir el archivo.", "error");
+                    return;
+                }
+            }
+            setUploadStatus(
+                section,
+                uploadedCount === 1
+                    ? "Archivo multimedia cargado correctamente."
+                    : uploadedCount + " archivos multimedia cargados correctamente.",
+                "success"
+            );
+            markDirtyAndPersist();
+            return;
+        }
+
+        if (scope === "section-row") {
+            const row = dropzone.closest("[data-section-media-row]");
+            const section = dropzone.closest("[data-section]");
+            if (!row) return;
+            setUploadStatus(section, "Subiendo archivo...", "info");
+            try {
+                const data = await uploadLocalMediaFile(fileList[0]);
+                const kindEl = row.querySelector("[data-media-kind]");
+                const urlEl = row.querySelector("[data-media-url]");
+                const titleEl = row.querySelector("[data-media-title]");
+                const fpEl = row.querySelector("[data-media-file-path]");
+                if (kindEl && data.kind) kindEl.value = data.kind;
+                if (urlEl) urlEl.value = data.url || "";
+                if (titleEl && !titleEl.value.trim()) titleEl.value = data.title || fileList[0].name;
+                if (fpEl) fpEl.value = data.file_path || "";
+                updateSectionMediaRowVisual(row);
+                setUploadStatus(section, "Archivo cargado: " + (data.filename || fileList[0].name), "success");
+                markDirtyAndPersist();
+            } catch (err) {
+                setUploadStatus(section, err.message || "Error al subir el archivo.", "error");
+            }
+            return;
+        }
+
+        const card = dropzone.closest("[data-question]");
+        if (!card) return;
+        setQuestionMediaExpanded(card, true);
+        setUploadStatus(card, "Subiendo archivo multimedia...", "info");
+        try {
+            const data = await uploadLocalMediaFile(fileList[0]);
+            const kindEl = card.querySelector("[data-media-kind]");
+            const urlEl = card.querySelector("[data-media-url]");
+            const titleEl = card.querySelector("[data-media-title]");
+            const fpEl = card.querySelector("[data-media-file-path]");
+            if (kindEl && data.kind) kindEl.value = data.kind;
+            if (urlEl) urlEl.value = data.url || "";
+            if (titleEl && !titleEl.value.trim()) titleEl.value = data.title || fileList[0].name;
+            if (fpEl) fpEl.value = data.file_path || "";
+            updateQuestionMediaVisual(card);
+            setUploadStatus(card, "Archivo cargado: " + (data.filename || fileList[0].name), "success");
+            markDirtyAndPersist();
+        } catch (err) {
+            setUploadStatus(card, err.message || "Error al subir el archivo.", "error");
+        }
+    }
+
+    function handleDragOver(event) {
+        const dropzone = event.target && event.target.closest ? event.target.closest("[data-media-dropzone]") : null;
+        if (!dropzone || !root.contains(dropzone)) return;
+        event.preventDefault();
+        if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = "copy";
+        }
+        dropzone.classList.add("is-dragover");
+    }
+
+    function handleDragLeave(event) {
+        const dropzone = event.target && event.target.closest ? event.target.closest("[data-media-dropzone]") : null;
+        if (!dropzone || !root.contains(dropzone)) return;
+        if (!dropzone.contains(event.relatedTarget)) {
+            dropzone.classList.remove("is-dragover");
+        }
+    }
+
+    function handleDrop(event) {
+        const dropzone = event.target && event.target.closest ? event.target.closest("[data-media-dropzone]") : null;
+        if (!dropzone || !root.contains(dropzone)) return;
+        event.preventDefault();
+        dropzone.classList.remove("is-dragover");
+        const files = event.dataTransfer && event.dataTransfer.files;
+        if (files && files.length) {
+            handleMediaFilesForTarget(files, dropzone);
+        }
     }
 
     function handleClick(event) {
@@ -646,12 +976,27 @@
                     row.setAttribute("data-correct", "false");
                     row.classList.remove("is-correct");
                 }
+                syncPublishButtonState();
             }
             clickedRadio.dataset.wasChecked = "false";
         }
 
         if (event.target && event.target.hasAttribute && event.target.hasAttribute("data-add-menu-backdrop")) {
-            addMenu.classList.add("hidden");
+            closeAddMenu();
+            return;
+        }
+
+        const dropzoneClick = event.target.closest("[data-media-dropzone]");
+        if (
+            dropzoneClick &&
+            root.contains(dropzoneClick) &&
+            !event.target.closest("[data-action]") &&
+            !event.target.closest("input, select, textarea, button, a, label")
+        ) {
+            const fileInput = dropzoneClick.querySelector("[data-media-file-input]");
+            if (fileInput) {
+                fileInput.click();
+            }
             return;
         }
 
@@ -663,13 +1008,25 @@
 
         if (action === "toggle-add-menu") {
             event.preventDefault();
-            addMenu.classList.toggle("hidden");
+            if (addMenu && !addMenu.classList.contains("hidden")) {
+                closeAddMenu();
+            } else {
+                openAddMenu(null);
+            }
             return;
         }
-        if (action === "add-section") {
+        if (action === "pick-type" || action === "add-section") {
             event.preventDefault();
-            addMenu.classList.add("hidden");
-            addSection(trigger.getAttribute("data-type") || "simple", true);
+            const chosenType = trigger.getAttribute("data-type") || "simple";
+            const targetSection = state.addMenuTargetSection;
+            closeAddMenu();
+            if (targetSection && chosenType !== "multimedia") {
+                addQuestionItem(targetSection, chosenType, true);
+                markDirtyAndPersist();
+            } else {
+                addSection(chosenType, true);
+                markDirtyAndPersist();
+            }
             return;
         }
         if (action === "toggle-simulation") {
@@ -690,6 +1047,38 @@
 
         const section = trigger.closest("[data-section]");
         const card = trigger.closest("[data-question]");
+
+        if (action === "toggle-question-media" && card) {
+            event.preventDefault();
+            const panel = card.querySelector("[data-question-media-panel]");
+            const currentlyHidden = !panel || panel.classList.contains("hidden");
+            setQuestionMediaExpanded(card, currentlyHidden);
+            return;
+        }
+        if (action === "clear-question-media-file" && card) {
+            event.preventDefault();
+            const fpEl = card.querySelector("[data-media-file-path]");
+            const urlEl = card.querySelector("[data-media-url]");
+            const kindEl = card.querySelector("[data-media-kind]");
+            const fileInput = card.querySelector("[data-media-file-input]");
+            if (fpEl) fpEl.value = "";
+            if (urlEl && (urlEl.value.indexOf("/media/") === 0 || urlEl.value.indexOf("exam-media/") >= 0)) {
+                urlEl.value = "";
+            }
+            if (kindEl && (!urlEl || !urlEl.value.trim())) kindEl.value = "";
+            if (fileInput) fileInput.value = "";
+            setUploadStatus(card, "", "info");
+            updateQuestionMediaVisual(card);
+            markDirtyAndPersist();
+            return;
+        }
+        if (action === "upload-section-media-row") {
+            event.preventDefault();
+            const row = trigger.closest("[data-section-media-row]");
+            const fileInput = row && row.querySelector("[data-media-file-input]");
+            if (fileInput) fileInput.click();
+            return;
+        }
 
         if (action === "focus-section-title" && section) {
             event.preventDefault();
@@ -738,16 +1127,20 @@
                 section.remove();
                 updateTotals();
                 syncStudentMeta();
+                markDirtyAndPersist();
             });
             return;
         }
         if (action === "add-question" && section) {
             event.preventDefault();
-            addQuestionItem(
-                section,
-                trigger.getAttribute("data-type") || section.getAttribute("data-section-type"),
-                true
-            );
+            if (isMultimediaSection(section)) {
+                openAddMenu(section);
+            } else {
+                closeAddMenu();
+                const initialType = getSectionInitialQuestionType(section);
+                addQuestionItem(section, initialType, true);
+                markDirtyAndPersist();
+            }
             return;
         }
         if (action === "remove-question" && card) {
@@ -772,6 +1165,7 @@
                 }
                 card.remove();
                 updateTotals();
+                markDirtyAndPersist();
             });
             return;
         }
@@ -788,6 +1182,7 @@
         if (action === "add-option" && card) {
             event.preventDefault();
             addOption(card, card.getAttribute("data-choice-mode"), "", false);
+            syncPublishButtonState();
             return;
         }
         if (action === "remove-option") {
@@ -795,6 +1190,8 @@
             const row = trigger.closest("[data-option-row]");
             if (row) {
                 row.remove();
+                syncPublishButtonState();
+                markDirtyAndPersist();
             }
             return;
         }
@@ -802,11 +1199,14 @@
             event.preventDefault();
             card.setAttribute("data-answer", trigger.getAttribute("data-value"));
             syncTruthButtons(card);
+            syncPublishButtonState();
+            markDirtyAndPersist();
             return;
         }
         if (action === "add-pair" && card) {
             event.preventDefault();
             addPairRow(card, "", "");
+            syncPublishButtonState();
             return;
         }
         if (action === "remove-pair") {
@@ -814,12 +1214,15 @@
             const row = trigger.closest("[data-pair-row]");
             if (row) {
                 row.remove();
+                syncPublishButtonState();
+                markDirtyAndPersist();
             }
             return;
         }
         if (action === "add-section-media" && section) {
             event.preventDefault();
-            addSectionMediaRow(section, "", "", "");
+            addSectionMediaRow(section, "imagen", "", "", "");
+            markDirtyAndPersist();
             return;
         }
         if (action === "remove-section-media") {
@@ -840,6 +1243,7 @@
                 }).then(function (confirmed) {
                     if (confirmed) {
                         row.remove();
+                        markDirtyAndPersist();
                     }
                 });
             }
@@ -879,7 +1283,24 @@
             }
         }
 
+        if (event.target.matches("[data-media-file-input]")) {
+            const dropzone = event.target.closest("[data-media-dropzone]") || event.target.closest("[data-section-media-row]");
+            if (event.target.files && event.target.files.length && dropzone) {
+                handleMediaFilesForTarget(event.target.files, dropzone);
+            }
+            event.target.value = "";
+            return;
+        }
+        if (event.target.matches("[data-media-url], [data-media-title], [data-media-kind]")) {
+            const qCard = event.target.closest("[data-question]");
+            if (qCard) updateQuestionMediaVisual(qCard);
+        }
+
         if (event.target.matches("[data-points]")) {
+            const parsedVal = parsePointsValue(event.target.value);
+            if (!Number.isNaN(parsedVal) && parsedVal > MAX_EXAM_POINTS) {
+                event.target.value = formatNumber(MAX_EXAM_POINTS);
+            }
             updateTotals();
         }
         if (event.target.matches("[data-section-title]")) {
@@ -892,13 +1313,22 @@
             updateAnsweredCount();
         }
         if (!isStudentMode) {
+            syncPublishButtonState();
             markDirtyAndPersist();
         }
     }
 
     function handleInput(event) {
         if (event.target.matches("[data-points]")) {
+            const parsedVal = parsePointsValue(event.target.value);
+            if (!Number.isNaN(parsedVal) && parsedVal > MAX_EXAM_POINTS) {
+                event.target.value = formatNumber(MAX_EXAM_POINTS);
+            }
             updateTotals();
+        }
+        if (event.target.matches("[data-media-url], [data-media-title]")) {
+            const qCard = event.target.closest("[data-question]");
+            if (qCard) updateQuestionMediaVisual(qCard);
         }
         if (event.target.matches(".student-answer-field")) {
             updateAnsweredCount();
@@ -912,6 +1342,7 @@
             syncStudentMeta();
         }
         if (!document.body.classList.contains("student-mode")) {
+            syncPublishButtonState();
             markDirtyAndPersist();
         }
     }
@@ -953,25 +1384,38 @@
         if (!LABELS[type]) {
             type = "simple";
         }
+        const isMultimedia = type === "multimedia";
+        const sectionMode = isMultimedia ? "multimedia" : "question";
+        const initialQuestionType = isMultimedia ? "" : type;
+        const addBtnMode = isMultimedia ? "picker" : "direct";
+        const addBtnTitle = isMultimedia
+            ? "Elegir tipo de pregunta para añadir a esta sección"
+            : "Añadir nueva pregunta de " + LABELS[type];
         const section = elementFromHtml(
             '<div class="creator-section bg-white border border-neutral-200 rounded-2xl overflow-hidden max-w-full" data-section data-section-type="' +
                 type +
+                '" data-section-mode="' +
+                sectionMode +
+                '" data-initial-question-type="' +
+                initialQuestionType +
                 '">' +
                 '<div class="px-5 py-3.5 bg-neutral-50 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2 min-w-0">' +
-                '<div class="flex items-center gap-2.5 flex-1 min-w-0">' +
+                '<div class="flex items-center gap-2 flex-1 min-w-0">' +
                 '<button type="button" data-action="toggle-section-collapse" class="w-7 h-7 rounded-lg bg-white border border-neutral-300 hover:bg-neutral-100 text-neutral-700 flex items-center justify-center shrink-0" title="Colapsar / Expandir sección">' +
                 '<i data-toggle-icon class="fa-solid fa-chevron-down text-xs transition-transform duration-200"></i>' +
                 "</button>" +
-                '<i class="' +
+                '<div class="inline-flex items-center gap-1.5 shrink-0" data-section-type-controls>' +
+                '<i data-section-type-icon class="' +
                 ICONS[type] +
-                ' text-loyola text-xs shrink-0"></i>' +
-                '<div class="flex items-center gap-1.5 flex-1 min-w-0 group rounded-lg px-1.5 py-0.5 hover:bg-white/90 focus-within:bg-white focus-within:ring-1 focus-within:ring-neutral-300 transition-colors">' +
+                ' text-loyola text-xs shrink-0" aria-hidden="true"></i>' +
+                '<button type="button" data-action="focus-section-title" class="teacher-only w-6 h-6 rounded-md text-neutral-500 hover:text-loyola hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors" title="Editar título de la sección" aria-label="Editar título de la sección">' +
+                '<i class="fa-solid fa-pen text-[10px]" aria-hidden="true"></i>' +
+                "</button>" +
+                "</div>" +
+                '<div class="flex items-center flex-1 min-w-0 group rounded-lg px-1.5 py-0.5 hover:bg-white/90 focus-within:bg-white focus-within:ring-1 focus-within:ring-neutral-300 transition-colors">' +
                 '<input data-section-title type="text" aria-label="Título de la sección" value="' +
                 escapeHtml(defaultSectionTitle(type)) +
                 '" class="min-w-0 flex-1 bg-transparent border-0 text-sm font-black text-neutral-900 focus:outline-none focus:ring-0 p-0 teacher-editable-field">' +
-                '<button type="button" data-action="focus-section-title" class="teacher-only w-6 h-6 rounded-md text-neutral-500 hover:text-loyola hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors" title="Editar título de la sección" aria-label="Editar título de la sección">' +
-                '<i class="fa-solid fa-pen text-[10px]"></i>' +
-                "</button>" +
                 "</div>" +
                 "</div>" +
                 '<div class="flex items-center gap-2 shrink-0">' +
@@ -981,10 +1425,12 @@
                 "</div>" +
                 "</div>" +
                 '<div data-section-body class="p-5 space-y-4 section-collapsible-body min-w-0">' +
-                (type === "multimedia" ? sectionMediaMarkup() : "") +
+                (isMultimedia ? sectionMediaMarkup() : "") +
                 '<div data-question-list class="space-y-3"></div>' +
-                '<button type="button" data-action="add-question" data-type="' +
-                (type === "multimedia" ? "short" : type) +
+                '<button type="button" data-action="add-question" data-add-mode="' +
+                addBtnMode +
+                '" title="' +
+                escapeHtml(addBtnTitle) +
                 '" class="w-full py-2.5 border border-dashed border-neutral-300 hover:border-neutral-900 rounded-lg text-[11px] font-bold text-neutral-700 hover:text-neutral-900 transition-colors flex items-center justify-center gap-2 teacher-only">' +
                 '<i class="fa-solid fa-plus text-[10px]"></i> Añadir pregunta a esta sección' +
                 "</button>" +
@@ -993,7 +1439,9 @@
         );
 
         sectionsContainer.appendChild(section);
-        addQuestionItem(section, type === "multimedia" ? "short" : type, false);
+        if (!isMultimedia) {
+            addQuestionItem(section, type, false);
+        }
         if (focus) {
             if (typeof section.scrollIntoView === "function") {
                 section.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1010,25 +1458,44 @@
 
     function sectionMediaMarkup() {
         return (
-            '<div class="teacher-only bg-white border border-neutral-200 rounded-xl p-3 space-y-2">' +
-            '<div class="flex items-center justify-between gap-2">' +
-            '<div><p class="text-[10px] font-black uppercase tracking-wider text-neutral-500">Recursos multimedia</p>' +
-            '<p class="text-[10px] text-neutral-400">Enlaces de imágenes, audio, video o documentos.</p></div>' +
-            '<button type="button" data-action="add-section-media" class="text-[10px] font-bold bg-neutral-900 text-white px-2.5 py-1.5 rounded-md hover:bg-neutral-800">' +
-            '<i class="fa-solid fa-plus mr-1"></i> Añadir recurso</button>' +
+            '<div class="teacher-only bg-white border border-neutral-200 rounded-xl p-4 space-y-3" data-section-media-box>' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div><p class="text-[10px] font-black uppercase tracking-wider text-neutral-600">Recursos multimedia</p>' +
+            '<p class="text-[10px] text-neutral-400">Sube archivos desde tu equipo o añade enlaces de imagen, audio, video o documentos.</p></div>' +
+            '<button type="button" data-action="add-section-media" class="text-[11px] font-bold bg-neutral-900 text-white px-3 py-1.5 rounded-lg hover:bg-neutral-800 transition-colors flex items-center gap-1.5">' +
+            '<i class="fa-solid fa-plus"></i> Añadir recurso</button>' +
             "</div>" +
+            '<div data-media-dropzone data-dropzone-scope="section" tabindex="0" role="button" class="creator-dropzone rounded-xl px-4 py-4 text-center cursor-pointer">' +
+            '<input type="file" data-media-file-input multiple accept="image/*,audio/*,video/*,.pdf,.txt" class="hidden">' +
+            '<p class="text-xs font-bold text-neutral-700"><i class="fa-solid fa-cloud-arrow-up text-loyola mr-1.5"></i>Arrastra y suelta archivos multimedia aquí o <span class="text-loyola underline">selecciona desde tu equipo</span></p>' +
+            '<p class="text-[10px] text-neutral-400 mt-0.5">JPG, PNG, WEBP, GIF, MP3, WAV, OGG, MP4, WEBM, PDF o TXT (máx. 10 MB)</p>' +
+            "</div>" +
+            '<div data-media-upload-status class="hidden text-[10px] font-bold"></div>' +
             '<div data-section-media-list class="space-y-2"></div>' +
             "</div>"
         );
     }
 
-    function addSectionMediaRow(section, kind, url, title) {
+    function updateSectionMediaRowVisual(row) {
+        if (!row) return;
+        const fpEl = row.querySelector("[data-media-file-path]");
+        const badge = row.querySelector("[data-row-file-badge]");
+        if (badge) {
+            const fp = fpEl ? fpEl.value.trim() : "";
+            badge.classList.toggle("hidden", !fp);
+        }
+    }
+
+    function addSectionMediaRow(section, kind, url, title, filePath) {
         const list = section.querySelector("[data-section-media-list]");
         if (!list) {
             return;
         }
+        const safeFilePath = filePath || "";
         const row = elementFromHtml(
-            '<div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center" data-section-media-row>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-neutral-50 border border-neutral-200 rounded-lg p-2" data-section-media-row data-media-dropzone data-dropzone-scope="section-row">' +
+            '<input type="file" data-media-file-input accept="image/*,audio/*,video/*,.pdf,.txt" class="hidden">' +
+            '<input data-media-file-path type="hidden" value="' + escapeHtml(safeFilePath) + '">' +
             '<select data-media-kind class="sm:col-span-2 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
             '<option value="imagen">Imagen</option>' +
             '<option value="audio">Audio</option>' +
@@ -1038,11 +1505,15 @@
             "</select>" +
             '<input data-media-url type="url" value="' +
             escapeHtml(url) +
-            '" placeholder="https://..." class="sm:col-span-7 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5">' +
+            '" placeholder="https://... o sube un archivo" class="sm:col-span-5 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
             '<input data-media-title type="text" value="' +
             escapeHtml(title) +
-            '" placeholder="Título" class="sm:col-span-2 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5">' +
-            '<button type="button" data-action="remove-section-media" class="sm:col-span-1 w-7 h-7 rounded-md text-neutral-400 hover:text-red-700 hover:bg-red-50 flex items-center justify-center"><i class="fa-solid fa-xmark text-xs"></i></button>' +
+            '" placeholder="Título del recurso" class="sm:col-span-3 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
+            '<div class="sm:col-span-2 flex items-center justify-end gap-1">' +
+            '<span data-row-file-badge class="' + (safeFilePath ? "" : "hidden ") + 'text-[9px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">Archivo</span>' +
+            '<button type="button" data-action="upload-section-media-row" class="w-7 h-7 rounded-md bg-white border border-neutral-300 text-neutral-700 hover:border-loyola hover:text-loyola flex items-center justify-center" title="Subir archivo desde el equipo"><i class="fa-solid fa-upload text-[10px]"></i></button>' +
+            '<button type="button" data-action="remove-section-media" class="w-7 h-7 rounded-md text-neutral-400 hover:text-red-700 hover:bg-red-50 flex items-center justify-center" title="Eliminar recurso"><i class="fa-solid fa-xmark text-xs"></i></button>' +
+            "</div>" +
             "</div>"
         );
         const select = row.querySelector("[data-media-kind]");
@@ -1095,9 +1566,11 @@
                 "</span>" +
                 "</div>" +
                 '<div class="flex items-center gap-1.5 shrink-0">' +
-                '<div class="flex items-center bg-neutral-900 border border-neutral-900 rounded-lg overflow-hidden text-white">' +
+                '<div class="flex items-center bg-neutral-900 border border-neutral-900 rounded-lg overflow-hidden text-white" data-points-pill>' +
                 '<button type="button" data-action="points-down" class="w-7 h-7 text-neutral-200 hover:bg-neutral-800 hover:text-white transition-colors" title="Restar puntos"><i class="fa-solid fa-minus text-[9px]"></i></button>' +
-                '<input data-points type="number" min="0.01" step="0.5" value="5" class="w-11 text-[11px] font-bold text-center border-0 focus:outline-none focus:ring-0 p-0 bg-neutral-900 text-white">' +
+                '<input data-points type="number" min="0.1" max="20" step="0.1" value="' +
+                formatNumber(nextDefaultQuestionPoints()) +
+                '" class="w-12 text-[11px] font-bold text-center border-0 focus:outline-none focus:ring-0 p-0 bg-neutral-900 text-white">' +
                 '<button type="button" data-action="points-up" class="w-7 h-7 text-neutral-200 hover:bg-neutral-800 hover:text-white transition-colors" title="Sumar puntos"><i class="fa-solid fa-plus text-[9px]"></i></button>' +
                 "</div>" +
                 '<span class="text-[10px] font-bold text-neutral-400">pts</span>' +
@@ -1133,6 +1606,9 @@
         }
 
         if (focus) {
+            if (typeof card.scrollIntoView === "function") {
+                card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
             const prompt = card.querySelector("[data-prompt]");
             if (prompt) {
                 prompt.focus();
@@ -1216,8 +1692,30 @@
 
     function questionMediaMarkup() {
         return (
-            '<div class="teacher-only grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">' +
-            '<select data-media-kind class="sm:col-span-2 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
+            '<div class="teacher-only pt-1 space-y-2" data-question-media-wrap>' +
+            '<div class="flex items-center justify-between gap-2">' +
+            '<button type="button" data-action="toggle-question-media" aria-expanded="false" class="inline-flex items-center gap-1.5 text-[11px] font-bold text-neutral-600 hover:text-loyola transition-colors">' +
+            '<i class="fa-solid fa-paperclip text-[10px]"></i>' +
+            '<span data-question-media-toggle-label>Adjuntar multimedia (opcional)</span>' +
+            "</button>" +
+            '<span data-question-media-badge class="hidden text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">Recurso adjunto</span>' +
+            "</div>" +
+            '<div data-question-media-panel class="hidden space-y-2 bg-white border border-neutral-200 rounded-xl p-3">' +
+            '<div data-media-dropzone data-dropzone-scope="question" tabindex="0" role="button" class="creator-dropzone rounded-lg px-3 py-3 text-center cursor-pointer">' +
+            '<input type="file" data-media-file-input accept="image/*,audio/*,video/*,.pdf,.txt" class="hidden">' +
+            '<p class="text-[11px] font-bold text-neutral-700"><i class="fa-solid fa-cloud-arrow-up text-loyola mr-1.5"></i>Arrastra y suelta un archivo multimedia aquí o <span class="text-loyola underline">selecciona desde tu equipo</span></p>' +
+            '<p class="text-[10px] text-neutral-400 mt-0.5">JPG, PNG, WEBP, GIF, MP3, WAV, OGG, MP4, WEBM, PDF o TXT (máx. 10 MB)</p>' +
+            "</div>" +
+            '<div data-media-upload-status class="hidden text-[10px] font-bold"></div>' +
+            '<div data-media-file-chip class="hidden flex items-center justify-between gap-2 bg-neutral-50 border border-neutral-200 rounded-lg px-2.5 py-1.5 text-[11px]">' +
+            '<div class="flex items-center gap-2 min-w-0">' +
+            '<i class="fa-solid fa-file-circle-check text-emerald-600 shrink-0"></i>' +
+            '<span data-media-file-name class="font-bold text-neutral-800 truncate"></span>' +
+            "</div>" +
+            '<button type="button" data-action="clear-question-media-file" class="text-[10px] font-bold text-red-700 hover:underline shrink-0">Quitar archivo</button>' +
+            "</div>" +
+            '<div class="grid grid-cols-1 sm:grid-cols-12 gap-2">' +
+            '<select data-media-kind class="sm:col-span-3 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
             '<option value="">Sin multimedia</option>' +
             '<option value="imagen">Imagen</option>' +
             '<option value="audio">Audio</option>' +
@@ -1225,8 +1723,11 @@
             '<option value="document">Documento</option>' +
             '<option value="drive">Drive</option>' +
             "</select>" +
-            '<input data-media-url type="url" placeholder="URL del recurso (opcional)" class="sm:col-span-6 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5">' +
+            '<input data-media-url type="url" placeholder="URL del recurso (opcional)" class="sm:col-span-5 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5">' +
             '<input data-media-title type="text" placeholder="Título del recurso" class="sm:col-span-4 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5">' +
+            '<input data-media-file-path type="hidden" value="">' +
+            "</div>" +
+            "</div>" +
             "</div>"
         );
     }
@@ -1312,10 +1813,228 @@
         if (!input) {
             return;
         }
-        const current = parseFloat(input.value) || 0;
-        const next = Math.max(0.5, Math.round((current + delta) * 2) / 2);
-        input.value = next;
+        const parsed = parsePointsValue(input.value);
+        const current = Number.isNaN(parsed) ? 0 : parsed;
+        const otherTotal = getAllocatedPoints(card);
+        const maxForCard = Math.max(
+            MIN_POINTS,
+            Math.round((MAX_EXAM_POINTS - otherTotal) * 100) / 100
+        );
+        let next;
+        if (delta < 0) {
+            if (current <= 0.5) {
+                next = Math.max(MIN_POINTS, Math.round((current - 0.1) * 10) / 10);
+            } else {
+                next = Math.max(MIN_POINTS, Math.round((current + delta) * 10) / 10);
+            }
+        } else {
+            if (current < 0.5) {
+                next = Math.round((Math.max(MIN_POINTS, current) + 0.1) * 10) / 10;
+            } else {
+                next = Math.max(MIN_POINTS, Math.round((current + delta) * 10) / 10);
+            }
+            next = Math.min(maxForCard, MAX_EXAM_POINTS, next);
+        }
+        input.value = formatNumber(next);
         updateTotals();
+        markDirtyAndPersist();
+    }
+
+    function evaluatePublishReadiness() {
+        if (!root) return { ready: false, reason: "El creador no está inicializado." };
+
+        const titleEl = document.getElementById("creator-title");
+        const subjectEl = document.getElementById("creator-subject");
+        const gradeEl = document.getElementById("creator-grade");
+        const sectionEl = document.getElementById("creator-section");
+        const dateEl = document.getElementById("creator-date");
+        const durationEl = document.getElementById("creator-duration");
+
+        const titleVal = titleEl ? titleEl.value.trim() : "";
+        if (!titleVal || titleVal.toLowerCase() === RAW_DRAFT_PLACEHOLDER_TITLE) {
+            return {
+                ready: false,
+                reason: "Asigna un título definitivo al examen antes de publicar este borrador.",
+            };
+        }
+        if (subjectEl && !String(subjectEl.value || "").trim()) {
+            return {
+                ready: false,
+                reason: "Selecciona una materia para habilitar Guardar y publicar.",
+            };
+        }
+        if (gradeEl && !String(gradeEl.value || "").trim()) {
+            return {
+                ready: false,
+                reason: "Selecciona el año para habilitar Guardar y publicar.",
+            };
+        }
+        if (sectionEl && !String(sectionEl.value || "").trim()) {
+            return {
+                ready: false,
+                reason: "Selecciona la sección para habilitar Guardar y publicar.",
+            };
+        }
+        const dateVal = dateEl ? String(dateEl.value || "").trim() : "";
+        const activeToday = getActiveTodayIso();
+        if (!dateVal) {
+            return {
+                ready: false,
+                reason: "Selecciona la fecha de la evaluación para habilitar Guardar y publicar.",
+            };
+        }
+        if (activeToday && dateVal < activeToday) {
+            return {
+                ready: false,
+                reason: "La fecha de la evaluación no puede ser anterior a hoy.",
+            };
+        }
+        if (activeToday && dateVal > activeToday) {
+            return {
+                ready: false,
+                reason: "Las evaluaciones con fecha futura se guardan como borrador; ajusta la fecha a hoy para publicar.",
+            };
+        }
+        const durVal = durationEl ? parseInt(durationEl.value, 10) : 0;
+        if (!durVal || durVal <= 0) {
+            return {
+                ready: false,
+                reason: "Define una duración mayor a 0 minutos para habilitar Guardar y publicar.",
+            };
+        }
+
+        const sectionNodes = Array.prototype.slice.call(root.querySelectorAll("[data-section]"));
+        if (!sectionNodes.length) {
+            return { ready: false, reason: "Añade al menos una sección con una pregunta para publicar." };
+        }
+        let totalPts = 0;
+        let totalQ = 0;
+        for (let sIdx = 0; sIdx < sectionNodes.length; sIdx += 1) {
+            const sec = sectionNodes[sIdx];
+            const secTitleEl = sec.querySelector("[data-section-title]");
+            const secName = (secTitleEl && secTitleEl.value.trim()) || ("Sección " + (sIdx + 1));
+            const cards = Array.prototype.slice.call(sec.querySelectorAll("[data-question]"));
+            if (!cards.length) {
+                return {
+                    ready: false,
+                    reason: 'La sección "' + secName + '" aún no tiene preguntas. Añade una pregunta y completa sus criterios para publicar.',
+                };
+            }
+            for (let qIdx = 0; qIdx < cards.length; qIdx += 1) {
+                const card = cards[qIdx];
+                totalQ += 1;
+                const type = card.getAttribute("data-item-type") || "short";
+                const promptEl = card.querySelector("[data-prompt]");
+                const prompt = promptEl ? promptEl.value.trim() : "";
+                if (!prompt) {
+                    return {
+                        ready: false,
+                        reason: "Completa el enunciado de todas las preguntas para habilitar Guardar y publicar.",
+                    };
+                }
+                const ptsEl = card.querySelector("[data-points]");
+                const pts = ptsEl ? parsePointsValue(ptsEl.value) : NaN;
+                if (Number.isNaN(pts) || pts < MIN_POINTS) {
+                    return {
+                        ready: false,
+                        reason: "Cada pregunta debe tener una puntuación mínima de 0,1 puntos.",
+                    };
+                }
+                if (pts > MAX_EXAM_POINTS) {
+                    return {
+                        ready: false,
+                        reason: "Ninguna pregunta puede superar 20,00 puntos (escala estándar de 20 puntos).",
+                    };
+                }
+                totalPts += pts;
+
+                if (type === "simple" || type === "multiple") {
+                    const opts = collectOptions(card);
+                    const hasCorrect = opts.some(function (o) { return o.correct; });
+                    if (opts.length < 2 || !hasCorrect) {
+                        return {
+                            ready: false,
+                            reason: "Completa al menos 2 opciones y marca la respuesta correcta en las preguntas de selección.",
+                        };
+                    }
+                } else if (type === "fill") {
+                    const opts = collectOptions(card);
+                    const hasCorrect = opts.some(function (o) { return o.correct; });
+                    if (!hasCorrect) {
+                        return {
+                            ready: false,
+                            reason: "Agrega y marca al menos una respuesta correcta en las preguntas de rellenar espacios.",
+                        };
+                    }
+                } else if (type === "truefalse") {
+                    const ans = card.getAttribute("data-answer");
+                    if (ans !== "true" && ans !== "false") {
+                        return {
+                            ready: false,
+                            reason: "Selecciona Verdadero o Falso como respuesta correcta.",
+                        };
+                    }
+                } else if (type === "short" || type === "multimedia") {
+                    const refEl = card.querySelector("[data-reference]");
+                    const refText = refEl ? refEl.value.trim() : "";
+                    if (!refText) {
+                        return {
+                            ready: false,
+                            reason: "Indica la respuesta esperada o criterio de corrección en cada pregunta para publicar.",
+                        };
+                    }
+                } else if (type === "dragdrop" || type === "matching") {
+                    const pairs = collectPairs(card);
+                    const completePairs = pairs.filter(function (p) { return p.left && p.right; });
+                    if (!completePairs.length) {
+                        return {
+                            ready: false,
+                            reason: "Completa al menos un par válido (Columna A y Columna B) para publicar.",
+                        };
+                    }
+                }
+            }
+        }
+        const totalCents = Math.round(totalPts * 100);
+        if (!totalQ || totalPts < MIN_POINTS) {
+            return {
+                ready: false,
+                reason: "La evaluación debe tener al menos 0,1 puntos totales para publicar.",
+            };
+        }
+        if (totalCents > MAX_EXAM_POINTS * 100) {
+            return {
+                ready: false,
+                reason: "La puntuación total (" + formatSpanishCompact(totalPts) + " / 20 pts) supera el máximo estándar de 20,00 puntos.",
+            };
+        }
+        return { ready: true, reason: "" };
+    }
+
+    function syncPublishButtonState() {
+        if (!publishBtn || state.savingExplicit) return;
+        const status = evaluatePublishReadiness();
+        if (status.ready) {
+            publishBtn.disabled = false;
+            publishBtn.removeAttribute("aria-disabled");
+            publishBtn.classList.remove("creator-publish-disabled", "bg-neutral-300", "text-neutral-500", "cursor-not-allowed");
+            publishBtn.classList.add("bg-loyola", "hover:bg-red-800", "text-white");
+            publishBtn.title = "";
+            if (publishHint) {
+                publishHint.textContent = "";
+                publishHint.classList.add("hidden");
+            }
+        } else {
+            publishBtn.disabled = true;
+            publishBtn.setAttribute("aria-disabled", "true");
+            publishBtn.classList.remove("bg-loyola", "hover:bg-red-800", "text-white");
+            publishBtn.classList.add("creator-publish-disabled", "bg-neutral-300", "text-neutral-500", "cursor-not-allowed");
+            publishBtn.title = status.reason;
+            if (publishHint) {
+                publishHint.textContent = status.reason;
+                publishHint.classList.remove("hidden");
+            }
+        }
     }
 
     function updateTotals() {
@@ -1326,14 +2045,28 @@
         let points = 0;
         cards.forEach(function (card) {
             const input = card.querySelector("[data-points]");
-            const value = input ? parseFloat(input.value) : 0;
-            if (value > 0) {
+            const pill = card.querySelector("[data-points-pill]");
+            const value = input ? parsePointsValue(input.value) : NaN;
+            const invalid = Number.isNaN(value) || value < MIN_POINTS || value > MAX_EXAM_POINTS;
+            if (pill) {
+                pill.classList.toggle("creator-points-invalid", invalid);
+            }
+            if (!Number.isNaN(value) && value >= MIN_POINTS) {
                 points += value;
             }
         });
+        points = Math.round(points * 100) / 100;
         totalQuestions.textContent = String(cards.length);
-        totalPoints.textContent = formatNumber(points);
+        totalPoints.textContent = formatSpanishCompact(points);
+        if (totalPointsCard) {
+            const invalidTotal = cards.length === 0 || points < MIN_POINTS || points > MAX_EXAM_POINTS;
+            totalPointsCard.classList.toggle("border-red-300", invalidTotal);
+            totalPointsCard.classList.toggle("bg-red-50/60", invalidTotal);
+            totalPointsCard.classList.toggle("border-neutral-200", !invalidTotal);
+            totalPointsCard.classList.toggle("bg-neutral-50", !invalidTotal);
+        }
         updateAnsweredCount();
+        syncPublishButtonState();
     }
 
     function updateAnsweredCount() {
@@ -1462,10 +2195,11 @@
         const type = card.getAttribute("data-item-type");
         const promptField = card.querySelector("[data-prompt]");
         const pointsField = card.querySelector("[data-points]");
+        const parsedPts = pointsField ? parsePointsValue(pointsField.value) : NaN;
         const question = {
             type: type,
             prompt: promptField ? promptField.value.trim() : "",
-            points: pointsField ? parseFloat(pointsField.value) || 0 : 0,
+            points: Number.isNaN(parsedPts) ? 0 : Number(parsedPts.toFixed(2)),
         };
 
         if (type === "simple" || type === "multiple") {
@@ -1527,12 +2261,16 @@
         const kind = card.querySelector("[data-media-kind]");
         const url = card.querySelector("[data-media-url]");
         const title = card.querySelector("[data-media-title]");
-        if (!url || !url.value.trim()) {
+        const filePath = card.querySelector("[data-media-file-path]");
+        const urlVal = url ? url.value.trim() : "";
+        const fpVal = filePath ? filePath.value.trim() : "";
+        if (!urlVal && !fpVal) {
             return null;
         }
         return {
-            kind: kind ? kind.value : "document",
-            url: url.value.trim(),
+            kind: (kind && kind.value) ? kind.value : "document",
+            url: urlVal,
+            file_path: fpVal,
             title: title ? title.value.trim() : "",
         };
     }
@@ -1543,14 +2281,16 @@
                 const kind = row.querySelector("[data-media-kind]");
                 const url = row.querySelector("[data-media-url]");
                 const title = row.querySelector("[data-media-title]");
+                const filePath = row.querySelector("[data-media-file-path]");
                 return {
-                    kind: kind ? kind.value : "document",
+                    kind: (kind && kind.value) ? kind.value : "document",
                     url: url ? url.value.trim() : "",
+                    file_path: filePath ? filePath.value.trim() : "",
                     title: title ? title.value.trim() : "",
                 };
             })
             .filter(function (item) {
-                return item.url;
+                return item.url || item.file_path;
             });
     }
 
@@ -1563,6 +2303,9 @@
                     .filter(Boolean);
                 return {
                     title: titleField ? titleField.value.trim() : "",
+                    type: isMultimediaSection(section)
+                        ? "multimedia"
+                        : getSectionInitialQuestionType(section),
                     media: collectSectionMedia(section),
                     questions: questions,
                 };
@@ -1595,7 +2338,7 @@
         return payload;
     }
 
-    function validatePayload(payload) {
+    function validatePayload(payload, publish) {
         const errors = [];
         const activeToday = getActiveTodayIso();
         if (!payload.subject) {
@@ -1617,6 +2360,42 @@
         }
         if (!payload.duration || payload.duration <= 0) {
             errors.push("La duración debe ser mayor que cero.");
+        }
+
+        let questionCount = 0;
+        let totalPts = 0;
+        let hasLowPointQuestion = false;
+        let hasHighPointQuestion = false;
+        (payload.sections || []).forEach(function (sec) {
+            (sec.questions || []).forEach(function (q) {
+                questionCount += 1;
+                const pts = parsePointsValue(q.points);
+                if (Number.isNaN(pts) || pts < MIN_POINTS) {
+                    hasLowPointQuestion = true;
+                } else if (pts > MAX_EXAM_POINTS) {
+                    hasHighPointQuestion = true;
+                } else {
+                    totalPts += pts;
+                }
+            });
+        });
+        totalPts = Math.round(totalPts * 100) / 100;
+        if (hasLowPointQuestion) {
+            errors.push("Cada pregunta debe tener una puntuación mínima de 0,1 puntos (no se permiten preguntas de 0 puntos).");
+        }
+        if (hasHighPointQuestion) {
+            errors.push("La puntuación de cada pregunta no puede superar 20,00 puntos (escala estándar de 20 puntos).");
+        }
+        if (questionCount === 0 || totalPts < MIN_POINTS) {
+            errors.push("No se puede guardar una evaluación con 0 puntos totales. Agrega al menos una pregunta con mínimo 0,1 puntos.");
+        } else if (totalPts > MAX_EXAM_POINTS) {
+            errors.push("La puntuación total (" + formatSpanishCompact(totalPts) + " / 20 pts) no puede superar el máximo estándar de 20,00 puntos.");
+        }
+        if (publish) {
+            const readiness = evaluatePublishReadiness();
+            if (!readiness.ready && errors.indexOf(readiness.reason) < 0) {
+                errors.push(readiness.reason);
+            }
         }
         return errors;
     }
@@ -1671,11 +2450,12 @@
                 delete button.dataset.originalHtml;
             }
         });
+        syncPublishButtonState();
     }
 
     async function saveExam(publish, trigger) {
         const payload = collectPayload();
-        const errors = validatePayload(payload);
+        const errors = validatePayload(payload, publish);
         if (errors.length) {
             showFeedback(errors.join(" "), "error");
             return;
@@ -1724,6 +2504,9 @@
             }
 
             state.dirty = false;
+            if (result.published || result.state !== "draft") {
+                state.editingExamId = null;
+            }
             clearRecoverySnapshot();
 
             const target =
