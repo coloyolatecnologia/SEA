@@ -6,19 +6,13 @@
 {% block content %}
 <div class="student-shell student-entry-shell">
     <section class="card exam-intro">
-        <p class="eyebrow">Evaluación</p>
-        <h1>{{ exam.title }}</h1>
-        <p class="lead">Lee atentamente los detalles. Tu intento comienza cuando ingreses tu cédula.</p>
-        <blockquote class="loyola-detail-quote">«Dios está en los detalles»</blockquote>
-        <div class="exam-meta-grid">
-            <div>
-                <span class="stat-label">Apertura</span>
-                <strong>{{ exam.start_window|date:"d/m/Y H:i" }} UTC</strong>
-            </div>
-            <div>
-                <span class="stat-label">Cierre</span>
-                <strong>{{ exam.end_window|date:"d/m/Y H:i" }} UTC</strong>
-            </div>
+        <div class="exam-intro-header">
+            <p class="eyebrow">Evaluación</p>
+            <h1>{{ exam.title }}</h1>
+            <p class="lead exam-intro-lead">Lee atentamente los detalles. Tu intento comienza cuando ingreses tu cédula.</p>
+            <blockquote class="loyola-detail-quote exam-intro-quote">«Dios está en los detalles»</blockquote>
+        </div>
+        <div class="exam-meta-grid exam-meta-single">
             <div>
                 <span class="stat-label">Duración</span>
                 <strong>{{ exam.duration_minutes }} minutos</strong>

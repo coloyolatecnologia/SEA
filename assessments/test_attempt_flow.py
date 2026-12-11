@@ -345,20 +345,82 @@ class AttemptFlowTests(TestCase):
         self.assertAlmostEqual(rem_two, 40 * 60, delta=15)
         self.assertEqual(resp_one.context["deadline"], resp_two.context["deadline"])
 
-    def test_submitted_cedula_shows_examen_entregado(self):
+    def test_entry_hides_apertura_cierre_and_centers_lead_copy(self):
+        response = self.client.get(self.entry_url)
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode("utf-8")
+        self.assertNotIn(">Apertura<", html)
+        self.assertNotIn(">Cierre<", html)
+        self.assertIn("Duración", html)
+        self.assertIn("exam-intro-header", html)
+        self.assertIn("exam-intro-lead", html)
+        self.assertIn(
+            "Lee atentamente los detalles. Tu intento comienza cuando ingreses tu cédula.",
+            html,
+        )
+
+    def test_submitted_cedula_keeps_link_accessible_and_shows_already_submitted_message(self):
         self.start_attempt()
         self.client.post(
             self.submit_url,
             data=json.dumps({"answers": {str(self.question.pk): "Respuesta 123"}}),
             content_type="application/json",
         )
+        # Re-opening exam link in the SAME session stays accessible (no forced bounce)
+        reopen_same = self.client.get(self.entry_url)
+        self.assertEqual(reopen_same.status_code, 200)
+        self.assertContains(reopen_same, "Iniciar intento")
+
+        # Re-entering already-submitted cédula in SAME session shows exact message
+        dup_same = self.client.post(
+            self.entry_url,
+            {"cedula": self.student.id_number},
+        )
+        self.assertEqual(dup_same.status_code, 200)
+        self.assertContains(dup_same, "El examen ya ha sido entregado.")
+        self.assertEqual(Submission.objects.count(), 1)
+
+        # Re-entering already-submitted cédula in a NEW session also shows exact message
         other_client = Client()
         response = other_client.post(
             self.entry_url,
             {"cedula": self.student.id_number},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Examen entregado")
+        self.assertContains(response, "El examen ya ha sido entregado.")
+        self.assertEqual(Submission.objects.count(), 1)
+
+        # Duplicate POST to student_submit rejects cleanly with 409 and exact message
+        dup_submit = self.client.post(
+            self.submit_url,
+            data=json.dumps({"answers": {str(self.question.pk): "Otro intento"}}),
+            content_type="application/json",
+        )
+        self.assertEqual(dup_submit.status_code, 409)
+        self.assertEqual(
+            dup_submit.json().get("error"),
+            "El examen ya ha sido entregado.",
+        )
+
+        # Another student on the same shared browser can still enter & start cleanly
+        student_two = Student.objects.create(
+            id_number="10001009",
+            first_name="Sofía",
+            last_name="Rojas",
+            grade="10",
+            section="A",
+        )
+        ExamList.objects.create(exam=self.exam, cedula=student_two)
+        other_start = self.client.post(
+            self.entry_url,
+            {"cedula": student_two.id_number},
+        )
+        self.assertRedirects(
+            other_start,
+            self.take_url,
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(Submission.objects.count(), 2)
 
     def test_short_answer_allows_letters_and_numbers_and_strips_specials(self):
         self.start_attempt()
@@ -386,12 +448,19 @@ class AttemptFlowTests(TestCase):
             data=json.dumps({"answers": {str(self.question.pk): "Mi respuesta 2026"}}),
             content_type="application/json",
         )
+        submission = Submission.objects.get(exam=self.exam, student=self.student)
         response = self.client.get(self.complete_url)
         self.assertEqual(response.status_code, 200)
+        html = response.content.decode("utf-8")
         self.assertNotContains(response, '<header class="site-header">')
         self.assertNotContains(response, "Evaluación del estudiante")
         self.assertContains(response, "Hora exacta de entrega")
         self.assertContains(response, "Entregada")
+        self.assertIn(submission.submitted_at.isoformat()[:19], html)
+        self.assertNotIn("Cierre de la evaluación", html)
+        idx_contact = html.index("Contacta a tu profesor si tienes alguna duda.")
+        idx_close = html.index("Ya puedes cerrar esta ventana.")
+        self.assertLess(idx_contact, idx_close)
 
     def test_auto_grading_scores_objective_questions_and_leaves_short_manual(self):
         q_mc = Question.objects.create(

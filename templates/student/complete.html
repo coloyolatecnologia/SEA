@@ -34,11 +34,11 @@
         {% endif %}
         <div class="receipt-row">
             <span>Fecha de entrega</span>
-            <strong>{% if submission.submitted_at %}<time data-local-date datetime="{{ submission.submitted_at|date:'c' }}">{{ submission.submitted_at|date:"d/m/Y" }}</time>{% else %}Procesando{% endif %}</strong>
+            <strong>{% if submitted_timestamp %}<time data-local-date datetime="{{ submitted_timestamp|date:'c' }}">{{ submitted_local_date }}</time>{% else %}Procesando{% endif %}</strong>
         </div>
         <div class="receipt-row">
             <span>Hora exacta de entrega</span>
-            <strong>{% if submission.submitted_at %}<time data-local-time datetime="{{ submission.submitted_at|date:'c' }}">{{ submission.submitted_at|date:"H:i:s" }} UTC</time>{% else %}Procesando{% endif %}</strong>
+            <strong>{% if submitted_timestamp %}<time data-local-time datetime="{{ submitted_timestamp|date:'c' }}">{{ submitted_local_time }}</time>{% else %}Procesando{% endif %}</strong>
         </div>
         {% if submission.feedback %}
             <div class="receipt-row" style="align-items: flex-start;">
@@ -47,7 +47,10 @@
             </div>
         {% endif %}
         <blockquote class="loyola-detail-quote" style="margin: 0.9rem auto 0; text-align: left; display: inline-block;">«Dios está en los detalles»</blockquote>
-        <p class="small-note">Puedes cerrar esta ventana. Contacta a tu docente si tienes preguntas sobre el resultado.</p>
+        <div class="completion-closing-notes">
+            <p class="small-note">Contacta a tu profesor si tienes alguna duda.</p>
+            <p class="small-note">Ya puedes cerrar esta ventana.</p>
+        </div>
     </section>
 </div>
 {% endblock %}

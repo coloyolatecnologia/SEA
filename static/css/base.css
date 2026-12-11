@@ -1133,14 +1133,37 @@ img {
 .exam-intro h1 {
     color: #f4f4f5;
     font-size: clamp(2.3rem, 4.5vw, 3.6rem);
+    text-align: center;
+    text-wrap: balance;
 }
 
 .exam-intro .eyebrow {
     color: #b91c1c;
+    text-align: center;
 }
 
-.exam-intro .lead {
+.exam-intro-header {
+    width: min(100%, 34rem);
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+}
+
+.exam-intro .lead,
+.exam-intro .exam-intro-lead {
     color: #d4d4d4;
+    max-width: 38ch;
+    margin: 0.35rem auto 0;
+    text-align: center;
+    text-wrap: balance;
+}
+
+.exam-intro .exam-intro-quote {
+    margin: 1rem auto 0;
+    display: inline-block;
+    text-align: left;
 }
 
 .exam-meta-grid {
@@ -1150,6 +1173,14 @@ img {
     margin-top: 34px;
     padding-top: 25px;
     border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.exam-meta-grid.exam-meta-single {
+    width: min(100%, 34rem);
+    margin-inline: auto;
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
 }
 
 .exam-meta-grid > div:last-child {
@@ -1712,6 +1743,15 @@ img {
     margin-inline: auto;
 }
 
+.completion-closing-notes {
+    margin-top: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: center;
+    text-align: center;
+}
+
 .score-display {
     margin: 28px 0;
     padding: 24px;
@@ -1783,6 +1823,8 @@ img {
     display: flex;
     flex-direction: column;
     justify-content: center;
+    align-items: center;
+    text-align: center;
     border-radius: 0;
 }
 

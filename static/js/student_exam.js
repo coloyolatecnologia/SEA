@@ -455,7 +455,10 @@
             submitting = false;
             setFormDisabled(false);
             writeLocalDraft();
-            setStatus("No se pudo enviar. Intenta de nuevo.", "error");
+            setStatus(
+                error && error.message ? error.message : "No se pudo enviar. Intenta de nuevo.",
+                "error"
+            );
         }
     }
 

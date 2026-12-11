@@ -4407,16 +4407,12 @@ def student_entry(request, link_token):
         )
 
     existing_submission = get_session_submission(request.session, exam)
-    if existing_submission is not None:
-        if existing_submission.status != SubmissionStatus.IN_PROGRESS:
-            return redirect("assessments:student_complete", link_token=exam.link_token)
-        if not ensure_attempt_open_state(existing_submission):
-            messages.info(
-                request,
-                "Tu intento fue enviado. La evaluación ya no está disponible.",
-            )
-            return redirect("assessments:student_complete", link_token=exam.link_token)
-        return redirect("assessments:student_take", link_token=exam.link_token)
+    if (
+        existing_submission is not None
+        and existing_submission.status == SubmissionStatus.IN_PROGRESS
+    ):
+        if ensure_attempt_open_state(existing_submission):
+            return redirect("assessments:student_take", link_token=exam.link_token)
 
     if not exam.is_active or timezone.now() >= exam_global_deadline(exam):
         return _render_unavailable(
@@ -4807,8 +4803,10 @@ def student_submit(request, link_token):
         return JsonResponse(
             {
                 "status": submission.status,
+                "error": "El examen ya ha sido entregado.",
                 "redirect": _complete_url(exam),
-            }
+            },
+            status=409,
         )
 
     try:
@@ -4855,10 +4853,32 @@ def student_complete(request, link_token):
         exam.questions.aggregate(total=Sum("max_points"))["total"]
         or Decimal("0.00")
     )
+    submitted_timestamp = (
+        submission.submitted_at
+        or submission.last_activity_at
+        or submission.graded_at
+    )
+    submitted_local_date = ""
+    submitted_local_time = ""
+    if submitted_timestamp is not None:
+        from datetime import timezone as dt_timezone
+
+        try:
+            from zoneinfo import ZoneInfo
+
+            caracas_tz = ZoneInfo("America/Caracas")
+        except Exception:
+            caracas_tz = dt_timezone(timezone.timedelta(hours=-4))
+        local_dt = submitted_timestamp.astimezone(caracas_tz)
+        submitted_local_date = local_dt.strftime("%d/%m/%Y")
+        submitted_local_time = local_dt.strftime("%H:%M:%S")
     context = {
         "exam": exam,
         "submission": submission,
         "total_points": total_points,
+        "submitted_timestamp": submitted_timestamp,
+        "submitted_local_date": submitted_local_date,
+        "submitted_local_time": submitted_local_time,
     }
     return render(request, "student/complete.html", context)
 

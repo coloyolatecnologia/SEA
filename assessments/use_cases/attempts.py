@@ -197,17 +197,21 @@ def start_attempt(*, exam, cedula, session):
             student=roster_entry.cedula,
         ).first()
         if existing_submission is not None:
+            if existing_submission.status == SubmissionStatus.IN_PROGRESS and not attempt_is_open(
+                existing_submission, now
+            ):
+                close_attempt(existing_submission, now)
             if existing_submission.status in (
                 SubmissionStatus.SUBMITTED,
                 SubmissionStatus.GRADED,
             ):
-                raise RosterAccessDenied("Examen entregado.")
+                raise RosterAccessDenied("El examen ya ha sido entregado.")
             raise RosterAccessDenied(
                 "El número de cédula no está disponible para esta evaluación."
             )
 
         if roster_entry.is_used:
-            raise RosterAccessDenied("Examen entregado.")
+            raise RosterAccessDenied("El examen ya ha sido entregado.")
 
         submission = Submission.objects.create(
             exam=locked_exam,
