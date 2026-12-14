@@ -620,6 +620,186 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
             self.assertEqual(len(media_items), 2)
             self.assertTrue(all(m.file.name == upload_data["file_path"] for m in media_items))
 
+    def test_jpeg_upload_api_and_form_explicitly_supported(self):
+        from assessments.forms import ExamMediaForm
+
+        with override_settings(MEDIA_ROOT=self.temp_media_dir):
+            upload_url = reverse("assessments:media_upload_api")
+            jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
+
+            for mime_type in ("image/jpeg", "image/pjpeg", "image/jpg"):
+                jpeg_file = SimpleUploadedFile(
+                    "diagrama_clase.jpeg", jpeg_bytes, content_type=mime_type
+                )
+                resp = self.client.post(upload_url, {"file": jpeg_file})
+                self.assertEqual(resp.status_code, 200, f"Failed for MIME {mime_type}")
+                payload = resp.json()
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["kind"], "imagen")
+                self.assertTrue(payload["file_path"].endswith(".jpeg"))
+
+                served = self.client.get(payload["url"])
+                self.assertEqual(served.status_code, 200)
+                self.assertEqual(served["Content-Type"], "image/jpeg")
+                served.close()
+
+            # ExamMediaForm explicitly exposes .jpeg & image/jpeg and accepts .jpeg files
+            form = ExamMediaForm(
+                data={"media_type": "image", "title": "Foto JPEG"},
+                files={
+                    "file": SimpleUploadedFile(
+                        "foto_laboratorio.jpeg", jpeg_bytes, content_type="image/jpeg"
+                    )
+                },
+            )
+            accept_attr = form.fields["file"].widget.attrs.get("accept", "")
+            self.assertIn(".jpeg", accept_attr)
+            self.assertIn("image/jpeg", accept_attr)
+            self.assertTrue(form.is_valid(), form.errors)
+
+    def test_large_file_over_1gb_limit_and_chunked_upload_flow(self):
+        from pathlib import Path
+        from assessments.views import _validate_media_upload_meta
+
+        with override_settings(MEDIA_ROOT=self.temp_media_dir):
+            # > 1 GB metadata validation succeeds (up to default 2 GiB), > 2 GiB rejected
+            over_1gb = 1_500_000_000
+            ext, norm_ct, err = _validate_media_upload_meta(
+                "clase_grabada.mp4", over_1gb, "video/mp4"
+            )
+            self.assertIsNone(err)
+            self.assertEqual(ext, ".mp4")
+            self.assertEqual(norm_ct, "video/mp4")
+
+            ext_j, norm_ct_j, err_j = _validate_media_upload_meta(
+                "mapa_alta_res.jpeg", over_1gb, "image/jpeg"
+            )
+            self.assertIsNone(err_j)
+            self.assertEqual(ext_j, ".jpeg")
+            self.assertEqual(norm_ct_j, "image/jpeg")
+
+            _, _, too_big_err = _validate_media_upload_meta(
+                "enorme.mp4", (2 * 1024 * 1024 * 1024) + 1, "video/mp4"
+            )
+            self.assertIsNotNone(too_big_err)
+            self.assertIn("2 GB", too_big_err)
+
+            chunk_url = reverse("assessments:media_upload_chunk_api")
+
+            # Chunk init accepts > 1 GB file and abort cleans up temp session dir
+            big_init = self.client.post(
+                chunk_url,
+                data=json.dumps(
+                    {
+                        "action": "init",
+                        "filename": "video_1_5gb.mp4",
+                        "size": over_1gb,
+                        "content_type": "video/mp4",
+                        "total_chunks": 180,
+                    }
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(big_init.status_code, 200)
+            big_id = big_init.json()["upload_id"]
+            big_dir = Path(self.temp_media_dir) / ".chunks" / big_id
+            self.assertTrue(big_dir.is_dir())
+
+            # Internal .chunks path is never publicly served
+            self.assertEqual(
+                self.client.get(f"/media/.chunks/{big_id}/meta.json").status_code, 404
+            )
+
+            abort_resp = self.client.post(
+                chunk_url,
+                data=json.dumps({"action": "abort", "upload_id": big_id}),
+                content_type="application/json",
+            )
+            self.assertEqual(abort_resp.status_code, 200)
+            self.assertFalse(big_dir.exists())
+
+            # Full multi-chunk upload & reassembly for a .jpeg file
+            chunks_data = [
+                b"\xff\xd8\xff\xe0CHUNK0-HEADER-",
+                b"CHUNK1-MIDDLE-DATA-" * 100,
+                b"CHUNK2-TRAILER-\xff\xd9",
+            ]
+            expected_bytes = b"".join(chunks_data)
+            init_resp = self.client.post(
+                chunk_url,
+                data=json.dumps(
+                    {
+                        "action": "init",
+                        "filename": "lamina_grande.jpeg",
+                        "size": len(expected_bytes),
+                        "content_type": "image/jpeg",
+                        "total_chunks": len(chunks_data),
+                    }
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(init_resp.status_code, 200)
+            upload_id = init_resp.json()["upload_id"]
+
+            # Another educator cannot hijack the upload session
+            other_educator = User.objects.create_user(
+                email="otro.docente@loyola.edu",
+                password="password123",
+                first_name="Otro",
+                last_name="Docente",
+                role=UserRole.EDUCATOR,
+                is_active=True,
+            )
+            other_client = self.client_class()
+            other_client.force_login(other_educator)
+            hijack_resp = other_client.post(
+                chunk_url,
+                data=json.dumps({"action": "complete", "upload_id": upload_id}),
+                content_type="application/json",
+            )
+            self.assertEqual(hijack_resp.status_code, 404)
+
+            for idx, part_bytes in enumerate(chunks_data):
+                part_resp = self.client.post(
+                    chunk_url,
+                    {
+                        "action": "chunk",
+                        "upload_id": upload_id,
+                        "chunk_index": str(idx),
+                        "chunk": SimpleUploadedFile(
+                            "lamina_grande.jpeg",
+                            part_bytes,
+                            content_type="application/octet-stream",
+                        ),
+                    },
+                )
+                self.assertEqual(part_resp.status_code, 200)
+                self.assertTrue(part_resp.json()["ok"])
+
+            complete_resp = self.client.post(
+                chunk_url,
+                data=json.dumps({"action": "complete", "upload_id": upload_id}),
+                content_type="application/json",
+            )
+            self.assertEqual(complete_resp.status_code, 200)
+            result = complete_resp.json()
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["kind"], "imagen")
+            self.assertEqual(result["size"], len(expected_bytes))
+            self.assertTrue(result["file_path"].endswith(".jpeg"))
+            self.assertFalse((Path(self.temp_media_dir) / ".chunks" / upload_id).exists())
+
+            final_file = Path(self.temp_media_dir) / result["file_path"]
+            self.assertTrue(final_file.is_file())
+            self.assertEqual(final_file.read_bytes(), expected_bytes)
+
+            # Creator dashboard exposes chunk upload endpoint and > 1 GB max-bytes dataset
+            dash_resp = self.client.get(reverse("assessments:educator_dashboard"))
+            self.assertEqual(dash_resp.status_code, 200)
+            dash_html = dash_resp.content.decode("utf-8")
+            self.assertIn('data-media-chunk-upload-url="/educator/api/media/upload/chunk/"', dash_html)
+            self.assertIn('data-media-max-bytes="2147483648"', dash_html)
+
     def test_empty_section_and_missing_criteria_prevent_publishing(self):
         save_url = reverse("assessments:exam_save_api")
         today_iso = timezone.localdate().isoformat()

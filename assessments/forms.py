@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from django import forms
+from django.conf import settings
 
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.exceptions import ValidationError
@@ -51,6 +52,8 @@ MEDIA_ALLOWED_CONTENT_TYPES = {
     "audio/x-wav",
     "image/gif",
     "image/jpeg",
+    "image/jpg",
+    "image/pjpeg",
     "image/png",
     "image/webp",
     "text/plain",
@@ -58,7 +61,27 @@ MEDIA_ALLOWED_CONTENT_TYPES = {
     "video/ogg",
     "video/webm",
 }
-MEDIA_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MEDIA_ACCEPT_ATTR = (
+    ".jpg,.jpeg,.png,.webp,.gif,.mp3,.wav,.ogg,.m4a,.mp4,.webm,.pdf,.txt,"
+    "image/jpeg,image/png,image/webp,image/gif,audio/*,video/*,application/pdf,text/plain"
+)
+MEDIA_MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB (supports > 1 GB uploads)
+
+
+def get_media_max_upload_bytes():
+    return int(getattr(settings, "MEDIA_MAX_UPLOAD_BYTES", MEDIA_MAX_UPLOAD_BYTES))
+
+
+def format_upload_size_limit(limit_bytes):
+    if limit_bytes <= 0:
+        return "sin límite"
+    gib = 1024 * 1024 * 1024
+    mib = 1024 * 1024
+    if limit_bytes >= gib:
+        val = limit_bytes / gib
+        return f"{int(val)} GB" if val.is_integer() else f"{val:.1f} GB"
+    val = limit_bytes / mib
+    return f"{int(val)} MB" if val.is_integer() else f"{val:.1f} MB"
 
 
 def academic_group_level_rows():
@@ -768,7 +791,11 @@ class ExamMediaForm(forms.Form):
     )
     title = forms.CharField(label="Título", max_length=200, required=False)
     url = forms.URLField(label="URL o enlace", required=False)
-    file = forms.FileField(label="Archivo", required=False)
+    file = forms.FileField(
+        label="Archivo",
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": MEDIA_ACCEPT_ATTR}),
+    )
 
     def __init__(self, *args, section_choices=(), question_choices=(), **kwargs):
         super().__init__(*args, **kwargs)
@@ -781,11 +808,21 @@ class ExamMediaForm(forms.Form):
             return uploaded
         extension = Path(uploaded.name).suffix.lower()
         if extension not in MEDIA_ALLOWED_EXTENSIONS:
-            raise ValidationError("Este tipo de archivo no está permitido.")
-        if uploaded.size > MEDIA_MAX_UPLOAD_BYTES:
-            raise ValidationError("El archivo no puede superar los 10 MB.")
-        content_type = (getattr(uploaded, "content_type", "") or "").split(";")[0].lower()
-        if content_type and content_type not in MEDIA_ALLOWED_CONTENT_TYPES:
+            raise ValidationError(
+                "Tipo de archivo no permitido. Usa imágenes (JPG, JPEG, PNG, GIF, WEBP), "
+                "audio (MP3, WAV, OGG, M4A), video (MP4, WEBM), PDF o TXT."
+            )
+        max_bytes = get_media_max_upload_bytes()
+        if max_bytes > 0 and uploaded.size > max_bytes:
+            raise ValidationError(
+                f"El archivo no puede superar los {format_upload_size_limit(max_bytes)}."
+            )
+        content_type = (getattr(uploaded, "content_type", "") or "").split(";")[0].strip().lower()
+        if (
+            content_type
+            and content_type != "application/octet-stream"
+            and content_type not in MEDIA_ALLOWED_CONTENT_TYPES
+        ):
             raise ValidationError("Este tipo de contenido no está permitido.")
         return uploaded
 

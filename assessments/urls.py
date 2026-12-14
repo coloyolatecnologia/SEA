@@ -210,6 +210,11 @@ urlpatterns = [
         name="media_upload_api",
     ),
     path(
+        "educator/api/media/upload/chunk/",
+        views.media_upload_chunk_api,
+        name="media_upload_chunk_api",
+    ),
+    path(
         "educator/api/exams/<int:pk>/schedule/",
         views.exam_update_schedule_api,
         name="exam_update_schedule_api",

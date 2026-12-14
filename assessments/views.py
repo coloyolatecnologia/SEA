@@ -3,6 +3,7 @@ import json
 import logging
 import mimetypes
 import re
+import shutil
 import uuid
 from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
@@ -18,10 +19,10 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.auth.views import LoginView
 from django.contrib.sessions.backends.base import SessionBase
 from django.core.exceptions import PermissionDenied, SuspiciousFileOperation, ValidationError
-from django.core.files.storage import default_storage
+from django.core.files.storage import FileSystemStorage, default_storage
 from django.db import DatabaseError, IntegrityError, close_old_connections, transaction
 from django.db.models import Count, Max, Q, Sum
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -63,6 +64,8 @@ from assessments.forms import (
     MEDIA_ALLOWED_CONTENT_TYPES,
     MEDIA_ALLOWED_EXTENSIONS,
     MEDIA_MAX_UPLOAD_BYTES,
+    format_upload_size_limit,
+    get_media_max_upload_bytes,
     QuestionForm,
     QuestionFormSet,
     StudentForm,
@@ -2187,6 +2190,10 @@ def _educator_dashboard_context(request, *, edit_exam=None):
             exam.submitted_count + exam.graded_count for exam in exams
         ),
         "monitor_api_url": reverse("assessments:educator_monitor_api"),
+        "media_max_upload_bytes": get_media_max_upload_bytes(),
+        "media_upload_chunk_bytes": int(
+            getattr(settings, "MEDIA_UPLOAD_CHUNK_BYTES", 8 * 1024 * 1024)
+        ),
         "available_subjects": available_subjects,
         "educator_subjects": assigned_subjects,
         "educator_subject_summary": educator_subject_summary,
@@ -2904,14 +2911,27 @@ _MEDIA_MIME_FALLBACKS = {
 }
 
 _RANGE_HEADER_RE = re.compile(r"bytes=(\d*)-(\d*)$")
+_RANGE_STREAM_THRESHOLD_BYTES = 4 * 1024 * 1024
+
+
+def _iter_file_range(full_path, start, length, chunk_size=262144):
+    remaining = length
+    with full_path.open("rb") as fh:
+        fh.seek(start)
+        while remaining > 0:
+            chunk = fh.read(min(chunk_size, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
 
 
 def serve_media_file(request, path):
-    """Serve uploaded files from MEDIA_ROOT reliably in both DEBUG and non-DEBUG modes with HTTP Range support."""
+    """Serve uploaded files from MEDIA_ROOT reliably in both DEBUG and non-DEBUG modes with streaming HTTP Range support."""
     if request.method not in ("GET", "HEAD"):
         return HttpResponse(status=405)
     rel_path = str(path or "").replace("\\", "/").lstrip("/")
-    if not rel_path:
+    if not rel_path or rel_path == ".chunks" or rel_path.startswith(".chunks/"):
         raise Http404("Archivo multimedia no encontrado.")
     try:
         full_path = Path(safe_join(str(settings.MEDIA_ROOT), rel_path))
@@ -2948,6 +2968,12 @@ def serve_media_file(request, path):
             length = end - start + 1
             if request.method == "HEAD":
                 resp = HttpResponse(status=206, content_type=content_type)
+            elif length > _RANGE_STREAM_THRESHOLD_BYTES:
+                resp = StreamingHttpResponse(
+                    _iter_file_range(full_path, start, length),
+                    status=206,
+                    content_type=content_type,
+                )
             else:
                 with full_path.open("rb") as fh:
                     fh.seek(start)
@@ -3010,6 +3036,89 @@ def _detect_upload_media_kind(extension, content_type):
     return "document"
 
 
+_UPLOAD_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+
+
+def _validate_media_upload_meta(filename, size, content_type):
+    extension = Path(filename or "").suffix.lower()
+    if extension not in MEDIA_ALLOWED_EXTENSIONS:
+        return (
+            None,
+            None,
+            "Tipo de archivo no permitido. Usa imágenes (JPG, JPEG, PNG, GIF, WEBP), "
+            "audio (MP3, WAV, OGG, M4A), video (MP4, WEBM), PDF o TXT.",
+        )
+    try:
+        numeric_size = int(size)
+    except (TypeError, ValueError):
+        return None, None, "El tamaño del archivo no es válido."
+    if numeric_size <= 0:
+        return None, None, "El archivo está vacío."
+    max_bytes = get_media_max_upload_bytes()
+    if max_bytes > 0 and numeric_size > max_bytes:
+        return (
+            None,
+            None,
+            f"El archivo no puede superar los {format_upload_size_limit(max_bytes)}.",
+        )
+    norm_ct = (content_type or "").split(";")[0].strip().lower()
+    if (
+        norm_ct
+        and norm_ct != "application/octet-stream"
+        and norm_ct not in MEDIA_ALLOWED_CONTENT_TYPES
+    ):
+        return (
+            None,
+            None,
+            "El tipo de contenido del archivo no está permitido.",
+        )
+    return extension, norm_ct, None
+
+
+def _media_upload_rel_target(filename, extension):
+    raw_stem = Path(filename or "recurso").stem
+    safe_stem = slugify(raw_stem)[:60] or "recurso"
+    now = timezone.localtime(timezone.now())
+    rel_target = f"exam-media/{now:%Y/%m}/{safe_stem}-{uuid.uuid4().hex[:8]}{extension}"
+    return raw_stem, rel_target
+
+
+def _chunk_root_dir():
+    root = Path(settings.MEDIA_ROOT) / ".chunks"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _prune_stale_chunk_dirs(max_age_seconds=86400):
+    try:
+        root = _chunk_root_dir()
+        cutoff = timezone.now().timestamp() - max_age_seconds
+        for entry in root.iterdir():
+            if entry.is_dir():
+                try:
+                    if entry.stat().st_mtime < cutoff:
+                        shutil.rmtree(entry, ignore_errors=True)
+                except OSError:
+                    continue
+    except OSError:
+        return
+
+
+def _resolve_chunk_session_dir(upload_id):
+    clean_id = str(upload_id or "").strip().lower()
+    if not _UPLOAD_ID_RE.match(clean_id):
+        return None, None
+    session_dir = _chunk_root_dir() / clean_id
+    meta_path = session_dir / "meta.json"
+    if not session_dir.is_dir() or not meta_path.is_file():
+        return None, None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None
+    return session_dir, meta
+
+
 @role_required(UserRole.EDUCATOR)
 @require_POST
 def media_upload_api(request):
@@ -3020,31 +3129,15 @@ def media_upload_api(request):
             status=400,
         )
 
-    extension = Path(uploaded.name or "").suffix.lower()
-    if extension not in MEDIA_ALLOWED_EXTENSIONS:
-        return JsonResponse(
-            {
-                "ok": False,
-                "error": "Tipo de archivo no permitido. Usa imágenes (JPG, PNG, GIF, WEBP), audio (MP3, WAV, OGG, M4A), video (MP4, WEBM), PDF o TXT.",
-            },
-            status=400,
-        )
-    if uploaded.size > MEDIA_MAX_UPLOAD_BYTES:
-        return JsonResponse(
-            {"ok": False, "error": "El archivo no puede superar los 10 MB."},
-            status=400,
-        )
-    content_type = (getattr(uploaded, "content_type", "") or "").split(";")[0].strip().lower()
-    if content_type and content_type != "application/octet-stream" and content_type not in MEDIA_ALLOWED_CONTENT_TYPES:
-        return JsonResponse(
-            {"ok": False, "error": "El tipo de contenido del archivo no está permitido."},
-            status=400,
-        )
+    extension, content_type, error = _validate_media_upload_meta(
+        uploaded.name,
+        uploaded.size,
+        getattr(uploaded, "content_type", ""),
+    )
+    if error:
+        return JsonResponse({"ok": False, "error": error}, status=400)
 
-    raw_stem = Path(uploaded.name or "recurso").stem
-    safe_stem = slugify(raw_stem)[:60] or "recurso"
-    now = timezone.localtime(timezone.now())
-    rel_target = f"exam-media/{now:%Y/%m}/{safe_stem}-{uuid.uuid4().hex[:8]}{extension}"
+    raw_stem, rel_target = _media_upload_rel_target(uploaded.name, extension)
     saved_path = default_storage.save(rel_target, uploaded)
     media_url = default_storage.url(saved_path)
     kind = _detect_upload_media_kind(extension, content_type)
@@ -3059,6 +3152,188 @@ def media_upload_api(request):
             "size": uploaded.size,
         }
     )
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def media_upload_chunk_api(request):
+    """Streaming chunked upload endpoint supporting >1 GB multimedia files without RAM blowups or proxy timeouts."""
+    if request.content_type and "application/json" in request.content_type:
+        try:
+            payload = json.loads(request.body.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, ValueError):
+            return JsonResponse({"ok": False, "error": "Solicitud JSON inválida."}, status=400)
+        action = str(payload.get("action") or "").strip().lower()
+    else:
+        payload = request.POST
+        action = str(payload.get("action") or "chunk").strip().lower()
+
+    chunk_size = int(getattr(settings, "MEDIA_UPLOAD_CHUNK_BYTES", 8 * 1024 * 1024))
+    max_bytes = get_media_max_upload_bytes()
+
+    if action == "init":
+        _prune_stale_chunk_dirs()
+        filename = str(payload.get("filename") or "").strip()
+        raw_size = payload.get("size")
+        raw_ct = str(payload.get("content_type") or "").strip()
+        try:
+            total_chunks = int(payload.get("total_chunks") or 0)
+        except (TypeError, ValueError):
+            total_chunks = 0
+        extension, norm_ct, error = _validate_media_upload_meta(filename, raw_size, raw_ct)
+        if error:
+            return JsonResponse({"ok": False, "error": error}, status=400)
+        if total_chunks <= 0 or total_chunks > 10000:
+            return JsonResponse(
+                {"ok": False, "error": "Número de fragmentos inválido."},
+                status=400,
+            )
+
+        upload_id = uuid.uuid4().hex
+        session_dir = _chunk_root_dir() / upload_id
+        session_dir.mkdir(parents=True, exist_ok=True)
+        meta = {
+            "upload_id": upload_id,
+            "user_id": request.user.pk,
+            "filename": filename,
+            "extension": extension,
+            "content_type": norm_ct,
+            "size": int(raw_size),
+            "total_chunks": total_chunks,
+            "chunk_size": chunk_size,
+        }
+        (session_dir / "meta.json").write_text(
+            json.dumps(meta, ensure_ascii=False), encoding="utf-8"
+        )
+        return JsonResponse(
+            {
+                "ok": True,
+                "upload_id": upload_id,
+                "chunk_size": chunk_size,
+                "max_bytes": max_bytes,
+            }
+        )
+
+    upload_id = str(payload.get("upload_id") or "").strip()
+    session_dir, meta = _resolve_chunk_session_dir(upload_id)
+    if session_dir is None or meta is None or meta.get("user_id") != request.user.pk:
+        return JsonResponse(
+            {"ok": False, "error": "Sesión de carga no encontrada o expirada."},
+            status=404,
+        )
+
+    if action == "abort":
+        shutil.rmtree(session_dir, ignore_errors=True)
+        return JsonResponse({"ok": True, "aborted": True})
+
+    if action == "chunk":
+        try:
+            chunk_index = int(payload.get("chunk_index"))
+        except (TypeError, ValueError):
+            return JsonResponse({"ok": False, "error": "Índice de fragmento inválido."}, status=400)
+        total_chunks = int(meta.get("total_chunks") or 0)
+        if chunk_index < 0 or chunk_index >= total_chunks:
+            return JsonResponse({"ok": False, "error": "Índice de fragmento fuera de rango."}, status=400)
+        chunk_file = request.FILES.get("chunk")
+        if chunk_file is None:
+            return JsonResponse({"ok": False, "error": "Fragmento de archivo faltante."}, status=400)
+
+        part_path = session_dir / f"part_{chunk_index:06d}"
+        part_tmp = session_dir / f"part_{chunk_index:06d}.tmp"
+        written = 0
+        try:
+            with part_tmp.open("wb") as out_fh:
+                for buf in chunk_file.chunks(chunk_size=262144):
+                    written += len(buf)
+                    if max_bytes > 0 and written > max_bytes:
+                        out_fh.close()
+                        shutil.rmtree(session_dir, ignore_errors=True)
+                        return JsonResponse(
+                            {
+                                "ok": False,
+                                "error": f"El archivo no puede superar los {format_upload_size_limit(max_bytes)}.",
+                            },
+                            status=400,
+                        )
+                    out_fh.write(buf)
+            part_tmp.replace(part_path)
+        except OSError:
+            part_tmp.unlink(missing_ok=True)
+            raise
+        return JsonResponse(
+            {
+                "ok": True,
+                "upload_id": upload_id,
+                "chunk_index": chunk_index,
+                "received_bytes": written,
+            }
+        )
+
+    if action == "complete":
+        total_chunks = int(meta.get("total_chunks") or 0)
+        parts = [session_dir / f"part_{idx:06d}" for idx in range(total_chunks)]
+        missing = [idx for idx, p in enumerate(parts) if not p.is_file()]
+        if missing:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": f"Faltan fragmentos por subir ({len(missing)} pendiente(s)).",
+                },
+                status=400,
+            )
+
+        total_size = sum(p.stat().st_size for p in parts)
+        if total_size <= 0:
+            shutil.rmtree(session_dir, ignore_errors=True)
+            return JsonResponse({"ok": False, "error": "El archivo ensamblado está vacío."}, status=400)
+        if max_bytes > 0 and total_size > max_bytes:
+            shutil.rmtree(session_dir, ignore_errors=True)
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": f"El archivo no puede superar los {format_upload_size_limit(max_bytes)}.",
+                },
+                status=400,
+            )
+
+        filename = meta.get("filename") or "recurso"
+        extension = meta.get("extension") or Path(filename).suffix.lower()
+        content_type = meta.get("content_type") or ""
+        raw_stem, rel_target = _media_upload_rel_target(filename, extension)
+
+        assembled_tmp = session_dir / "assembled.tmp"
+        try:
+            with assembled_tmp.open("wb") as out_fh:
+                for part in parts:
+                    with part.open("rb") as in_fh:
+                        shutil.copyfileobj(in_fh, out_fh, length=1024 * 1024)
+
+            if isinstance(default_storage, FileSystemStorage):
+                saved_path = default_storage.get_available_name(rel_target)
+                final_abs = Path(safe_join(str(default_storage.location), saved_path))
+                final_abs.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(assembled_tmp), str(final_abs))
+            else:
+                with assembled_tmp.open("rb") as fh:
+                    saved_path = default_storage.save(rel_target, fh)
+        finally:
+            shutil.rmtree(session_dir, ignore_errors=True)
+
+        media_url = default_storage.url(saved_path)
+        kind = _detect_upload_media_kind(extension, content_type)
+        return JsonResponse(
+            {
+                "ok": True,
+                "url": media_url,
+                "file_path": saved_path,
+                "title": raw_stem[:200],
+                "filename": filename,
+                "kind": kind,
+                "size": total_size,
+            }
+        )
+
+    return JsonResponse({"ok": False, "error": "Acción de carga no reconocida."}, status=400)
 
 
 def _api_question_payload(question, *, strict_points=False):

@@ -132,18 +132,35 @@
 
   "storage": {
     "enabled": false,
-    // The maximum file size allowed (e.g. "5MB", "500KB").
-    "file_size_limit": "50MiB",
+    // The maximum file size allowed (e.g. "5MB", "500KB", "2GiB").
+    "file_size_limit": "2GiB",
 
-    // Uncomment to configure local storage buckets
-    // "buckets": {
-    //   "images": {
-    //     "public": false,
-    //     "file_size_limit": "50MiB",
-    //     "allowed_mime_types": ["image/png", "image/jpeg"],
-    //     "objects_path": "./images"
-    //   }
-    // },
+    // Storage bucket configuration aligned with Django exam multimedia uploads (> 1 GB, includes image/jpeg).
+    "buckets": {
+      "exam-media": {
+        "public": true,
+        "file_size_limit": "2GiB",
+        "allowed_mime_types": [
+          "image/jpeg",
+          "image/jpg",
+          "image/pjpeg",
+          "image/png",
+          "image/webp",
+          "image/gif",
+          "audio/mpeg",
+          "audio/mp3",
+          "audio/wav",
+          "audio/x-wav",
+          "audio/ogg",
+          "audio/mp4",
+          "audio/x-m4a",
+          "video/mp4",
+          "video/webm",
+          "application/pdf",
+          "text/plain"
+        ]
+      }
+    },
 
     // Allow connections via S3 compatible clients
     "s3_protocol": {

@@ -34,6 +34,45 @@
     const MIN_POINTS = 0.1;
     const MAX_EXAM_POINTS = 20;
     const RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título";
+    const DEFAULT_MEDIA_MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+    const DEFAULT_MEDIA_CHUNK_BYTES = 8 * 1024 * 1024;
+    const MEDIA_ACCEPT_ATTR =
+        ".jpg,.jpeg,.png,.webp,.gif,.mp3,.wav,.ogg,.m4a,.mp4,.webm,.pdf,.txt," +
+        "image/jpeg,image/png,image/webp,image/gif,audio/mpeg,audio/wav,audio/ogg,audio/mp4,video/mp4,video/webm,application/pdf,text/plain";
+    const MEDIA_ALLOWED_EXTENSIONS = [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".gif",
+        ".mp3",
+        ".wav",
+        ".ogg",
+        ".m4a",
+        ".mp4",
+        ".webm",
+        ".pdf",
+        ".txt",
+    ];
+    const MEDIA_ALLOWED_MIME_TYPES = [
+        "image/jpeg",
+        "image/jpg",
+        "image/pjpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/ogg",
+        "audio/mp4",
+        "audio/x-m4a",
+        "video/mp4",
+        "video/webm",
+        "application/pdf",
+        "text/plain",
+    ];
     const state = {
         generated: 0,
         simulationSubmitted: null,
@@ -45,6 +84,7 @@
         savingExplicit: false,
         dirty: false,
         suppressDirty: false,
+        activeUploads: 0,
     };
 
     let root = null;
@@ -454,6 +494,12 @@
                 autosaveDraft(true);
             }
         });
+        window.addEventListener("beforeunload", function (event) {
+            if (state.activeUploads > 0) {
+                event.preventDefault();
+                event.returnValue = "Hay una carga multimedia en progreso.";
+            }
+        });
     }
 
     function bindEvents() {
@@ -808,12 +854,113 @@
         }
     }
 
+    function getMediaMaxUploadBytes() {
+        const raw = root && root.dataset ? root.dataset.mediaMaxBytes : "";
+        if (raw !== "" && raw != null) {
+            const parsed = Number(raw);
+            if (Number.isFinite(parsed) && parsed >= 0) {
+                return Math.floor(parsed);
+            }
+        }
+        return DEFAULT_MEDIA_MAX_UPLOAD_BYTES;
+    }
+
+    function getMediaChunkBytes() {
+        const raw = root && root.dataset ? root.dataset.mediaChunkBytes : "";
+        if (raw !== "" && raw != null) {
+            const parsed = Number(raw);
+            if (Number.isFinite(parsed) && parsed >= 65536) {
+                return Math.floor(parsed);
+            }
+        }
+        return DEFAULT_MEDIA_CHUNK_BYTES;
+    }
+
+    function formatBytes(bytes) {
+        const value = Math.max(0, Number(bytes) || 0);
+        const gb = 1024 * 1024 * 1024;
+        const mb = 1024 * 1024;
+        const kb = 1024;
+        if (value >= gb) {
+            return (value / gb).toFixed(2).replace(/\.?0+$/, "") + " GB";
+        }
+        if (value >= mb) {
+            return (value / mb).toFixed(1).replace(/\.0$/, "") + " MB";
+        }
+        if (value >= kb) {
+            return Math.round(value / kb) + " KB";
+        }
+        return value + " B";
+    }
+
+    function formatUploadLimit(bytes) {
+        const gb = 1024 * 1024 * 1024;
+        const mb = 1024 * 1024;
+        if (bytes >= gb) {
+            const val = bytes / gb;
+            return (Math.abs(val - Math.round(val)) < 0.01 ? String(Math.round(val)) : val.toFixed(1)) + " GB";
+        }
+        if (bytes >= mb) {
+            return Math.max(1, Math.round(bytes / mb)) + " MB";
+        }
+        return formatBytes(bytes);
+    }
+
+    function mediaUploadHintText() {
+        const maxBytes = getMediaMaxUploadBytes();
+        const limitPart =
+            maxBytes > 0
+                ? " (admite archivos > 1 GB, máx. " + formatUploadLimit(maxBytes) + ")"
+                : " (sin límite de tamaño)";
+        return "JPG, JPEG, PNG, WEBP, GIF, MP3, WAV, OGG, M4A, MP4, WEBM, PDF o TXT" + limitPart;
+    }
+
+    function getFileExtension(filename) {
+        const name = String(filename || "").trim().toLowerCase();
+        const dotIdx = name.lastIndexOf(".");
+        return dotIdx >= 0 ? name.slice(dotIdx) : "";
+    }
+
+    function validateMediaFile(file) {
+        if (!file || !file.name) {
+            return "Selecciona o arrastra un archivo multimedia válido.";
+        }
+        const ext = getFileExtension(file.name);
+        if (MEDIA_ALLOWED_EXTENSIONS.indexOf(ext) === -1) {
+            return (
+                "Tipo de archivo no permitido. Usa imágenes (JPG, JPEG, PNG, WEBP, GIF), " +
+                "audio (MP3, WAV, OGG, M4A), video (MP4, WEBM), PDF o TXT."
+            );
+        }
+        const normType = String(file.type || "").split(";")[0].trim().toLowerCase();
+        if (
+            normType &&
+            normType !== "application/octet-stream" &&
+            MEDIA_ALLOWED_MIME_TYPES.indexOf(normType) === -1
+        ) {
+            return (
+                "Formato MIME no permitido (" + normType + "). Usa JPG, JPEG, PNG, WEBP, GIF, " +
+                "audio, video, PDF o TXT."
+            );
+        }
+        if (typeof file.size === "number" && file.size <= 0) {
+            return "El archivo está vacío.";
+        }
+        const maxBytes = getMediaMaxUploadBytes();
+        if (maxBytes > 0 && typeof file.size === "number" && file.size > maxBytes) {
+            return "El archivo supera el límite permitido (" + formatUploadLimit(maxBytes) + ").";
+        }
+        return null;
+    }
+
     function setUploadStatus(container, message, tone) {
         const statusEl = container && container.querySelector("[data-media-upload-status]");
         if (!statusEl) return;
+        statusEl.innerHTML = "";
+        statusEl._progressRefs = null;
         if (!message) {
             statusEl.textContent = "";
-            statusEl.classList.add("hidden");
+            statusEl.className = "hidden text-[10px] font-bold";
             return;
         }
         statusEl.textContent = message;
@@ -826,25 +973,430 @@
         );
     }
 
-    async function uploadLocalMediaFile(file) {
+    function setUploadProgress(container, opts) {
+        const statusEl = container && container.querySelector("[data-media-upload-status]");
+        if (!statusEl) return;
+        const filename = (opts && opts.filename) || "Archivo";
+        const loaded = Math.max(0, Number(opts && opts.loaded) || 0);
+        const total = Math.max(0, Number(opts && opts.total) || 0);
+        const rawPercent = total > 0 ? (loaded / total) * 100 : (Number(opts && opts.percent) || 0);
+        const percent = Math.max(0, Math.min(100, Math.round(rawPercent)));
+        const phase = (opts && opts.phase) || "uploading";
+        const fileIndex = Number(opts && opts.fileIndex) || 1;
+        const fileTotal = Number(opts && opts.fileTotal) || 1;
+        const chunked = Boolean(opts && opts.chunked);
+        const onCancel = opts && typeof opts.onCancel === "function" ? opts.onCancel : null;
+
+        let refs = statusEl._progressRefs;
+        if (!refs || !statusEl.contains(refs.wrap)) {
+            statusEl.innerHTML = "";
+            statusEl.className = "text-[10px] font-bold text-neutral-700";
+
+            const wrap = document.createElement("div");
+            wrap.className = "rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 space-y-1.5";
+
+            const topRow = document.createElement("div");
+            topRow.className = "flex items-center justify-between gap-2";
+
+            const titleWrap = document.createElement("div");
+            titleWrap.className = "flex items-center gap-1.5 min-w-0";
+
+            const spinner = document.createElement("i");
+            spinner.className = "fa-solid fa-spinner fa-spin text-loyola shrink-0";
+
+            const labelEl = document.createElement("span");
+            labelEl.className = "truncate text-neutral-800";
+
+            titleWrap.appendChild(spinner);
+            titleWrap.appendChild(labelEl);
+
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.className = "text-[10px] font-bold text-red-700 hover:underline shrink-0";
+            cancelBtn.textContent = "Cancelar";
+
+            topRow.appendChild(titleWrap);
+            topRow.appendChild(cancelBtn);
+
+            const barTrack = document.createElement("div");
+            barTrack.className = "w-full h-1.5 bg-neutral-200 rounded-full overflow-hidden";
+
+            const barFill = document.createElement("div");
+            barFill.className = "h-full bg-loyola rounded-full transition-all duration-150";
+            barFill.style.width = "0%";
+            barTrack.appendChild(barFill);
+
+            const bottomRow = document.createElement("div");
+            bottomRow.className = "flex items-center justify-between gap-2 text-[10px] font-medium text-neutral-500";
+
+            const detailEl = document.createElement("span");
+            const percentEl = document.createElement("span");
+            percentEl.className = "font-bold text-neutral-700 tabular-nums";
+
+            bottomRow.appendChild(detailEl);
+            bottomRow.appendChild(percentEl);
+
+            wrap.appendChild(topRow);
+            wrap.appendChild(barTrack);
+            wrap.appendChild(bottomRow);
+            statusEl.appendChild(wrap);
+
+            refs = {
+                wrap: wrap,
+                labelEl: labelEl,
+                cancelBtn: cancelBtn,
+                barFill: barFill,
+                detailEl: detailEl,
+                percentEl: percentEl,
+                onCancel: null,
+            };
+            cancelBtn.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (typeof refs.onCancel === "function") {
+                    cancelBtn.disabled = true;
+                    cancelBtn.textContent = "Cancelando...";
+                    refs.onCancel();
+                }
+            });
+            statusEl._progressRefs = refs;
+        }
+
+        refs.onCancel = onCancel;
+        const prefix = fileTotal > 1 ? "(" + fileIndex + "/" + fileTotal + ") " : "";
+        const phaseText =
+            phase === "finalizing"
+                ? "Ensamblando archivo en el servidor..."
+                : "Subiendo " + filename;
+        refs.labelEl.textContent = prefix + phaseText;
+        refs.barFill.style.width = percent + "%";
+        const modeTag = chunked ? " · Carga por fragmentos" : "";
+        refs.detailEl.textContent =
+            (total > 0 ? formatBytes(loaded) + " / " + formatBytes(total) : formatBytes(loaded)) + modeTag;
+        refs.percentEl.textContent = percent + "%";
+        if (phase === "finalizing" || !onCancel) {
+            refs.cancelBtn.classList.add("hidden");
+        } else {
+            refs.cancelBtn.classList.remove("hidden");
+            refs.cancelBtn.disabled = false;
+            refs.cancelBtn.textContent = "Cancelar";
+        }
+    }
+
+    function createUploadController() {
+        return {
+            aborted: false,
+            activeXhr: null,
+            uploadId: null,
+            abort: function () {
+                this.aborted = true;
+                if (this.activeXhr) {
+                    try {
+                        this.activeXhr.abort();
+                    } catch (_) {
+                        // Ignore abort errors on already-settled XHR
+                    }
+                }
+            },
+        };
+    }
+
+    function makeAbortError() {
+        const err = new Error("Carga cancelada.");
+        err.isAbort = true;
+        return err;
+    }
+
+    function xhrPost(url, options) {
+        const opts = options || {};
+        const controller = opts.controller || null;
+        return new Promise(function (resolve, reject) {
+            if (controller && controller.aborted) {
+                reject(makeAbortError());
+                return;
+            }
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", url, true);
+            const csrfToken = getCookie("csrftoken");
+            if (csrfToken) {
+                xhr.setRequestHeader("X-CSRFToken", csrfToken);
+            }
+            const headers = opts.headers || {};
+            Object.keys(headers).forEach(function (key) {
+                xhr.setRequestHeader(key, headers[key]);
+            });
+            if (controller) {
+                controller.activeXhr = xhr;
+            }
+            if (typeof opts.onUploadProgress === "function" && xhr.upload) {
+                xhr.upload.addEventListener("progress", function (event) {
+                    if (event.lengthComputable) {
+                        opts.onUploadProgress(event.loaded, event.total);
+                    }
+                });
+            }
+            xhr.addEventListener("load", function () {
+                if (controller && controller.activeXhr === xhr) {
+                    controller.activeXhr = null;
+                }
+                let data = null;
+                try {
+                    data = JSON.parse(xhr.responseText || "null");
+                } catch (_) {
+                    data = null;
+                }
+                resolve({
+                    ok: xhr.status >= 200 && xhr.status < 300,
+                    status: xhr.status,
+                    data: data,
+                });
+            });
+            xhr.addEventListener("error", function () {
+                if (controller && controller.activeXhr === xhr) {
+                    controller.activeXhr = null;
+                }
+                reject(new Error("Error de conexión al subir el archivo multimedia."));
+            });
+            xhr.addEventListener("abort", function () {
+                if (controller && controller.activeXhr === xhr) {
+                    controller.activeXhr = null;
+                }
+                reject(makeAbortError());
+            });
+            xhr.send(opts.body || null);
+        });
+    }
+
+    function sendChunkAbort(chunkUploadUrl, uploadId) {
+        if (!chunkUploadUrl || !uploadId) return;
+        const csrfToken = getCookie("csrftoken");
+        const headers = { "Content-Type": "application/json" };
+        if (csrfToken) {
+            headers["X-CSRFToken"] = csrfToken;
+        }
+        try {
+            fetch(chunkUploadUrl, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: headers,
+                body: JSON.stringify({ action: "abort", upload_id: uploadId }),
+            }).catch(function () {});
+        } catch (_) {
+            // Best-effort cleanup
+        }
+    }
+
+    function waitMs(ms) {
+        return new Promise(function (resolve) {
+            window.setTimeout(resolve, ms);
+        });
+    }
+
+    async function uploadLocalMediaFile(file, options) {
+        const opts = options || {};
+        const onProgress = typeof opts.onProgress === "function" ? opts.onProgress : null;
+        const controller = opts.controller || createUploadController();
+
+        const validationError = validateMediaFile(file);
+        if (validationError) {
+            throw new Error(validationError);
+        }
+
         const uploadUrl = root && root.dataset.mediaUploadUrl;
-        if (!uploadUrl) {
+        const chunkUploadUrl = root && root.dataset.mediaChunkUploadUrl;
+        if (!uploadUrl && !chunkUploadUrl) {
             throw new Error("El endpoint de carga multimedia no está configurado.");
         }
-        const csrfToken = getCookie("csrftoken");
-        const formData = new FormData();
-        formData.append("file", file);
-        const response = await fetch(uploadUrl, {
-            method: "POST",
-            credentials: "same-origin",
-            headers: csrfToken ? { "X-CSRFToken": csrfToken } : {},
-            body: formData,
-        });
-        const result = await response.json().catch(function () { return null; });
-        if (!response.ok || !result || !result.ok) {
-            throw new Error((result && result.error) || "No se pudo subir el archivo multimedia.");
+
+        const chunkBytes = getMediaChunkBytes();
+        const useChunked = Boolean(chunkUploadUrl) && (file.size > chunkBytes || !uploadUrl);
+        state.activeUploads += 1;
+        let activeUploadId = null;
+
+        try {
+            if (!useChunked) {
+                if (onProgress) {
+                    onProgress({
+                        loaded: 0,
+                        total: file.size,
+                        percent: 0,
+                        phase: "uploading",
+                        chunked: false,
+                    });
+                }
+                const formData = new FormData();
+                formData.append("file", file);
+                const res = await xhrPost(uploadUrl, {
+                    body: formData,
+                    controller: controller,
+                    onUploadProgress: function (loaded, total) {
+                        if (onProgress) {
+                            const effectiveTotal = file.size || total || 1;
+                            const cappedLoaded = Math.min(effectiveTotal, loaded);
+                            onProgress({
+                                loaded: cappedLoaded,
+                                total: effectiveTotal,
+                                percent: (cappedLoaded / effectiveTotal) * 100,
+                                phase: "uploading",
+                                chunked: false,
+                            });
+                        }
+                    },
+                });
+                if (!res.ok || !res.data || !res.data.ok) {
+                    throw new Error(
+                        (res.data && res.data.error) ||
+                            (res.status === 413
+                                ? "El servidor rechazó el tamaño del archivo (HTTP 413)."
+                                : "No se pudo subir el archivo multimedia.")
+                    );
+                }
+                return res.data;
+            }
+
+            const totalChunks = Math.max(1, Math.ceil(file.size / chunkBytes));
+            if (onProgress) {
+                onProgress({
+                    loaded: 0,
+                    total: file.size,
+                    percent: 0,
+                    phase: "uploading",
+                    chunked: true,
+                });
+            }
+
+            const initRes = await xhrPost(chunkUploadUrl, {
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    action: "init",
+                    filename: file.name,
+                    size: file.size,
+                    content_type: file.type || "",
+                    total_chunks: totalChunks,
+                }),
+                controller: controller,
+            });
+            if (!initRes.ok || !initRes.data || !initRes.data.ok || !initRes.data.upload_id) {
+                throw new Error(
+                    (initRes.data && initRes.data.error) ||
+                        "No se pudo iniciar la carga por fragmentos."
+                );
+            }
+            activeUploadId = initRes.data.upload_id;
+            controller.uploadId = activeUploadId;
+
+            for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+                if (controller.aborted) {
+                    throw makeAbortError();
+                }
+                const start = chunkIndex * chunkBytes;
+                const end = Math.min(file.size, start + chunkBytes);
+                const chunkLen = end - start;
+                const blobSlice = file.slice(start, end);
+
+                let attempt = 0;
+                let uploadedChunk = false;
+                let lastError = null;
+                while (attempt < 3 && !uploadedChunk) {
+                    attempt += 1;
+                    if (controller.aborted) {
+                        throw makeAbortError();
+                    }
+                    const chunkForm = new FormData();
+                    chunkForm.append("action", "chunk");
+                    chunkForm.append("upload_id", activeUploadId);
+                    chunkForm.append("chunk_index", String(chunkIndex));
+                    chunkForm.append("chunk", blobSlice, file.name);
+
+                    try {
+                        const chunkRes = await xhrPost(chunkUploadUrl, {
+                            body: chunkForm,
+                            controller: controller,
+                            onUploadProgress: function (loaded) {
+                                if (onProgress) {
+                                    const overallLoaded = Math.min(file.size, start + Math.min(chunkLen, loaded));
+                                    onProgress({
+                                        loaded: overallLoaded,
+                                        total: file.size,
+                                        percent: (overallLoaded / file.size) * 100,
+                                        phase: "uploading",
+                                        chunked: true,
+                                    });
+                                }
+                            },
+                        });
+                        if (chunkRes.ok && chunkRes.data && chunkRes.data.ok) {
+                            uploadedChunk = true;
+                            if (onProgress) {
+                                onProgress({
+                                    loaded: end,
+                                    total: file.size,
+                                    percent: (end / file.size) * 100,
+                                    phase: "uploading",
+                                    chunked: true,
+                                });
+                            }
+                        } else {
+                            lastError = new Error(
+                                (chunkRes.data && chunkRes.data.error) ||
+                                    "Error al subir un fragmento del archivo."
+                            );
+                            if (chunkRes.status >= 400 && chunkRes.status < 500) {
+                                throw lastError;
+                            }
+                        }
+                    } catch (err) {
+                        if (err && err.isAbort) {
+                            throw err;
+                        }
+                        lastError = err;
+                        if (attempt >= 3) {
+                            throw lastError;
+                        }
+                    }
+                    if (!uploadedChunk && attempt < 3) {
+                        await waitMs(attempt * 800);
+                    }
+                }
+                if (!uploadedChunk) {
+                    throw lastError || new Error("Error al subir un fragmento del archivo.");
+                }
+            }
+
+            if (onProgress) {
+                onProgress({
+                    loaded: file.size,
+                    total: file.size,
+                    percent: 100,
+                    phase: "finalizing",
+                    chunked: true,
+                });
+            }
+
+            const completeRes = await xhrPost(chunkUploadUrl, {
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    action: "complete",
+                    upload_id: activeUploadId,
+                }),
+                controller: controller,
+            });
+            if (!completeRes.ok || !completeRes.data || !completeRes.data.ok) {
+                throw new Error(
+                    (completeRes.data && completeRes.data.error) ||
+                        "No se pudo completar el ensamblaje del archivo."
+                );
+            }
+            activeUploadId = null;
+            return completeRes.data;
+        } catch (err) {
+            if (activeUploadId) {
+                sendChunkAbort(chunkUploadUrl, activeUploadId);
+            }
+            throw err;
+        } finally {
+            state.activeUploads = Math.max(0, state.activeUploads - 1);
         }
-        return result;
     }
 
     async function handleMediaFilesForTarget(files, dropzone) {
@@ -855,32 +1407,61 @@
         if (scope === "section") {
             const section = dropzone.closest("[data-section]");
             if (!section) return;
-            setUploadStatus(section, "Subiendo archivo(s) multimedia...", "info");
+            if (section._activeUploadController) {
+                section._activeUploadController.abort();
+            }
+            const controller = createUploadController();
+            section._activeUploadController = controller;
             let uploadedCount = 0;
-            for (let i = 0; i < fileList.length; i += 1) {
-                try {
-                    const data = await uploadLocalMediaFile(fileList[i]);
+            try {
+                for (let i = 0; i < fileList.length; i += 1) {
+                    const currentFile = fileList[i];
+                    const data = await uploadLocalMediaFile(currentFile, {
+                        controller: controller,
+                        onProgress: function (info) {
+                            setUploadProgress(section, {
+                                filename: currentFile.name,
+                                loaded: info.loaded,
+                                total: info.total,
+                                percent: info.percent,
+                                phase: info.phase,
+                                chunked: info.chunked,
+                                fileIndex: i + 1,
+                                fileTotal: fileList.length,
+                                onCancel: function () {
+                                    controller.abort();
+                                },
+                            });
+                        },
+                    });
                     addSectionMediaRow(
                         section,
                         data.kind || "document",
                         data.url || "",
-                        data.title || fileList[i].name,
+                        data.title || currentFile.name,
                         data.file_path || ""
                     );
                     uploadedCount += 1;
-                } catch (err) {
-                    setUploadStatus(section, err.message || "Error al subir el archivo.", "error");
-                    return;
+                }
+                setUploadStatus(
+                    section,
+                    uploadedCount === 1
+                        ? "Archivo multimedia cargado correctamente."
+                        : uploadedCount + " archivos multimedia cargados correctamente.",
+                    "success"
+                );
+                markDirtyAndPersist();
+            } catch (err) {
+                if (err && err.isAbort) {
+                    setUploadStatus(section, "Carga cancelada.", "info");
+                } else {
+                    setUploadStatus(section, (err && err.message) || "Error al subir el archivo.", "error");
+                }
+            } finally {
+                if (section._activeUploadController === controller) {
+                    section._activeUploadController = null;
                 }
             }
-            setUploadStatus(
-                section,
-                uploadedCount === 1
-                    ? "Archivo multimedia cargado correctamente."
-                    : uploadedCount + " archivos multimedia cargados correctamente.",
-                "success"
-            );
-            markDirtyAndPersist();
             return;
         }
 
@@ -888,22 +1469,52 @@
             const row = dropzone.closest("[data-section-media-row]");
             const section = dropzone.closest("[data-section]");
             if (!row) return;
-            setUploadStatus(section, "Subiendo archivo...", "info");
+            if (section && section._activeUploadController) {
+                section._activeUploadController.abort();
+            }
+            const controller = createUploadController();
+            if (section) {
+                section._activeUploadController = controller;
+            }
+            const currentFile = fileList[0];
             try {
-                const data = await uploadLocalMediaFile(fileList[0]);
+                const data = await uploadLocalMediaFile(currentFile, {
+                    controller: controller,
+                    onProgress: function (info) {
+                        setUploadProgress(section, {
+                            filename: currentFile.name,
+                            loaded: info.loaded,
+                            total: info.total,
+                            percent: info.percent,
+                            phase: info.phase,
+                            chunked: info.chunked,
+                            onCancel: function () {
+                                controller.abort();
+                            },
+                        });
+                    },
+                });
                 const kindEl = row.querySelector("[data-media-kind]");
                 const urlEl = row.querySelector("[data-media-url]");
                 const titleEl = row.querySelector("[data-media-title]");
                 const fpEl = row.querySelector("[data-media-file-path]");
                 if (kindEl && data.kind) kindEl.value = data.kind;
                 if (urlEl) urlEl.value = data.url || "";
-                if (titleEl && !titleEl.value.trim()) titleEl.value = data.title || fileList[0].name;
+                if (titleEl && !titleEl.value.trim()) titleEl.value = data.title || currentFile.name;
                 if (fpEl) fpEl.value = data.file_path || "";
                 updateSectionMediaRowVisual(row);
-                setUploadStatus(section, "Archivo cargado: " + (data.filename || fileList[0].name), "success");
+                setUploadStatus(section, "Archivo cargado: " + (data.filename || currentFile.name), "success");
                 markDirtyAndPersist();
             } catch (err) {
-                setUploadStatus(section, err.message || "Error al subir el archivo.", "error");
+                if (err && err.isAbort) {
+                    setUploadStatus(section, "Carga cancelada.", "info");
+                } else {
+                    setUploadStatus(section, (err && err.message) || "Error al subir el archivo.", "error");
+                }
+            } finally {
+                if (section && section._activeUploadController === controller) {
+                    section._activeUploadController = null;
+                }
             }
             return;
         }
@@ -911,22 +1522,50 @@
         const card = dropzone.closest("[data-question]");
         if (!card) return;
         setQuestionMediaExpanded(card, true);
-        setUploadStatus(card, "Subiendo archivo multimedia...", "info");
+        if (card._activeUploadController) {
+            card._activeUploadController.abort();
+        }
+        const controller = createUploadController();
+        card._activeUploadController = controller;
+        const currentFile = fileList[0];
         try {
-            const data = await uploadLocalMediaFile(fileList[0]);
+            const data = await uploadLocalMediaFile(currentFile, {
+                controller: controller,
+                onProgress: function (info) {
+                    setUploadProgress(card, {
+                        filename: currentFile.name,
+                        loaded: info.loaded,
+                        total: info.total,
+                        percent: info.percent,
+                        phase: info.phase,
+                        chunked: info.chunked,
+                        onCancel: function () {
+                            controller.abort();
+                        },
+                    });
+                },
+            });
             const kindEl = card.querySelector("[data-media-kind]");
             const urlEl = card.querySelector("[data-media-url]");
             const titleEl = card.querySelector("[data-media-title]");
             const fpEl = card.querySelector("[data-media-file-path]");
             if (kindEl && data.kind) kindEl.value = data.kind;
             if (urlEl) urlEl.value = data.url || "";
-            if (titleEl && !titleEl.value.trim()) titleEl.value = data.title || fileList[0].name;
+            if (titleEl && !titleEl.value.trim()) titleEl.value = data.title || currentFile.name;
             if (fpEl) fpEl.value = data.file_path || "";
             updateQuestionMediaVisual(card);
-            setUploadStatus(card, "Archivo cargado: " + (data.filename || fileList[0].name), "success");
+            setUploadStatus(card, "Archivo cargado: " + (data.filename || currentFile.name), "success");
             markDirtyAndPersist();
         } catch (err) {
-            setUploadStatus(card, err.message || "Error al subir el archivo.", "error");
+            if (err && err.isAbort) {
+                setUploadStatus(card, "Carga cancelada.", "info");
+            } else {
+                setUploadStatus(card, (err && err.message) || "Error al subir el archivo.", "error");
+            }
+        } finally {
+            if (card._activeUploadController === controller) {
+                card._activeUploadController = null;
+            }
         }
     }
 
@@ -1481,9 +2120,9 @@
             '<i class="fa-solid fa-plus"></i> Añadir recurso</button>' +
             "</div>" +
             '<div data-media-dropzone data-dropzone-scope="section" tabindex="0" role="button" class="creator-dropzone rounded-xl px-4 py-4 text-center cursor-pointer">' +
-            '<input type="file" data-media-file-input multiple accept="image/*,audio/*,video/*,.pdf,.txt" class="hidden">' +
+            '<input type="file" data-media-file-input multiple accept="' + MEDIA_ACCEPT_ATTR + '" class="hidden">' +
             '<p class="text-xs font-bold text-neutral-700"><i class="fa-solid fa-cloud-arrow-up text-loyola mr-1.5"></i>Arrastra y suelta archivos multimedia aquí o <span class="text-loyola underline">selecciona desde tu equipo</span></p>' +
-            '<p class="text-[10px] text-neutral-400 mt-0.5">JPG, PNG, WEBP, GIF, MP3, WAV, OGG, MP4, WEBM, PDF o TXT (máx. 10 MB)</p>' +
+            '<p class="text-[10px] text-neutral-400 mt-0.5">' + escapeHtml(mediaUploadHintText()) + '</p>' +
             "</div>" +
             '<div data-media-upload-status class="hidden text-[10px] font-bold"></div>' +
             '<div data-section-media-list class="space-y-2"></div>' +
@@ -1509,7 +2148,7 @@
         const safeFilePath = filePath || "";
         const row = elementFromHtml(
             '<div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-neutral-50 border border-neutral-200 rounded-lg p-2" data-section-media-row data-media-dropzone data-dropzone-scope="section-row">' +
-            '<input type="file" data-media-file-input accept="image/*,audio/*,video/*,.pdf,.txt" class="hidden">' +
+            '<input type="file" data-media-file-input accept="' + MEDIA_ACCEPT_ATTR + '" class="hidden">' +
             '<input data-media-file-path type="hidden" value="' + escapeHtml(safeFilePath) + '">' +
             '<select data-media-kind class="sm:col-span-2 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
             '<option value="imagen">Imagen</option>' +
@@ -1717,9 +2356,9 @@
             "</div>" +
             '<div data-question-media-panel class="hidden space-y-2 bg-white border border-neutral-200 rounded-xl p-3">' +
             '<div data-media-dropzone data-dropzone-scope="question" tabindex="0" role="button" class="creator-dropzone rounded-lg px-3 py-3 text-center cursor-pointer">' +
-            '<input type="file" data-media-file-input accept="image/*,audio/*,video/*,.pdf,.txt" class="hidden">' +
+            '<input type="file" data-media-file-input accept="' + MEDIA_ACCEPT_ATTR + '" class="hidden">' +
             '<p class="text-[11px] font-bold text-neutral-700"><i class="fa-solid fa-cloud-arrow-up text-loyola mr-1.5"></i>Arrastra y suelta un archivo multimedia aquí o <span class="text-loyola underline">selecciona desde tu equipo</span></p>' +
-            '<p class="text-[10px] text-neutral-400 mt-0.5">JPG, PNG, WEBP, GIF, MP3, WAV, OGG, MP4, WEBM, PDF o TXT (máx. 10 MB)</p>' +
+            '<p class="text-[10px] text-neutral-400 mt-0.5">' + escapeHtml(mediaUploadHintText()) + '</p>' +
             "</div>" +
             '<div data-media-upload-status class="hidden text-[10px] font-bold"></div>' +
             '<div data-media-file-chip class="hidden flex items-center justify-between gap-2 bg-neutral-50 border border-neutral-200 rounded-lg px-2.5 py-1.5 text-[11px]">' +
