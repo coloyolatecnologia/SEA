@@ -1498,6 +1498,7 @@ def _questions_from_formset(formset):
 def _monitor_payload(exam):
     now = timezone.now()
     total_questions = exam.questions.count()
+    roster_count = exam.roster_entries.count()
     submissions = (
         Submission.objects.filter(exam=exam)
         .select_related("student")
@@ -1509,15 +1510,23 @@ def _monitor_payload(exam):
         started_at = submission.started_at
         reference_end = submission.submitted_at or now
         elapsed_seconds = max(0, int((reference_end - started_at).total_seconds())) if started_at else 0
+        final_score_val = (
+            str(submission.final_score)
+            if submission.final_score is not None
+            else None
+        )
         rows.append(
             {
                 "id": submission.pk,
                 "student": submission.student.full_name,
                 "id_number": submission.student.id_number_display,
+                "grade": (submission.student.grade or "").strip(),
+                "section": (submission.student.section or "").strip(),
                 "status": submission.status,
                 "status_label": submission.get_status_display(),
                 "is_late": submission.is_late,
                 "ready_to_grade": submission.status == SubmissionStatus.SUBMITTED,
+                "final_score": final_score_val,
                 "started_at": started_at.isoformat() if started_at else None,
                 "submitted_at": submission.submitted_at.isoformat() if submission.submitted_at else None,
                 "elapsed_seconds": elapsed_seconds,
@@ -1539,9 +1548,122 @@ def _monitor_payload(exam):
         "updated_at": now.isoformat(),
         "total_questions": total_questions,
         "counts": {
+            "roster": roster_count,
+            "total": len(rows),
             "in_progress": sum(1 for row in rows if row["status"] == SubmissionStatus.IN_PROGRESS),
             "submitted": sum(1 for row in rows if row["status"] == SubmissionStatus.SUBMITTED),
             "graded": sum(1 for row in rows if row["status"] == SubmissionStatus.GRADED),
+        },
+        "submissions": rows,
+    }
+
+
+def _dashboard_monitor_rows(exams):
+    submissions = (
+        Submission.objects.filter(exam__in=exams)
+        .select_related("student", "exam")
+        .order_by("-last_activity_at", "-submitted_at", "-started_at")
+    )
+    rows = []
+    for submission in submissions:
+        student = submission.student
+        grade_val = (submission.exam.grade or student.grade or "").strip()
+        section_val = (submission.exam.section or student.section or "").strip()
+        if submission.status == SubmissionStatus.IN_PROGRESS:
+            status_code = "IN_PROGRESS"
+            status_label = "En curso"
+        elif submission.status == SubmissionStatus.GRADED:
+            status_code = "GRADED"
+            status_label = "Calificada"
+        else:
+            status_code = "PENDING"
+            status_label = "Entregada"
+        score_val = (
+            float(submission.final_score)
+            if submission.final_score is not None
+            else None
+        )
+        score_es = (
+            format_spanish_score(submission.final_score)
+            if submission.final_score is not None
+            else None
+        )
+        rows.append(
+            {
+                "id": submission.pk,
+                "exam_id": submission.exam_id,
+                "exam_title": submission.exam.title,
+                "name": f"{student.first_name} {student.last_name}".strip(),
+                "id_card": format_id_number(student.id_number),
+                "grade": grade_val,
+                "section": section_val,
+                "status": submission.status,
+                "status_code": status_code,
+                "status_label": status_label,
+                "is_late": submission.is_late,
+                "score": score_val,
+                "score_es": score_es,
+                "started_at": submission.started_at.isoformat() if submission.started_at else None,
+                "submitted_at": submission.submitted_at.isoformat() if submission.submitted_at else None,
+                "last_activity_at": (
+                    submission.last_activity_at.isoformat()
+                    if submission.last_activity_at
+                    else None
+                ),
+                "detail_url": reverse(
+                    "assessments:submission_grade",
+                    args=[submission.exam_id, submission.pk],
+                ),
+            }
+        )
+    return rows
+
+
+def _educator_monitor_payload(educator, *, grade_filter="", section_filter=""):
+    now = timezone.now()
+    exams_qs = _annotated_exams(Exam.objects.filter(creator=educator))
+    grade_clean = (grade_filter or "").strip()
+    section_clean = (section_filter or "").strip()
+    if grade_clean and grade_clean.upper() != "ALL":
+        exams_qs = exams_qs.filter(grade=grade_clean)
+    if section_clean and section_clean.upper() != "ALL":
+        exams_qs = exams_qs.filter(section=section_clean)
+
+    exams = list(exams_qs.order_by("-created_at"))
+    active_exams = [exam for exam in exams if exam.is_active]
+    rows = _dashboard_monitor_rows(exams)
+
+    students_qs = Student.objects.filter(is_archived=False)
+    assigned_groups = list(
+        educator.academic_groups.values_list("grade", "section")
+    )
+    if grade_clean and grade_clean.upper() != "ALL":
+        students_qs = students_qs.filter(grade=grade_clean)
+        if section_clean and section_clean.upper() != "ALL":
+            students_qs = students_qs.filter(section=section_clean)
+    elif assigned_groups:
+        group_q = Q()
+        for grp_grade, grp_section in assigned_groups:
+            group_q |= Q(grade=grp_grade, section=grp_section)
+        students_qs = students_qs.filter(group_q)
+    student_count = students_qs.count()
+
+    in_progress_count = sum(1 for row in rows if row["status"] == SubmissionStatus.IN_PROGRESS)
+    submitted_only_count = sum(1 for row in rows if row["status"] == SubmissionStatus.SUBMITTED)
+    graded_count = sum(1 for row in rows if row["status"] == SubmissionStatus.GRADED)
+    delivered_count = submitted_only_count + graded_count
+
+    return {
+        "ok": True,
+        "updated_at": now.isoformat(),
+        "counts": {
+            "in_progress": in_progress_count,
+            "submitted": delivered_count,
+            "pending_grading": submitted_only_count,
+            "graded": graded_count,
+            "total": len(rows),
+            "student_count": student_count,
+            "active_duration_minutes": active_exams[0].duration_minutes if active_exams else 0,
         },
         "submissions": rows,
     }
@@ -2060,6 +2182,11 @@ def _educator_dashboard_context(request, *, edit_exam=None):
             len(sections) for sections in sections_by_year.values()
         ),
         "grading_submissions": _grading_submissions(exams),
+        "monitor_submissions": _dashboard_monitor_rows(exams),
+        "monitor_submitted_count": sum(
+            exam.submitted_count + exam.graded_count for exam in exams
+        ),
+        "monitor_api_url": reverse("assessments:educator_monitor_api"),
         "available_subjects": available_subjects,
         "educator_subjects": assigned_subjects,
         "educator_subject_summary": educator_subject_summary,
@@ -4178,6 +4305,20 @@ def media_delete(request, pk):
     else:
         messages.success(request, "Material multimedia eliminado.")
     return redirect("assessments:exam_detail", pk=media.exam_id)
+
+
+@role_required(UserRole.EDUCATOR)
+def educator_monitor_api(request):
+    grade_filter = request.GET.get("grade", "").strip()
+    section_filter = request.GET.get("section", "").strip()
+    payload = _educator_monitor_payload(
+        request.user,
+        grade_filter=grade_filter,
+        section_filter=section_filter,
+    )
+    response = JsonResponse(payload)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @role_required(UserRole.EDUCATOR)

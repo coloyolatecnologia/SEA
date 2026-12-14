@@ -78,22 +78,50 @@
         app.querySelectorAll(".choice-list input[type='radio']").forEach((input) => {
             if (input.dataset.deselectBound === "1") return;
             input.dataset.deselectBound = "1";
-            let wasChecked = false;
-            const remember = () => { wasChecked = input.checked; };
-            input.addEventListener("pointerdown", remember);
-            input.addEventListener("keydown", remember);
-            input.closest("label")?.addEventListener("pointerdown", remember);
-            const toggle = (event) => {
-                if (wasChecked) {
-                    event.preventDefault();
-                    input.checked = false;
-                    wasChecked = false;
-                    input.dispatchEvent(new Event("change", { bubbles: true }));
-                } else {
-                    wasChecked = input.checked;
-                }
+
+            const label = input.closest("label");
+            const rememberState = () => {
+                input.dataset.wasChecked = input.checked ? "1" : "0";
             };
-            input.addEventListener("click", toggle);
+            const clearRadio = () => {
+                input.dataset.wasChecked = "0";
+                input.checked = false;
+                input.dispatchEvent(new Event("change", { bubbles: true }));
+            };
+
+            input.addEventListener("pointerdown", rememberState);
+            input.addEventListener("mousedown", rememberState);
+            if (label) {
+                label.addEventListener("pointerdown", rememberState);
+                label.addEventListener("mousedown", rememberState);
+                label.addEventListener("click", (event) => {
+                    if (event.target === input) return;
+                    if (input.disabled) return;
+                    if (input.dataset.wasChecked === "1") {
+                        event.preventDefault();
+                        clearRadio();
+                    }
+                });
+            }
+
+            input.addEventListener("click", () => {
+                if (input.disabled) return;
+                if (input.dataset.wasChecked === "1") {
+                    // Do NOT call event.preventDefault() on a radio click:
+                    // canceled activation restores pre-click checked=true per HTML spec.
+                    clearRadio();
+                } else {
+                    input.dataset.wasChecked = "0";
+                }
+            });
+
+            input.addEventListener("keydown", (event) => {
+                if (input.disabled) return;
+                if ((event.key === " " || event.code === "Space") && input.checked) {
+                    event.preventDefault();
+                    clearRadio();
+                }
+            });
         });
     };
 
@@ -548,7 +576,9 @@
     initLettersOnlyInputs();
     initRadioDeselect();
     if (restoredLocalDraft) {
+        dirty = true;
         setStatus("Respuestas recuperadas del almacenamiento local", "saved");
+        scheduleSave(500);
     }
 
 

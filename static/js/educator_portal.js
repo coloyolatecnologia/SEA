@@ -9,12 +9,18 @@
         stats: "Estadísticas"
     };
     var SUBTABS = ["list", "monitor", "grading", "sections"];
+    var DASHBOARD_MONITOR_POLL_MS = 30000;
     var gradingState = { subPage: 1, selected: -1, qPage: 1, perPage: 15 };
     var historyState = { grade: "ALL", section: "ALL" };
     var activeSummaryFilter = null;
     var modalRosterGrade = "";
     var modalRosterSection = "";
     var rosterOriginalHtml = null;
+    var currentTopView = "home";
+    var currentEvalSubtab = "list";
+    var dashboardMonitorTimer = null;
+    var dashboardMonitorLoading = false;
+    var dashboardMonitorAbort = null;
 
     function byId(id) {
         return id ? document.getElementById(id) : null;
@@ -39,6 +45,7 @@
 
     function switchTopView(name, skipHistoryPush) {
         var view = VIEWS.indexOf(name) >= 0 ? name : "home";
+        currentTopView = view;
         document.body.classList.remove("student-mode");
         document.querySelectorAll(".view-section").forEach(function (section) {
             section.classList.toggle("active", section.id === "view-" + view);
@@ -79,6 +86,7 @@
                 }
             }
         }
+        syncDashboardMonitorLifecycle();
     }
 
     function applyEducatorUrlState(targetUrlObj) {
@@ -572,9 +580,211 @@
             row.classList.toggle("hidden", !matches);
             if (matches) visible += 1;
         });
+        var serverEmpty = byId("monitor-server-empty");
+        if (serverEmpty) {
+            serverEmpty.classList.toggle("hidden", rows.length > 0);
+        }
         var emptyRow = byId("monitor-filtered-empty");
         if (emptyRow) {
             emptyRow.classList.toggle("hidden", !(rows.length > 0 && visible === 0));
+        }
+    }
+
+    function isDashboardMonitorActive() {
+        var evalSection = byId("view-evaluations");
+        var monitorView = byId("eval-subview-monitor");
+        if (!evalSection || !monitorView || document.hidden) return false;
+        return (
+            currentTopView === "evaluations" &&
+            currentEvalSubtab === "monitor" &&
+            evalSection.classList.contains("active") &&
+            !monitorView.classList.contains("hidden")
+        );
+    }
+
+    function setDashboardMonitorText(el, value) {
+        var next = value == null ? "" : String(value);
+        if (el && el.textContent !== next) {
+            el.textContent = next;
+        }
+    }
+
+    function buildOrUpdateDashboardMonitorRow(row, item) {
+        row.className = "monitor-submission-row";
+        row.setAttribute("data-monitor-sub-id", String(item.id));
+        row.setAttribute("data-grade", item.grade || "");
+        row.setAttribute("data-section", item.section || "");
+
+        if (row.children.length !== 3) {
+            row.innerHTML = "";
+            var tdStudent = document.createElement("td");
+            tdStudent.className = "px-5 py-3 font-bold text-neutral-900";
+            var tdStatus = document.createElement("td");
+            tdStatus.className = "px-5 py-3 text-neutral-700 font-semibold";
+            var tdScore = document.createElement("td");
+            tdScore.className = "px-5 py-3 font-bold";
+            row.append(tdStudent, tdStatus, tdScore);
+        }
+
+        var cells = row.children;
+        var studentSig = (item.name || "") + "|" + (item.grade || "") + "|" + (item.section || "") + "|" + (item.exam_title || "");
+        if (cells[0].getAttribute("data-sig") !== studentSig) {
+            cells[0].setAttribute("data-sig", studentSig);
+            cells[0].innerHTML = "";
+            cells[0].appendChild(document.createTextNode((item.name || "") + " "));
+            var meta = document.createElement("span");
+            meta.className = "text-[10px] font-normal text-neutral-500";
+            meta.textContent = "· " + (item.grade || "") + " - Sec. " + (item.section || "") + " · " + (item.exam_title || "");
+            cells[0].appendChild(meta);
+        }
+
+        var statusText = (item.status_label || item.status_code || "Entregada") + (item.is_late ? " · Tardío" : "");
+        setDashboardMonitorText(cells[1], statusText);
+
+        var scoreSig = item.score_es != null ? ("s:" + item.score_es) : ("st:" + (item.status || ""));
+        if (cells[2].getAttribute("data-sig") !== scoreSig) {
+            cells[2].setAttribute("data-sig", scoreSig);
+            cells[2].innerHTML = "";
+            if (item.score_es != null) {
+                cells[2].textContent = item.score_es + " / 20";
+            } else {
+                var span = document.createElement("span");
+                span.className = item.status === "in_progress" ? "text-neutral-400 font-semibold" : "text-neutral-500 font-semibold";
+                span.textContent = item.status === "in_progress" ? "En curso" : "Pendiente";
+                cells[2].appendChild(span);
+            }
+        }
+    }
+
+    function applyDashboardMonitorPayload(payload) {
+        if (!payload || !payload.ok) return;
+        var monitorView = byId("eval-subview-monitor");
+        var tbody = byId("monitor-submissions-tbody");
+        if (!monitorView || !tbody) return;
+
+        var mainEl = byId("main-content");
+        var scrollWrap = tbody.closest(".loyola-roster-scroll");
+        var mainScrollTop = mainEl ? mainEl.scrollTop : 0;
+        var tableScrollTop = scrollWrap ? scrollWrap.scrollTop : 0;
+        var tableScrollLeft = scrollWrap ? scrollWrap.scrollLeft : 0;
+
+        var counts = payload.counts || {};
+        var inProgEl = monitorView.querySelector('[data-dashboard-monitor-count="in_progress"]');
+        if (inProgEl && counts.in_progress !== undefined && counts.student_count !== undefined) {
+            setDashboardMonitorText(inProgEl, counts.in_progress + " / " + counts.student_count);
+        }
+        var subEl = monitorView.querySelector('[data-dashboard-monitor-count="submitted"]');
+        if (subEl && counts.submitted !== undefined) {
+            setDashboardMonitorText(subEl, counts.submitted);
+        }
+        var durEl = monitorView.querySelector('[data-dashboard-monitor-count="duration"]');
+        if (durEl && counts.active_duration_minutes !== undefined) {
+            setDashboardMonitorText(durEl, counts.active_duration_minutes + " min");
+        }
+        var updatedEl = monitorView.querySelector("[data-dashboard-monitor-updated]");
+        if (updatedEl && payload.updated_at) {
+            var dt = new Date(payload.updated_at);
+            setDashboardMonitorText(updatedEl, Number.isNaN(dt.getTime()) ? payload.updated_at : dt.toLocaleTimeString());
+        }
+
+        var items = Array.isArray(payload.submissions) ? payload.submissions : [];
+        var existingById = new Map();
+        Array.prototype.slice.call(tbody.querySelectorAll(".monitor-submission-row")).forEach(function (row) {
+            var id = row.getAttribute("data-monitor-sub-id");
+            if (id) existingById.set(id, row);
+            else row.remove();
+        });
+
+        var anchor = byId("monitor-server-empty") || byId("monitor-filtered-empty") || null;
+        var desired = [];
+        items.forEach(function (item) {
+            var key = String(item.id);
+            var row = existingById.get(key);
+            if (!row) {
+                row = document.createElement("tr");
+            }
+            buildOrUpdateDashboardMonitorRow(row, item);
+            desired.push(row);
+            existingById.delete(key);
+        });
+
+        existingById.forEach(function (stale) {
+            stale.remove();
+        });
+
+        desired.forEach(function (row, idx) {
+            var current = tbody.children[idx];
+            if (current !== row) {
+                tbody.insertBefore(row, current || anchor);
+            }
+        });
+
+        renderMonitorRows();
+
+        if (mainEl && mainEl.scrollTop !== mainScrollTop) mainEl.scrollTop = mainScrollTop;
+        if (scrollWrap) {
+            if (scrollWrap.scrollTop !== tableScrollTop) scrollWrap.scrollTop = tableScrollTop;
+            if (scrollWrap.scrollLeft !== tableScrollLeft) scrollWrap.scrollLeft = tableScrollLeft;
+        }
+    }
+
+    async function fetchDashboardMonitor() {
+        var monitorView = byId("eval-subview-monitor");
+        var baseUrl = monitorView && monitorView.getAttribute("data-monitor-url");
+        if (!baseUrl || dashboardMonitorLoading || !isDashboardMonitorActive()) return;
+
+        var params = new URLSearchParams();
+        if (historyState.grade && historyState.grade !== "ALL") params.set("grade", historyState.grade);
+        if (historyState.section && historyState.section !== "ALL") params.set("section", historyState.section);
+        var url = baseUrl + (params.toString() ? ("?" + params.toString()) : "");
+
+        dashboardMonitorLoading = true;
+        var controller = typeof AbortController === "function" ? new AbortController() : null;
+        dashboardMonitorAbort = controller;
+        try {
+            var response = await fetch(url, {
+                headers: { Accept: "application/json" },
+                credentials: "same-origin",
+                cache: "no-store",
+                signal: controller ? controller.signal : undefined
+            });
+            if (response.ok && isDashboardMonitorActive()) {
+                applyDashboardMonitorPayload(await response.json());
+            }
+        } catch (_) {
+            // Preserve current UI state on transient errors or abort
+        } finally {
+            if (dashboardMonitorAbort === controller) {
+                dashboardMonitorAbort = null;
+            }
+            dashboardMonitorLoading = false;
+        }
+    }
+
+    function stopDashboardMonitorPolling() {
+        if (dashboardMonitorTimer !== null) {
+            window.clearInterval(dashboardMonitorTimer);
+            dashboardMonitorTimer = null;
+        }
+        if (dashboardMonitorAbort) {
+            try { dashboardMonitorAbort.abort(); } catch (_) {}
+            dashboardMonitorAbort = null;
+        }
+        dashboardMonitorLoading = false;
+    }
+
+    function startDashboardMonitorPolling() {
+        stopDashboardMonitorPolling();
+        if (!isDashboardMonitorActive()) return;
+        fetchDashboardMonitor();
+        dashboardMonitorTimer = window.setInterval(fetchDashboardMonitor, DASHBOARD_MONITOR_POLL_MS);
+    }
+
+    function syncDashboardMonitorLifecycle() {
+        if (isDashboardMonitorActive()) {
+            startDashboardMonitorPolling();
+        } else {
+            stopDashboardMonitorPolling();
         }
     }
 
@@ -626,6 +836,9 @@
         renderHistoryRows();
         gradingState.subPage = 1;
         renderGradingRows();
+        if (isDashboardMonitorActive()) {
+            fetchDashboardMonitor();
+        }
 
         if (syncUrl && window.history && typeof window.history.replaceState === "function") {
             var urlParams = new URLSearchParams(window.location.search);
@@ -684,6 +897,7 @@
 
     function switchEvalSubtab(subtab) {
         var active = SUBTABS.indexOf(subtab) >= 0 ? subtab : "list";
+        currentEvalSubtab = active;
         SUBTABS.forEach(function (tab) {
             var view = byId("eval-subview-" + tab);
             if (view) view.classList.toggle("hidden", tab !== active);
@@ -701,6 +915,7 @@
         if (active === "monitor") renderMonitorRows();
         if (active === "grading") renderGradingRows();
         if (active === "sections") renderSectionTiles();
+        syncDashboardMonitorLifecycle();
     }
 
     function openCalendarDayModal(button) {
@@ -2109,6 +2324,10 @@
             }
         } catch (_) {}
     });
+
+    document.addEventListener("visibilitychange", syncDashboardMonitorLifecycle);
+    window.addEventListener("pagehide", stopDashboardMonitorPolling);
+    window.addEventListener("beforeunload", stopDashboardMonitorPolling);
 
     document.addEventListener("click", function (event) {
         if (!event.target || !event.target.closest) return;

@@ -55,6 +55,8 @@ def _sanitize_fill_text(value):
 
 
 def _normalize_answer_value(question, raw_value):
+    if raw_value is None:
+        return None
     if not isinstance(raw_value, (str, list, tuple, dict)):
         raise InvalidAnswer("Las respuestas deben ser valores de texto o listas.")
 

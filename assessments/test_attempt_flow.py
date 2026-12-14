@@ -863,3 +863,82 @@ class AttemptFlowTests(TestCase):
         self.assertNotIn("window.alert(", student_js)
         self.assertIn("showValidationAlert(", student_js)
         self.assertIn("window.loyolaAlert", app_js)
+
+    def test_seleccion_simple_unselect_clears_stored_answer_and_answered_count(self):
+        from django.conf import settings
+
+        q_simple = Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.MULTIPLE_CHOICE,
+            prompt_content="¿Cuál es la capital de Venezuela?",
+            max_points=Decimal("4.00"),
+            correct_answer_payload={
+                "ui_type": "simple",
+                "options": [
+                    {"key": "A", "text": "Caracas"},
+                    {"key": "B", "text": "Valencia"},
+                    {"key": "C", "text": "Mérida"},
+                ],
+                "answer": "A",
+            },
+            order_index=2,
+        )
+        self.start_attempt()
+
+        # 1) Select option A -> saved in DB and counted as answered
+        resp_a = self.client.post(
+            self.heartbeat_url,
+            data=json.dumps({"answers": {str(q_simple.pk): "A"}}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_a.status_code, 200)
+        ans = StudentAnswer.objects.get(submission__exam=self.exam, question=q_simple)
+        self.assertEqual(ans.student_response_payload, {"value": "A"})
+        take_a = self.client.get(self.take_url)
+        self.assertEqual(take_a.context["answered_count"], 1)
+
+        # 2) Switch to option B -> updated in DB
+        resp_b = self.client.post(
+            self.heartbeat_url,
+            data=json.dumps({"answers": {str(q_simple.pk): "B"}}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_b.status_code, 200)
+        ans.refresh_from_db()
+        self.assertEqual(ans.student_response_payload, {"value": "B"})
+
+        # 3) Clear/unselect option B -> deletes stored answer & resets answered_count to 0
+        resp_clear = self.client.post(
+            self.heartbeat_url,
+            data=json.dumps({"answers": {str(q_simple.pk): ""}}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_clear.status_code, 200)
+        self.assertFalse(
+            StudentAnswer.objects.filter(submission__exam=self.exam, question=q_simple).exists()
+        )
+        take_cleared = self.client.get(self.take_url)
+        self.assertEqual(take_cleared.context["answered_count"], 0)
+        self.assertNotContains(take_cleared, 'value="B"\n                                            checked')
+
+        # 4) Null payload also clears cleanly without 400 error
+        self.client.post(
+            self.heartbeat_url,
+            data=json.dumps({"answers": {str(q_simple.pk): "C"}}),
+            content_type="application/json",
+        )
+        resp_null = self.client.post(
+            self.heartbeat_url,
+            data=json.dumps({"answers": {str(q_simple.pk): None}}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_null.status_code, 200)
+        self.assertFalse(
+            StudentAnswer.objects.filter(submission__exam=self.exam, question=q_simple).exists()
+        )
+
+        # 5) Verify client JS toggle handles label, input, and Space without reverting via preventDefault on input click
+        student_js = (settings.BASE_DIR / "static" / "js" / "student_exam.js").read_text(encoding="utf-8")
+        self.assertIn("input.dataset.wasChecked", student_js)
+        self.assertIn("clearRadio", student_js)
+        self.assertIn("Do NOT call event.preventDefault() on a radio click", student_js)

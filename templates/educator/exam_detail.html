@@ -129,10 +129,10 @@
         </div>
 
         <div class="lg:col-span-7 grid grid-cols-2 gap-3">
-            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Nómina</p><p class="text-2xl font-black text-neutral-900 mt-1">{{ roster_count }}</p></div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En curso</p><p class="text-2xl font-black text-loyola mt-1">{{ in_progress_count }}</p></div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Por calificar</p><p class="text-2xl font-black text-neutral-900 mt-1">{{ submitted_count }}</p></div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Calificados</p><p class="text-2xl font-black text-neutral-900 mt-1">{{ graded_count }}</p></div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Nómina</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="roster">{{ roster_count }}</p></div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En curso</p><p class="text-2xl font-black text-loyola mt-1" data-monitor-count="in_progress">{{ in_progress_count }}</p></div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Por calificar</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="submitted">{{ submitted_count }}</p></div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Calificados</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="graded">{{ graded_count }}</p></div>
         </div>
     </div>
 
@@ -150,9 +150,9 @@
                 <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
                     <tr><th class="px-4 py-2.5 font-bold">Estudiante</th><th class="px-3 py-2.5 font-bold">Estado</th><th class="px-3 py-2.5 font-bold">Inicio</th><th class="px-3 py-2.5 font-bold">Entrega</th><th class="px-3 py-2.5 font-bold">Nota</th><th class="px-4 py-2.5 font-bold text-right">Acciones</th></tr>
                 </thead>
-                <tbody class="divide-y divide-neutral-100">
+                <tbody class="divide-y divide-neutral-100" data-list-submissions-body>
                     {% for submission in submissions %}
-                        <tr class="hover:bg-neutral-50/70">
+                        <tr class="hover:bg-neutral-50/70" data-list-row="sub-{{ submission.pk }}">
                             <td class="px-4 py-2.5 truncate"><strong class="text-neutral-900 block truncate">{{ submission.student.full_name }}</strong><span class="block text-[10px] text-neutral-500 truncate">{{ submission.student.id_number_display }} · {{ submission.student.grade }}-{{ submission.student.section }}</span></td>
                             <td class="px-3 py-2.5">
                                 <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">{{ submission.get_status_display }}</span>
@@ -179,14 +179,14 @@
             <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En curso</p><p class="text-2xl font-black text-loyola mt-1" data-monitor-count="in_progress">{{ in_progress_count }}</p></div>
             <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregados</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="submitted">{{ submitted_count }}</p></div>
             <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Calificados</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="graded">{{ graded_count }}</p></div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Actualizado</p><p class="text-xs font-bold text-neutral-800 mt-2" data-monitor-updated>--</p><p class="text-[10px] text-neutral-500 mt-1">Actualizacion automatica cada 5 s</p></div>
+            <div class="bg-white border border-neutral-200 rounded-xl p-4"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Actualizado</p><p class="text-xs font-bold text-neutral-800 mt-2" data-monitor-updated>--</p><p class="text-[10px] text-neutral-500 mt-1">Actualización automática cada 30 s</p></div>
         </div>
 
         <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
             <div class="px-5 py-3 border-b border-neutral-200 flex items-center justify-between gap-3">
                 <div>
                     <h3 class="text-sm font-black text-neutral-900">Estudiantes en curso</h3>
-                    <p class="text-[11px] text-neutral-500">Estudiantes que estan tomando la evaluacion ahora mismo.</p>
+                    <p class="text-[11px] text-neutral-500">Estudiantes que están tomando la evaluación ahora mismo.</p>
                 </div>
                 <span class="text-[10px] font-bold bg-loyola text-white px-2.5 py-1 rounded-full whitespace-nowrap"><span data-monitor-count="in_progress">{{ in_progress_count }}</span> activos</span>
             </div>
@@ -195,11 +195,11 @@
                     <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
                         <tr>
                             <th class="px-5 py-3 font-bold">Estudiante</th>
-                            <th class="px-5 py-3 font-bold">Cedula</th>
+                            <th class="px-5 py-3 font-bold">Cédula</th>
                             <th class="px-5 py-3 font-bold">Inicio</th>
                             <th class="px-5 py-3 font-bold">Tiempo transcurrido</th>
                             <th class="px-5 py-3 font-bold">Progreso</th>
-                            <th class="px-5 py-3 font-bold">Ultima actividad</th>
+                            <th class="px-5 py-3 font-bold">Última actividad</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-neutral-100" data-monitor-active-body>
@@ -218,7 +218,7 @@
                     </tbody>
                 </table>
             </div>
-            <div class="px-5 py-8 text-center text-neutral-500 text-xs {% if in_progress_count %}hidden{% endif %}" data-monitor-active-empty>Ningun estudiante esta tomando la evaluacion en este momento.</div>
+            <div class="px-5 py-8 text-center text-neutral-500 text-xs {% if in_progress_count %}hidden{% endif %}" data-monitor-active-empty>Ningún estudiante está tomando la evaluación en este momento.</div>
         </div>
 
         <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
@@ -231,11 +231,11 @@
                     <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
                         <tr>
                             <th class="px-5 py-3 font-bold">Estudiante</th>
-                            <th class="px-5 py-3 font-bold">Cedula</th>
+                            <th class="px-5 py-3 font-bold">Cédula</th>
                             <th class="px-5 py-3 font-bold">Estado</th>
                             <th class="px-5 py-3 font-bold">Entrega</th>
-                            <th class="px-5 py-3 font-bold">Ultima actividad</th>
-                            <th class="px-5 py-3 font-bold">Accion</th>
+                            <th class="px-5 py-3 font-bold">Última actividad</th>
+                            <th class="px-5 py-3 font-bold">Acción</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-neutral-100" data-monitor-done-body>
@@ -244,17 +244,17 @@
                                 <tr data-monitor-row="sub-{{ submission.pk }}">
                                     <td class="px-5 py-3 font-bold text-neutral-900">{{ submission.student.full_name }}</td>
                                     <td class="px-5 py-3 text-neutral-600">{{ submission.student.id_number_display }}</td>
-                                    <td class="px-5 py-3 text-neutral-700 font-semibold">{{ submission.get_status_display }}{% if submission.is_late %} - Tardio{% endif %}</td>
+                                    <td class="px-5 py-3 text-neutral-700 font-semibold">{{ submission.get_status_display }}{% if submission.is_late %} · Tardío{% endif %}</td>
                                     <td class="px-5 py-3 text-neutral-500">{{ submission.submitted_at|date:"d/m H:i:s"|default:"--" }}</td>
                                     <td class="px-5 py-3 text-neutral-500">{{ submission.last_activity_at|date:"d/m H:i:s"|default:"--" }}</td>
-                                    <td class="px-5 py-3">{% if submission.status == "submitted" %}<a class="text-loyola font-bold underline" href="{% url 'assessments:submission_grade' exam.pk submission.pk %}">Calificar</a>{% else %}<span class="text-neutral-400">--</span>{% endif %}</td>
+                                    <td class="px-5 py-3">{% if submission.status == "submitted" %}<a class="text-loyola font-bold underline" href="{% url 'assessments:submission_grade' exam.pk submission.pk %}">Calificar</a>{% elif submission.status == "graded" %}<a class="text-neutral-700 font-bold underline" href="{% url 'assessments:submission_grade' exam.pk submission.pk %}">Ver</a>{% else %}<span class="text-neutral-400">--</span>{% endif %}</td>
                                 </tr>
                             {% endif %}
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-            <div class="px-5 py-8 text-center text-neutral-500 text-xs {% if not submitted_count and not graded_count %}{% else %}hidden{% endif %}" data-monitor-done-empty>No hay entregas todavia.</div>
+            <div class="px-5 py-8 text-center text-neutral-500 text-xs {% if not submitted_count and not graded_count %}{% else %}hidden{% endif %}" data-monitor-done-empty>No hay entregas todavía.</div>
         </div>
     </div>
 
@@ -481,5 +481,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/educator_evaluations.js' %}?v=20261209e" defer></script>
+<script src="{% static 'js/educator_evaluations.js' %}?v=20261214b" defer></script>
 {% endblock %}

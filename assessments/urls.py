@@ -175,6 +175,11 @@ urlpatterns = [
         name="media_delete",
     ),
     path(
+        "educator/api/monitor/",
+        views.educator_monitor_api,
+        name="educator_monitor_api",
+    ),
+    path(
         "educator/api/exams/<int:pk>/monitor/",
         views.exam_monitor_api,
         name="exam_monitor_api",

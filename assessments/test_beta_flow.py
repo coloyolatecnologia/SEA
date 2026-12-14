@@ -870,3 +870,101 @@ class BuilderPopupAndHistoryIsolationTests(TestCase):
             self.assertEqual(sec_map[("4to Año", "A")]["active_exam_count"], 1)
             self.assertEqual(sec_map[("5to Año", "A")]["active_exam_count"], 0)
 
+    def test_monitoring_views_and_apis_support_live_30s_updates_and_clean_lifecycle(self):
+        from django.conf import settings
+
+        self.client.force_login(self.educator)
+
+        # Initial exam_detail and dashboard monitor render 30s auto-refresh hooks
+        detail_resp = self.client.get(
+            reverse("assessments:exam_detail", args=[self.exam_4a.pk])
+        )
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, "Actualización automática cada 30 s")
+        self.assertContains(detail_resp, 'data-monitor-count="in_progress"')
+        self.assertContains(detail_resp, 'data-monitor-count="submitted"')
+        self.assertContains(detail_resp, "data-list-submissions-body")
+
+        dash_resp = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=monitor"
+        )
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertContains(dash_resp, reverse("assessments:educator_monitor_api"))
+        self.assertContains(dash_resp, "Actualización automática cada 30 s")
+        self.assertContains(dash_resp, 'data-dashboard-monitor-count="in_progress"')
+        self.assertContains(dash_resp, 'data-dashboard-monitor-count="submitted"')
+
+        # Student starts attempt -> both monitor APIs immediately reflect newly started exam
+        student = Student.objects.create(
+            id_number="30888777",
+            first_name="Carlos",
+            last_name="Pérez",
+            grade="4to Año",
+            section="A",
+        )
+        ExamList.objects.create(exam=self.exam_4a, cedula=student)
+        sub = Submission.objects.create(
+            exam=self.exam_4a,
+            student=student,
+            status=SubmissionStatus.IN_PROGRESS,
+            last_activity_at=timezone.now(),
+        )
+
+        exam_api_url = reverse("assessments:exam_monitor_api", args=[self.exam_4a.pk])
+        dash_api_url = reverse("assessments:educator_monitor_api")
+
+        r1 = self.client.get(exam_api_url)
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1["Cache-Control"], "no-store")
+        d1 = r1.json()
+        self.assertEqual(d1["counts"]["in_progress"], 1)
+        self.assertEqual(d1["counts"]["submitted"], 0)
+        self.assertEqual(d1["counts"]["roster"], 1)
+        self.assertEqual(len(d1["submissions"]), 1)
+        self.assertEqual(d1["submissions"][0]["id"], sub.pk)
+
+        dr1 = self.client.get(dash_api_url, {"grade": "4to Año", "section": "A"})
+        self.assertEqual(dr1.status_code, 200)
+        self.assertEqual(dr1["Cache-Control"], "no-store")
+        dd1 = dr1.json()
+        self.assertEqual(dd1["counts"]["in_progress"], 1)
+        self.assertEqual(dd1["counts"]["submitted"], 0)
+        self.assertEqual(dd1["submissions"][0]["status"], SubmissionStatus.IN_PROGRESS)
+
+        # Student submits exam -> both monitor APIs immediately reflect updated counts & status
+        sub.status = SubmissionStatus.SUBMITTED
+        sub.submitted_at = timezone.now()
+        sub.save(update_fields=["status", "submitted_at"])
+
+        r2 = self.client.get(exam_api_url)
+        d2 = r2.json()
+        self.assertEqual(d2["counts"]["in_progress"], 0)
+        self.assertEqual(d2["counts"]["submitted"], 1)
+        self.assertTrue(d2["submissions"][0]["ready_to_grade"])
+
+        dr2 = self.client.get(dash_api_url, {"grade": "4to Año", "section": "A"})
+        dd2 = dr2.json()
+        self.assertEqual(dd2["counts"]["in_progress"], 0)
+        self.assertEqual(dd2["counts"]["submitted"], 1)
+        self.assertEqual(dd2["submissions"][0]["status"], SubmissionStatus.SUBMITTED)
+
+        # Other section filter excludes 4to A submission
+        dr_other = self.client.get(dash_api_url, {"grade": "5to Año", "section": "A"})
+        self.assertEqual(dr_other.json()["counts"]["submitted"], 0)
+        self.assertEqual(dr_other.json()["submissions"], [])
+
+        # Verify 30000 ms polling interval and lifecycle cleanup hooks in JS assets
+        eval_js = (settings.BASE_DIR / "static" / "js" / "educator_evaluations.js").read_text(encoding="utf-8")
+        portal_js = (settings.BASE_DIR / "static" / "js" / "educator_portal.js").read_text(encoding="utf-8")
+        self.assertIn("MONITOR_POLL_INTERVAL_MS = 30000", eval_js)
+        self.assertNotIn("setInterval(loadMonitor, 5000)", eval_js)
+        self.assertIn("stopMonitorPolling", eval_js)
+        self.assertIn("window.clearInterval", eval_js)
+        self.assertIn("pagehide", eval_js)
+        self.assertIn("beforeunload", eval_js)
+        self.assertIn("DASHBOARD_MONITOR_POLL_MS = 30000", portal_js)
+        self.assertIn("stopDashboardMonitorPolling", portal_js)
+        self.assertIn("window.clearInterval", portal_js)
+        self.assertIn("pagehide", portal_js)
+        self.assertIn("beforeunload", portal_js)
+
