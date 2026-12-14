@@ -800,6 +800,57 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
             self.assertIn('data-media-chunk-upload-url="/educator/api/media/upload/chunk/"', dash_html)
             self.assertIn('data-media-max-bytes="2147483648"', dash_html)
 
+    def test_seed_all_question_types_draft_command_is_idempotent(self):
+        from assessments.views import _serialize_exam_for_creator
+
+        with override_settings(MEDIA_ROOT=self.temp_media_dir):
+            call_command(
+                "seed_all_question_types_draft",
+                educator_email=self.educator.email,
+            )
+            exam = Exam.objects.get(
+                creator=self.educator,
+                title="Evaluación Integral de Tipos de Pregunta (ITP)",
+            )
+            self.assertEqual(exam.state, ExamState.DRAFT)
+            self.assertEqual(exam.sections.count(), 8)
+            self.assertEqual(exam.questions.count(), 8)
+            self.assertEqual(exam.media.count(), 1)
+            self.assertEqual(
+                sum((q.max_points for q in exam.questions.all()), Decimal("0.00")),
+                Decimal("20.00"),
+            )
+
+            serialized = _serialize_exam_for_creator(exam)
+            section_types = [s["type"] for s in serialized["sections"]]
+            self.assertEqual(
+                section_types,
+                [
+                    "simple",
+                    "multiple",
+                    "truefalse",
+                    "short",
+                    "fill",
+                    "dragdrop",
+                    "matching",
+                    "multimedia",
+                ],
+            )
+            self.assertTrue(serialized["sections"][-1]["media"][0]["file_path"].endswith(".jpeg"))
+
+            # Running a second time is idempotent and does not duplicate the draft exam
+            call_command(
+                "seed_all_question_types_draft",
+                educator_email=self.educator.email,
+            )
+            self.assertEqual(
+                Exam.objects.filter(
+                    creator=self.educator,
+                    title="Evaluación Integral de Tipos de Pregunta (ITP)",
+                ).count(),
+                1,
+            )
+
     def test_empty_section_and_missing_criteria_prevent_publishing(self):
         save_url = reverse("assessments:exam_save_api")
         today_iso = timezone.localdate().isoformat()
