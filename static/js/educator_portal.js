@@ -1131,7 +1131,7 @@
         } else if (exam.state === "deployed") {
             bgColor = "#fffbeb"; borderColor = "#fde68a"; textColor = "#b45309";
         } else {
-            bgColor = "#f0fdf4"; borderColor = "#bbf7d0"; textColor = "#166534";
+            bgColor = "#14532d"; borderColor = "#0f3f22"; textColor = "#ffffff";
         }
         el.style.background = bgColor;
         el.style.border = "1px solid " + borderColor;
@@ -1719,7 +1719,7 @@
             var pill = selected.querySelector("[data-row-score-pill]");
             if (pill) {
                 pill.textContent = formatSpanishScore(savedScore) + "/20";
-                pill.className = "text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-emerald-100 text-emerald-900 border border-emerald-200";
+                pill.className = "loyola-success-pill text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-[#14532d] text-white border border-[#0f3f22]";
             }
             if (scoreInput) {
                 scoreInput.value = formatSpanishScore(savedScore);

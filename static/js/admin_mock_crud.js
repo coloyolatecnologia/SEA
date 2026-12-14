@@ -335,7 +335,7 @@ function adminBadge(text, tone, titleText, extraAttributes) {
     const palette = {
         red: "loyola-institutional-pill loyola-status-pill loyola-status-pill-pending bg-loyola text-white border border-loyola",
         dark: "bg-neutral-800 text-neutral-100 border border-neutral-700",
-        green: "bg-[#edf2ee] text-[#35523b] border border-[#d4e0d6]",
+        green: "loyola-success-pill bg-[#14532d] text-white border border-[#0f3f22]",
         amber: "bg-[#f5efe6] text-[#6e5028] border border-[#e6d8c3]",
         neutral: "bg-neutral-100 text-neutral-700 border border-neutral-200"
     };

@@ -416,10 +416,67 @@
         }
     };
 
+    const showValidationAlert = async (title, message, confirmLabel = "Entendido") => {
+        if (typeof window.loyolaAlert === "function") {
+            await window.loyolaAlert({
+                title,
+                message,
+                confirmLabel,
+                icon: "fa-solid fa-circle-exclamation",
+            });
+            return;
+        }
+        await new Promise((resolve) => {
+            const backdrop = document.createElement("div");
+            backdrop.className = "loyola-confirm-backdrop is-open";
+            backdrop.setAttribute("role", "dialog");
+            backdrop.setAttribute("aria-modal", "true");
+            backdrop.innerHTML =
+                '<div class="loyola-confirm-dialog modal-animate" role="document">' +
+                    '<div class="loyola-confirm-body">' +
+                        '<div class="loyola-confirm-icon" aria-hidden="true">' +
+                            '<i class="fa-solid fa-circle-exclamation"></i>' +
+                        "</div>" +
+                        '<div class="loyola-confirm-copy">' +
+                            `<h3 class="loyola-confirm-title">${escapeHtml(title)}</h3>` +
+                            `<p class="loyola-confirm-message">${escapeHtml(message)}</p>` +
+                        "</div>" +
+                    "</div>" +
+                    '<div class="loyola-confirm-actions">' +
+                        `<button type="button" class="loyola-confirm-btn loyola-confirm-btn-danger" data-modal-ok>${escapeHtml(confirmLabel)}</button>` +
+                    "</div>" +
+                "</div>";
+            const close = () => {
+                document.removeEventListener("keydown", onKey);
+                backdrop.remove();
+                resolve();
+            };
+            const onKey = (event) => {
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    close();
+                }
+            };
+            backdrop.addEventListener("click", (event) => {
+                if (event.target === backdrop || event.target.closest("[data-modal-ok]")) {
+                    close();
+                }
+            });
+            document.addEventListener("keydown", onKey);
+            document.body.appendChild(backdrop);
+            const okBtn = backdrop.querySelector("[data-modal-ok]");
+            if (okBtn) window.requestAnimationFrame(() => okBtn.focus());
+        });
+    };
+
     async function submitExam(askForConfirmation = true) {
         if (askForConfirmation && countAnswered(collectAnswers()) === 0) {
             setStatus("Debes responder al menos una pregunta antes de enviar.", "error");
-            window.alert("Debes responder al menos una pregunta antes de enviar la evaluación.");
+            await showValidationAlert(
+                "Sin respuestas registradas",
+                "Debes responder al menos una pregunta antes de enviar la evaluación.",
+                "Entendido"
+            );
             return;
         }
         if (submitted || submitting) {
@@ -534,6 +591,8 @@
     initMatchingQuestions();
     // Initialize fill-in-the-blank questions
     initFillQuestions();
+    // Initialize resilient multimedia fallbacks & retries
+    initStudentMediaFallbacks();
 })();
 
 // Smooth FLIP flight helper for Drag-and-Drop and Fill-in-the-Blank animations
@@ -1053,6 +1112,76 @@ window.addEventListener("resize", () => {
     }, 150);
 });
 
+function initStudentMediaFallbacks() {
+    document.querySelectorAll("[data-student-media]").forEach((wrapper) => {
+        const errorBox = wrapper.querySelector("[data-media-error]");
+        const retryBtn = wrapper.querySelector("[data-media-retry]");
+        const img = wrapper.querySelector("[data-student-media-img]");
+        const playable = wrapper.querySelector("[data-student-media-playable]");
+
+        if (img) {
+            if (!img.dataset.originalSrc) {
+                img.dataset.originalSrc = img.getAttribute("src") || "";
+            }
+            const showImgFallback = () => {
+                const fallbackSrc = img.dataset.fallbackSrc || "";
+                if (fallbackSrc && img.dataset.fallbackTried !== "1") {
+                    img.dataset.fallbackTried = "1";
+                    img.src = fallbackSrc;
+                    return;
+                }
+                img.hidden = true;
+                if (errorBox) errorBox.hidden = false;
+            };
+            img.addEventListener("error", showImgFallback);
+            img.addEventListener("load", () => {
+                if (img.naturalWidth > 0) {
+                    img.hidden = false;
+                    if (errorBox) errorBox.hidden = true;
+                }
+            });
+            if (img.complete && img.naturalWidth === 0) {
+                showImgFallback();
+            }
+            if (retryBtn) {
+                retryBtn.addEventListener("click", () => {
+                    const baseSrc = img.dataset.originalSrc || img.getAttribute("src") || "";
+                    if (!baseSrc) return;
+                    const sep = baseSrc.includes("?") ? "&" : "?";
+                    img.dataset.fallbackTried = "0";
+                    if (errorBox) errorBox.hidden = true;
+                    img.hidden = false;
+                    img.src = `${baseSrc}${sep}_retry=${Date.now()}`;
+                });
+            }
+        } else if (playable) {
+            if (!playable.dataset.originalSrc) {
+                playable.dataset.originalSrc = playable.getAttribute("src") || "";
+            }
+            playable.addEventListener("error", () => {
+                if (errorBox) errorBox.hidden = false;
+            });
+            playable.addEventListener("loadedmetadata", () => {
+                if (errorBox) errorBox.hidden = true;
+            });
+            if (retryBtn) {
+                retryBtn.addEventListener("click", () => {
+                    const baseSrc = playable.dataset.originalSrc || playable.getAttribute("src") || "";
+                    if (!baseSrc) return;
+                    const sep = baseSrc.includes("?") ? "&" : "?";
+                    if (errorBox) errorBox.hidden = true;
+                    playable.src = `${baseSrc}${sep}_retry=${Date.now()}`;
+                    try {
+                        playable.load();
+                    } catch (_) {
+                        /* noop */
+                    }
+                });
+            }
+        }
+    });
+}
+
 function initFillQuestions() {
     document.querySelectorAll("[data-fill-question]").forEach((question) => {
         const card = question.closest("[data-question-id]");
@@ -1060,12 +1189,10 @@ function initFillQuestions() {
         const sentencePreview = question.querySelector("[data-fill-sentence]");
         const statusEl = question.querySelector("[data-fill-status]");
         const answerInput = question.querySelector(".fill-answer");
-        const slot = question.querySelector("[data-fill-slot]");
-        const clearBtn = question.querySelector("[data-fill-clear]");
-        if (!answerInput || !slot) return;
+        if (!answerInput) return;
 
         const rawPrompt = (promptEl ? promptEl.textContent || "" : "").trim();
-        const blankPattern = /_{3,}/g;
+        const blankPattern = /(?:\[\s*_{2,}\s*\]|_{2,})/g;
         const splitParts = rawPrompt.split(blankPattern);
         const hasExplicitBlanks = splitParts.length > 1;
         const promptParts = hasExplicitBlanks ? splitParts : (rawPrompt ? [rawPrompt + " ", ""] : []);
@@ -1099,27 +1226,39 @@ function initFillQuestions() {
                     sentencePreview.appendChild(document.createTextNode(part));
                 }
                 if (idx < blankCount) {
-                    const pill = document.createElement("span");
                     const fillPiece =
                         segments.length === blankCount
                             ? segments[idx]
                             : (idx === 0 && displayWord ? displayWord : "");
                     if (fillPiece) {
+                        const pill = document.createElement("button");
+                        pill.type = "button";
                         pill.className = animateSettle
                             ? "fill-inline-slot is-filled is-just-filled"
                             : "fill-inline-slot is-filled";
-                        pill.textContent = fillPiece;
-                        pill.title = "Haz clic para quitar esta respuesta";
+                        pill.title = "Haz clic para quitar esta respuesta o elige otra opción";
+                        pill.setAttribute("aria-label", `Quitar respuesta ${fillPiece}`);
+                        const textSpan = document.createElement("span");
+                        textSpan.textContent = fillPiece;
+                        const removeIcon = document.createElement("span");
+                        removeIcon.className = "fill-inline-slot-remove";
+                        removeIcon.setAttribute("aria-hidden", "true");
+                        removeIcon.innerHTML = "&times;";
+                        pill.appendChild(textSpan);
+                        pill.appendChild(removeIcon);
                         pill.addEventListener("click", () => {
                             render("", false, null);
                             answerInput.dispatchEvent(new Event("change", { bubbles: true }));
                         });
+                        sentencePreview.appendChild(pill);
+                        createdPills.push({ el: pill, text: fillPiece });
                     } else {
+                        const pill = document.createElement("span");
                         pill.className = "fill-inline-slot";
                         pill.textContent = blankCount > 1 ? `Espacio ${idx + 1}` : "Espacio en blanco";
+                        sentencePreview.appendChild(pill);
+                        createdPills.push({ el: pill, text: "" });
                     }
-                    sentencePreview.appendChild(pill);
-                    createdPills.push({ el: pill, text: fillPiece });
                 }
             });
             return createdPills;
@@ -1129,34 +1268,9 @@ function initFillQuestions() {
             const clean = sanitizeFillText(value || "");
             const displayWord = findMatchingRawWord(clean);
             answerInput.value = clean;
-            slot.innerHTML = "";
-            if (clean) {
-                const span = document.createElement("span");
-                span.className = animateSettle ? "fill-placed is-just-filled" : "fill-placed";
-                span.textContent = displayWord || clean;
-                slot.appendChild(span);
-                slot.classList.add("is-filled");
-                if (animateSettle) {
-                    slot.classList.remove("is-just-filled");
-                    void slot.offsetWidth;
-                    slot.classList.add("is-just-filled");
-                }
-                if (clearBtn) clearBtn.hidden = false;
-                if (statusEl) {
-                    statusEl.textContent = "Completado";
-                    statusEl.classList.add("is-complete");
-                }
-            } else {
-                const blank = document.createElement("span");
-                blank.className = "fill-blank-text";
-                blank.textContent = "Elige una opción arriba";
-                slot.appendChild(blank);
-                slot.classList.remove("is-filled", "is-just-filled");
-                if (clearBtn) clearBtn.hidden = true;
-                if (statusEl) {
-                    statusEl.textContent = "Sin completar";
-                    statusEl.classList.remove("is-complete");
-                }
+            if (statusEl) {
+                statusEl.textContent = clean ? "Completado" : "Sin completar";
+                statusEl.classList.toggle("is-complete", Boolean(clean));
             }
             const activeKey = normalizeFillKey(clean);
             wordButtons.forEach((btn) => {
@@ -1169,8 +1283,6 @@ function initFillQuestions() {
                 const filledPills = inlinePills.filter((p) => Boolean(p.text));
                 if (filledPills.length > 0) {
                     filledPills.forEach((p) => animateFlyingWordToken(sourceRect, p.el, p.text));
-                } else {
-                    animateFlyingWordToken(sourceRect, slot, displayWord || clean);
                 }
             }
         };
@@ -1185,13 +1297,6 @@ function initFillQuestions() {
                 answerInput.dispatchEvent(new Event("change", { bubbles: true }));
             });
         });
-
-        if (clearBtn) {
-            clearBtn.addEventListener("click", () => {
-                render("", false, null);
-                answerInput.dispatchEvent(new Event("change", { bubbles: true }));
-            });
-        }
 
         render(answerInput.value, false, null);
     });

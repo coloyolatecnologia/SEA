@@ -724,3 +724,142 @@ class AttemptFlowTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertFalse(StudentAnswer.objects.exists())
+
+    def test_take_ui_has_single_timer_no_header_date_clean_fill_and_dark_green_banner(self):
+        Question.objects.create(
+            exam=self.exam,
+            question_type=QuestionType.SHORT_ANSWER,
+            prompt_content="Un __________ permite probar un __________ antes de escalarlo.",
+            max_points=Decimal("3.00"),
+            correct_answer_payload={
+                "ui_type": "fill",
+                "options": [
+                    {"text": "prototipo / diseño", "correct": True},
+                    {"text": "manual / informe", "correct": False},
+                ],
+                "answer": "prototipo / diseño",
+            },
+            order_index=2,
+        )
+        self.start_attempt()
+        response = self.client.get(self.take_url)
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode("utf-8")
+
+        # 1) Start banner uses darkened rich green, not pastel bg-green-50
+        self.assertIn("loyola-success-banner bg-[#14532d]", html)
+        self.assertNotIn("bg-green-50", html)
+
+        # 2) Only ONE countdown timer element on the screen (no duplicate header timer)
+        self.assertEqual(html.count("data-timer"), 1)
+        self.assertNotIn('class="timer-card"', html)
+
+        # 3) No extra closing date card clutter in take view
+        self.assertNotIn("Cierre de la evaluación", html)
+        self.assertNotIn("sidebar-note", html)
+
+        # 4) Fill-in-the-blank renders inline sentence + word bank without redundant selected-answer row
+        self.assertIn("data-fill-sentence", html)
+        self.assertIn("data-fill-word", html)
+        self.assertNotIn("Tu respuesta seleccionada", html)
+        self.assertNotIn("data-fill-slot", html)
+        self.assertNotIn('class="fill-preview"', html)
+
+    def test_student_media_serving_range_embeds_and_fallbacks(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from django.test import override_settings
+        from assessments.models import ExamMedia, MediaType
+
+        temp_media = tempfile.mkdtemp(prefix="sea_student_media_")
+        try:
+            rel_dir = Path(temp_media) / "exam-media" / "2026" / "12"
+            rel_dir.mkdir(parents=True, exist_ok=True)
+            sample_bytes = b"\xff\xd8\xff\xe0" + b"0123456789" * 10
+            (rel_dir / "sample.jpg").write_bytes(sample_bytes)
+
+            with override_settings(MEDIA_ROOT=temp_media, DEBUG=False):
+                # Local media serves 200 even with DEBUG=False
+                resp = self.client.get("/media/exam-media/2026/12/sample.jpg")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp["Content-Type"], "image/jpeg")
+                self.assertEqual(resp["Accept-Ranges"], "bytes")
+                self.assertEqual(b"".join(resp.streaming_content), sample_bytes)
+
+                # Byte Range request returns 206 Partial Content
+                range_resp = self.client.get(
+                    "/media/exam-media/2026/12/sample.jpg",
+                    HTTP_RANGE="bytes=0-9",
+                )
+                self.assertEqual(range_resp.status_code, 206)
+                self.assertEqual(range_resp.content, sample_bytes[:10])
+                self.assertEqual(
+                    range_resp["Content-Range"],
+                    f"bytes 0-9/{len(sample_bytes)}",
+                )
+
+                # Path traversal is blocked with 404
+                bad_resp = self.client.get("/media/../../manage.py")
+                self.assertEqual(bad_resp.status_code, 404)
+
+                # Local uploaded image, YouTube video, and Google Drive image render properly
+                m_local = ExamMedia.objects.create(
+                    exam=self.exam,
+                    question=self.question,
+                    media_type=MediaType.IMAGE,
+                    title="Imagen local",
+                    file="exam-media/2026/12/sample.jpg",
+                    order_index=1,
+                )
+                m_yt = ExamMedia.objects.create(
+                    exam=self.exam,
+                    question=self.question,
+                    media_type=MediaType.VIDEO,
+                    title="Video YouTube",
+                    url="https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s",
+                    order_index=2,
+                )
+                m_drive = ExamMedia.objects.create(
+                    exam=self.exam,
+                    question=self.question,
+                    media_type=MediaType.IMAGE,
+                    title="Imagen Drive",
+                    url="https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing",
+                    order_index=3,
+                )
+
+                self.assertEqual(m_local.embed_url(), "/media/exam-media/2026/12/sample.jpg")
+                self.assertEqual(m_local.render_mode, "image")
+                self.assertEqual(m_yt.embed_url(), "https://www.youtube.com/embed/dQw4w9WgXcQ")
+                self.assertEqual(m_yt.render_mode, "iframe")
+                self.assertEqual(
+                    m_drive.embed_url(),
+                    "https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&sz=w1600",
+                )
+                self.assertEqual(
+                    m_drive.fallback_image_url,
+                    "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz",
+                )
+
+                self.start_attempt()
+                take_resp = self.client.get(self.take_url)
+                self.assertEqual(take_resp.status_code, 200)
+                html = take_resp.content.decode("utf-8")
+                self.assertIn('src="/media/exam-media/2026/12/sample.jpg"', html)
+                self.assertIn('src="https://www.youtube.com/embed/dQw4w9WgXcQ"', html)
+                self.assertIn("<iframe", html)
+                self.assertIn("data-media-retry", html)
+                self.assertIn("data-fallback-src=", html)
+        finally:
+            shutil.rmtree(temp_media, ignore_errors=True)
+
+    def test_empty_submit_uses_custom_modal_not_native_alert(self):
+        from pathlib import Path
+        from django.conf import settings
+
+        student_js = (settings.BASE_DIR / "static" / "js" / "student_exam.js").read_text(encoding="utf-8")
+        app_js = (settings.BASE_DIR / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("window.alert(", student_js)
+        self.assertIn("showValidationAlert(", student_js)
+        self.assertIn("window.loyolaAlert", app_js)

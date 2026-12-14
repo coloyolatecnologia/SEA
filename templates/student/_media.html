@@ -1,14 +1,78 @@
 {% if media.embed_url %}
-<div class="question-media">
+<div class="question-media" data-student-media>
     {% if media.title %}<p class="question-media-title">{{ media.title }}</p>{% endif %}
-    {% if media.media_type == "image" %}
-        <img class="question-media-image" src="{{ media.embed_url }}" alt="{{ media.title|default:'Material de apoyo' }}" loading="lazy">
-    {% elif media.media_type == "audio" %}
-        <audio class="question-media-audio" controls preload="metadata" src="{{ media.embed_url }}"></audio>
-    {% elif media.media_type == "video" %}
-        <video class="question-media-video" controls preload="metadata" src="{{ media.embed_url }}"></video>
+    {% if media.render_mode == "image" %}
+        <img
+            class="question-media-image"
+            src="{{ media.embed_url }}"
+            alt="{{ media.title|default:'Material de apoyo' }}"
+            loading="eager"
+            decoding="async"
+            {% if not media.is_local_file %}referrerpolicy="no-referrer"{% endif %}
+            {% if media.fallback_image_url %}data-fallback-src="{{ media.fallback_image_url }}"{% endif %}
+            data-student-media-img
+        >
+        <div class="question-media-fallback" data-media-error hidden role="status" aria-live="polite">
+            <p class="question-media-fallback-text">
+                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                No se pudo cargar la imagen automáticamente.
+            </p>
+            <div class="question-media-fallback-actions">
+                <button type="button" class="question-media-retry-btn" data-media-retry>
+                    <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Reintentar
+                </button>
+                <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">Abrir imagen en nueva pestaña</a>
+            </div>
+        </div>
+    {% elif media.render_mode == "iframe" %}
+        <div class="question-media-frame">
+            <iframe
+                class="question-media-iframe"
+                src="{{ media.embed_url }}"
+                title="{{ media.title|default:'Material de apoyo' }}"
+                loading="lazy"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen
+            ></iframe>
+        </div>
+        <div class="question-media-open-row">
+            <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">Abrir {{ media.get_media_type_display }} en nueva pestaña</a>
+        </div>
+    {% elif media.render_mode == "audio" %}
+        <audio class="question-media-audio" controls preload="metadata" src="{{ media.embed_url }}" data-student-media-playable>
+            <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">Abrir {{ media.get_media_type_display }}</a>
+        </audio>
+        <div class="question-media-fallback" data-media-error hidden role="status" aria-live="polite">
+            <p class="question-media-fallback-text">
+                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                No se pudo reproducir el audio automáticamente.
+            </p>
+            <div class="question-media-fallback-actions">
+                <button type="button" class="question-media-retry-btn" data-media-retry>
+                    <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Reintentar
+                </button>
+                <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">Abrir audio en nueva pestaña</a>
+            </div>
+        </div>
+    {% elif media.render_mode == "video" %}
+        <video class="question-media-video" controls preload="metadata" playsinline src="{{ media.embed_url }}" data-student-media-playable>
+            <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">Abrir {{ media.get_media_type_display }}</a>
+        </video>
+        <div class="question-media-fallback" data-media-error hidden role="status" aria-live="polite">
+            <p class="question-media-fallback-text">
+                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                No se pudo reproducir el video automáticamente.
+            </p>
+            <div class="question-media-fallback-actions">
+                <button type="button" class="question-media-retry-btn" data-media-retry>
+                    <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Reintentar
+                </button>
+                <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">Abrir video en nueva pestaña</a>
+            </div>
+        </div>
     {% else %}
-        <a class="question-media-link" href="{{ media.embed_url }}" target="_blank" rel="noopener">Abrir {{ media.get_media_type_display }}</a>
+        <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">Abrir {{ media.get_media_type_display }}</a>
     {% endif %}
 </div>
 {% endif %}

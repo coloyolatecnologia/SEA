@@ -32,7 +32,7 @@
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="text-[10px] font-bold text-loyola uppercase tracking-wider">Pregunta {{ row.number }}</span>
                                 {% if row.auto_graded and row.is_correct %}
-                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-0.5 text-[10px] font-bold">
+                                    <span class="loyola-success-pill inline-flex items-center gap-1 rounded-full bg-[#14532d] text-white border border-[#0f3f22] px-2.5 py-0.5 text-[10px] font-bold">
                                         <i class="fa-solid fa-check" aria-hidden="true"></i> Correcta · +{{ row.earned_points }} / {{ row.question.max_points }} pts
                                     </span>
                                 {% elif row.auto_graded %}
@@ -137,7 +137,7 @@
                         {% for item in gradable_submissions %}
                             <a href="{% url 'assessments:submission_grade' exam.pk item.pk %}" class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-[11px] transition-colors {% if item.pk == submission.pk %}border-neutral-900 bg-neutral-100 font-black text-neutral-900{% else %}border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700{% endif %}">
                                 <span class="truncate">{{ item.student.full_name }}</span>
-                                <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full {% if item.status == 'graded' %}bg-emerald-100 text-emerald-900{% else %}bg-loyola text-white{% endif %}">
+                                <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full {% if item.status == 'graded' %}loyola-success-pill bg-[#14532d] text-white border border-[#0f3f22]{% else %}bg-loyola text-white{% endif %}">
                                     {% if item.status == 'graded' %}{{ item.final_score|default:"0.00" }}{% else %}Pendiente{% endif %}
                                 </span>
                             </a>

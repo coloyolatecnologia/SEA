@@ -20,15 +20,11 @@
     data-server-saved-at="{{ server_saved_at }}"
 >
     <div class="exam-header">
-        <div>
+        <div class="exam-header-copy">
             <p class="eyebrow">Evaluación en curso</p>
             <h1>{{ exam.title }}</h1>
             <p class="muted">{{ question_count }} pregunta{{ question_count|pluralize }} &middot; {{ total_points }} puntos</p>
             <blockquote class="loyola-detail-quote">«Dios está en los detalles»</blockquote>
-        </div>
-        <div class="timer-card">
-            <span class="stat-label">Tiempo restante</span>
-            <strong class="timer" data-timer>--:--</strong>
         </div>
     </div>
 
@@ -233,7 +229,7 @@
                                 <div class="didactic-guide">
                                     <div class="didactic-guide-copy">
                                         <span class="didactic-guide-title"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> ¿Cómo responder?</span>
-                                        <p>Lee la oración y haz clic en la opción que completa correctamente el espacio en blanco. Verás cómo queda la oración al instante.</p>
+                                        <p>Lee la oración y haz clic en la opción que completa correctamente los espacios en blanco. Puedes cambiar tu respuesta eligiendo otra opción o haciendo clic sobre el espacio completado.</p>
                                     </div>
                                     <span class="didactic-progress-pill" data-fill-status>{% if row.value %}Completado{% else %}Sin completar{% endif %}</span>
                                 </div>
@@ -248,11 +244,6 @@
                                             </button>
                                         {% endfor %}
                                     </div>
-                                </div>
-                                <div class="fill-preview" aria-live="polite">
-                                    <span class="fill-preview-label">Tu respuesta seleccionada:</span>
-                                    <div class="fill-blank-slot" data-fill-slot>{% if row.value %}<span class="fill-placed">{{ row.value }}</span>{% else %}<span class="fill-blank-text">Elige una opción arriba</span>{% endif %}</div>
-                                    <button type="button" class="fill-clear" data-fill-clear {% if not row.value %}hidden{% endif %}>Quitar selección</button>
                                 </div>
                             </div>
                         {% elif row.type == "short_answer" %}
@@ -290,7 +281,7 @@
         <aside class="exam-sidebar">
             <div class="card sidebar-card">
                 <div class="timer-block">
-                    <span class="stat-label">Restante</span>
+                    <span class="stat-label">Tiempo restante</span>
                     <strong class="timer timer-large" data-timer>--:--</strong>
                 </div>
                 <div class="progress-block">
@@ -306,10 +297,6 @@
                 <button type="button" class="button button-wide" data-submit-exam>Enviar evaluación</button>
                 <p class="small-note">El cronómetro está sincronizado con el inicio de la evaluación. Cerrar o actualizar la página no lo detiene.</p>
             </div>
-            <div class="card sidebar-note">
-                <span class="stat-label">Cierre de la evaluación</span>
-                <strong>{{ deadline|date:"d/m/Y H:i" }} UTC</strong>
-            </div>
         </aside>
     </div>
 
@@ -322,5 +309,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/student_exam.js' %}?v=20261211e" defer></script>
+<script src="{% static 'js/student_exam.js' %}?v=20261214a" defer></script>
 {% endblock %}

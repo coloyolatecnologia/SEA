@@ -246,7 +246,7 @@
                                         <div class="flex items-center gap-2">
                                             <span>Pregunta {{ forloop.counter }}</span>
                                             {% if question.auto_graded and question.is_correct %}
-                                                <span class="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold">Correcta</span>
+                                                <span class="loyola-success-pill rounded-full bg-[#14532d] text-white border border-[#0f3f22] px-2 py-0.5 text-[10px] font-bold">Correcta</span>
                                             {% elif question.auto_graded %}
                                                 <span class="loyola-institutional-pill loyola-status-pill-pending rounded-full bg-loyola text-white border border-loyola px-2 py-0.5 text-[10px] font-bold">Incorrecta</span>
                                             {% else %}

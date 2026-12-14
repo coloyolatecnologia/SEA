@@ -452,7 +452,7 @@
                                 </div>
                                 <div class="flex items-center gap-2 shrink-0">
                                     {% if item.submission and item.submission.status == "graded" %}
-                                        <span class="rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold tabular-nums">{{ item.submission.final_score }} / 20</span>
+                                        <span class="loyola-success-pill rounded-full bg-[#14532d] text-white border border-[#0f3f22] px-2.5 py-0.5 text-[10px] font-bold tabular-nums">{{ item.submission.final_score }} / 20</span>
                                         <a href="{{ item.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Revisar</a>
                                     {% elif item.submission and item.submission.status == "submitted" %}
                                         <span class="rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold tabular-nums">Entregado{% if item.submission.final_score is not None %} · {{ item.submission.final_score }} pts{% endif %}</span>

@@ -563,9 +563,9 @@ img {
 }
 
 .alert-success {
-    border-color: #b9dcd2;
-    background: #e9f7f2;
-    color: #145c4e;
+    border-color: #0f3f22;
+    background: #14532d;
+    color: #ffffff;
 }
 
 .alert-error {
@@ -1232,9 +1232,21 @@ img {
 .exam-header {
     margin-bottom: 26px;
     display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
+    align-items: center;
+    justify-content: center;
     gap: 24px;
+    text-align: center;
+}
+
+.exam-header-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.exam-header .loyola-detail-quote {
+    display: inline-block;
+    text-align: left;
 }
 
 .exam-header h1 {
@@ -1688,7 +1700,7 @@ img {
     height: 7px;
     margin-right: 7px;
     border-radius: 50%;
-    background: #4c9b79;
+    background: #14532d;
     vertical-align: 1px;
 }
 
@@ -2106,6 +2118,64 @@ img {
     max-width: 100%;
     border: 0;
 }
+.question-media-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: #18181b;
+}
+.question-media-iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+.question-media-open-row {
+    margin-top: 0.5rem;
+    text-align: right;
+}
+.question-media-fallback {
+    padding: 0.9rem 1rem;
+    border-radius: 0.65rem;
+    border: 1px solid #e4e4e7;
+    background: #fafafa;
+    text-align: left;
+}
+.question-media-fallback-text {
+    margin: 0 0 0.6rem;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #52525b;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+.question-media-fallback-text i {
+    color: #b42318;
+}
+.question-media-fallback-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+.question-media-retry-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #18181b;
+    background: #18181b;
+    color: #ffffff;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.question-media-retry-btn:hover {
+    background: #27272a;
+}
 .fill-question { padding: 10px 0; }
 .fill-words { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .fill-word {
@@ -2171,6 +2241,20 @@ html.dark-mode .loyola-status-pill-pending {
     background-color: #b42318 !important;
     color: #ffffff !important;
     border-color: #b42318 !important;
+}
+
+/* Darkened High-Contrast Green Status Pills, Tags & Banners */
+.loyola-success-pill,
+.loyola-success-banner {
+    background-color: #14532d !important;
+    color: #ffffff !important;
+    border-color: #0f3f22 !important;
+}
+html.dark-mode .loyola-success-pill,
+html.dark-mode .loyola-success-banner {
+    background-color: #14532d !important;
+    color: #ffffff !important;
+    border-color: #0f3f22 !important;
 }
 
 /* Integrated Confirmation Pop-Up Modal (Unified system-ui Font Stack) */
@@ -2421,7 +2505,9 @@ html.dark-mode .loyola-confirm-btn-cancel {
     white-space: nowrap;
 }
 .didactic-progress-pill.is-complete {
-    background: #15803d;
+    background: #14532d;
+    border: 1px solid #0f3f22;
+    color: #ffffff;
 }
 
 /* Redesigned Didactic Drag & Drop */
@@ -2481,11 +2567,11 @@ html.dark-mode .loyola-confirm-btn-cancel {
     width: 100%;
     cursor: grab;
     background: #ffffff;
-    border: 1.5px solid #15803d;
-    box-shadow: 0 2px 6px rgba(21, 128, 61, 0.08);
+    border: 1.5px solid #14532d;
+    box-shadow: 0 2px 6px rgba(20, 83, 45, 0.14);
 }
 .placed-check {
-    color: #15803d;
+    color: #14532d;
     font-size: 0.95rem;
     flex: 0 0 auto;
 }
@@ -2493,11 +2579,11 @@ html.dark-mode .loyola-confirm-btn-cancel {
     margin: auto 0;
     padding: 1rem;
     border-radius: 0.65rem;
-    background: #f0fdf4;
-    border: 1px solid #bbf7d0;
-    color: #166534;
+    background: #14532d;
+    border: 1px solid #0f3f22;
+    color: #ffffff;
     font-size: 0.82rem;
-    font-weight: 600;
+    font-weight: 700;
     text-align: center;
 }
 .target-label-row {
@@ -2539,8 +2625,8 @@ html.dark-mode .loyola-confirm-btn-cancel {
 }
 .target-dropzone.is-filled {
     border-style: solid;
-    border-color: #bbf7d0;
-    background: #f0fdf4;
+    border-color: #14532d;
+    background: #e9f0ec;
 }
 
 /* Redesigned Didactic Fill-in-the-Blank */
@@ -2569,16 +2655,34 @@ html.dark-mode .loyola-confirm-btn-cancel {
     border: 2px dashed #b42318;
     background: #fff7f6;
     color: #911b12;
+    font-family: inherit;
     font-size: 0.88rem;
     font-weight: 700;
+    line-height: 1.45;
     vertical-align: baseline;
 }
 .fill-inline-slot.is-filled {
     border-style: solid;
-    border-color: #15803d;
-    background: #f0fdf4;
-    color: #166534;
+    border-color: #0f3f22;
+    background: #14532d;
+    color: #ffffff;
     font-weight: 800;
+    gap: 0.4rem;
+}
+.fill-inline-slot.is-filled:hover {
+    background: #166534;
+    border-color: #14532d;
+}
+.fill-inline-slot-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.95rem;
+    line-height: 1;
+    opacity: 0.82;
+}
+.fill-inline-slot.is-filled:hover .fill-inline-slot-remove {
+    opacity: 1;
 }
 .fill-bank {
     text-align: left;
@@ -2633,11 +2737,11 @@ html.dark-mode .loyola-confirm-btn-cancel {
 }
 .fill-blank-slot.is-filled {
     border-style: solid;
-    border-color: #15803d;
-    background: #f0fdf4;
+    border-color: #0f3f22;
+    background: #14532d;
 }
 .fill-blank-slot.is-filled .fill-placed {
-    color: #166534;
+    color: #ffffff;
 }
 
 /* Short-answer alphanumeric validation feedback */

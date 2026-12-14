@@ -1,5 +1,7 @@
+import re
 import secrets
 from decimal import Decimal
+from urllib.parse import parse_qs, urlparse
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
@@ -466,25 +468,143 @@ class ExamMedia(models.Model):
     def __str__(self):
         return self.title or self.get_media_type_display()
 
+    @staticmethod
+    def _extract_youtube_id(url):
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        path_parts = [p for p in (parsed.path or "").split("/") if p]
+        if host in {"youtu.be", "www.youtu.be"} and path_parts:
+            return path_parts[0]
+        if host.endswith("youtube.com") or host.endswith("youtube-nocookie.com"):
+            if parsed.path == "/watch":
+                vid = parse_qs(parsed.query).get("v", [""])[0]
+                if vid:
+                    return vid
+            if len(path_parts) >= 2 and path_parts[0] in {"embed", "shorts", "live", "v"}:
+                return path_parts[1]
+        return ""
+
+    @staticmethod
+    def _extract_vimeo_id(url):
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if host in {"vimeo.com", "www.vimeo.com", "player.vimeo.com"}:
+            match = re.search(r"/(?:video/)?(\d+)", parsed.path or "")
+            if match:
+                return match.group(1)
+        return ""
+
+    @staticmethod
+    def _extract_google_drive_id(url):
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if host not in {"drive.google.com", "docs.google.com"}:
+            return ""
+        match = re.search(r"/file/d/([A-Za-z0-9_-]+)", parsed.path or "")
+        if match:
+            return match.group(1)
+        qs = parse_qs(parsed.query)
+        file_id = (qs.get("id") or [""])[0].strip()
+        if file_id:
+            return file_id
+        return ""
+
     @property
     def source(self):
+        media_prefix = "/" + str(getattr(settings, "MEDIA_URL", "/media/")).strip("/") + "/"
         if self.file:
-            return self.file.url
-        return self.url or ""
+            raw_name = str(self.file.name or "").strip().replace("\\", "/").lstrip("/")
+            if not raw_name:
+                return ""
+            try:
+                url = str(self.file.url or "").strip()
+            except Exception:
+                url = ""
+            if url:
+                if url.startswith(("http://", "https://", "/")):
+                    return url
+                return "/" + url.lstrip("/")
+            return f"{media_prefix}{raw_name}"
+        raw_url = (self.url or "").strip()
+        if not raw_url:
+            return ""
+        if raw_url.startswith(("http://", "https://", "/")):
+            return raw_url
+        cleaned = raw_url.replace("\\", "/").lstrip("/")
+        if cleaned.startswith("media/"):
+            return "/" + cleaned
+        if cleaned.startswith("exam-media/"):
+            return f"{media_prefix}{cleaned}"
+        return raw_url
+
+    @property
+    def is_local_file(self):
+        src = self.source
+        media_prefix = "/" + str(getattr(settings, "MEDIA_URL", "/media/")).strip("/") + "/"
+        return bool(self.file) or src.startswith(media_prefix)
+
+    @property
+    def open_url(self):
+        return self.source
+
+    @property
+    def fallback_image_url(self):
+        if self.media_type != MediaType.IMAGE:
+            return ""
+        drive_id = self._extract_google_drive_id(self.source)
+        if drive_id:
+            return f"https://lh3.googleusercontent.com/d/{drive_id}"
+        return ""
 
     def embed_url(self):
         source = self.source
         if not source:
             return ""
-        if self.media_type != MediaType.VIDEO:
+        if self.media_type == MediaType.IMAGE:
+            drive_id = self._extract_google_drive_id(source)
+            if drive_id:
+                return f"https://drive.google.com/thumbnail?id={drive_id}&sz=w1600"
             return source
-        if "watch?v=" in source:
-            return source.replace("watch?v=", "embed/")
-        if "youtu.be/" in source:
-            return source.replace("youtu.be/", "www.youtube.com/embed/")
-        if "drive.google.com/file/d/" in source and "/view" in source:
-            return source.replace("/view", "/preview")
+        if self.media_type == MediaType.VIDEO:
+            yt_id = self._extract_youtube_id(source)
+            if yt_id:
+                return f"https://www.youtube.com/embed/{yt_id}"
+            vimeo_id = self._extract_vimeo_id(source)
+            if vimeo_id:
+                return f"https://player.vimeo.com/video/{vimeo_id}"
+            drive_id = self._extract_google_drive_id(source)
+            if drive_id:
+                return f"https://drive.google.com/file/d/{drive_id}/preview"
+            return source
+        if self.media_type in (MediaType.DRIVE, MediaType.AUDIO):
+            drive_id = self._extract_google_drive_id(source)
+            if drive_id:
+                return f"https://drive.google.com/file/d/{drive_id}/preview"
+            return source
         return source
+
+    @property
+    def render_mode(self):
+        url = self.embed_url()
+        if not url:
+            return "none"
+        if self.media_type == MediaType.IMAGE:
+            return "image"
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        is_embed_host = (
+            host.endswith("youtube.com")
+            or host.endswith("youtube-nocookie.com")
+            or host == "player.vimeo.com"
+            or (host in {"drive.google.com", "docs.google.com"} and "/preview" in (parsed.path or ""))
+        )
+        if self.media_type == MediaType.VIDEO:
+            return "iframe" if is_embed_host else "video"
+        if self.media_type == MediaType.AUDIO:
+            return "iframe" if is_embed_host else "audio"
+        if self.media_type == MediaType.DRIVE:
+            return "iframe" if is_embed_host else "link"
+        return "link"
 
 
 class Submission(models.Model):

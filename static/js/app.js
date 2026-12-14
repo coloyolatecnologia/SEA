@@ -160,9 +160,12 @@
         if (titleEl) titleEl.textContent = title;
         if (messageEl) messageEl.textContent = message;
         if (iconEl) {
-            iconEl.className = isDelete ? "fa-solid fa-trash-can" : "fa-solid fa-triangle-exclamation";
+            iconEl.className = opts.icon || (isDelete ? "fa-solid fa-trash-can" : "fa-solid fa-triangle-exclamation");
         }
-        if (cancelBtn) cancelBtn.textContent = cancelLabel;
+        if (cancelBtn) {
+            cancelBtn.hidden = false;
+            cancelBtn.textContent = cancelLabel;
+        }
         if (acceptBtn) acceptBtn.textContent = confirmLabel;
 
         activeConfirmPreviousFocus = document.activeElement;
@@ -171,6 +174,50 @@
 
         if (cancelBtn) {
             window.requestAnimationFrame(() => cancelBtn.focus());
+        }
+
+        return new Promise((resolve) => {
+            activeConfirmResolve = resolve;
+        });
+    };
+
+    window.loyolaAlert = (options) => {
+        const opts = typeof options === "string" ? { message: options } : (options || {});
+        const message = opts.message || "";
+        const title = opts.title || "Aviso";
+        const confirmLabel = opts.confirmLabel || "Entendido";
+
+        if (activeConfirmResolve) {
+            closeConfirmModal(false);
+        }
+
+        const backdrop = ensureConfirmModal();
+        bindConfirmModalOnce(backdrop);
+
+        const titleEl = backdrop.querySelector("#loyola-confirm-title");
+        const messageEl = backdrop.querySelector("#loyola-confirm-message");
+        const iconEl = backdrop.querySelector("#loyola-confirm-icon-glyph");
+        const cancelBtn = backdrop.querySelector("#loyola-confirm-cancel");
+        const acceptBtn = backdrop.querySelector("#loyola-confirm-accept");
+
+        if (titleEl) titleEl.textContent = title;
+        if (messageEl) messageEl.textContent = message;
+        if (iconEl) {
+            iconEl.className = opts.icon || "fa-solid fa-circle-exclamation";
+        }
+        if (cancelBtn) {
+            cancelBtn.hidden = true;
+        }
+        if (acceptBtn) {
+            acceptBtn.textContent = confirmLabel;
+        }
+
+        activeConfirmPreviousFocus = document.activeElement;
+        backdrop.hidden = false;
+        backdrop.classList.add("is-open");
+
+        if (acceptBtn) {
+            window.requestAnimationFrame(() => acceptBtn.focus());
         }
 
         return new Promise((resolve) => {

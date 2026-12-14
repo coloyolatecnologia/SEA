@@ -276,7 +276,7 @@
             tone === "error"
                 ? "loyola-institutional-pill loyola-status-pill-pending bg-loyola border-loyola text-white"
                 : tone === "saved"
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    ? "loyola-success-pill bg-[#14532d] border-[#0f3f22] text-white"
                     : "bg-neutral-100 border-neutral-200 text-neutral-600"
         );
     }
@@ -1327,6 +1327,21 @@
             updateTotals();
         }
         if (event.target.matches("[data-media-url], [data-media-title]")) {
+            if (event.target.matches("[data-media-url]")) {
+                const mediaContainer =
+                    event.target.closest("[data-section-media-row]") ||
+                    event.target.closest("[data-question]");
+                const fpEl = mediaContainer ? mediaContainer.querySelector("[data-media-file-path]") : null;
+                if (fpEl && fpEl.value.trim()) {
+                    const currentUrl = event.target.value.trim();
+                    const expectedSuffix = fpEl.value.trim().replace(/^\/+/, "");
+                    if (!currentUrl || currentUrl.indexOf(expectedSuffix) === -1) {
+                        fpEl.value = "";
+                    }
+                }
+                const secRow = event.target.closest("[data-section-media-row]");
+                if (secRow) updateSectionMediaRowVisual(secRow);
+            }
             const qCard = event.target.closest("[data-question]");
             if (qCard) updateQuestionMediaVisual(qCard);
         }
@@ -1510,7 +1525,7 @@
             escapeHtml(title) +
             '" placeholder="Título del recurso" class="sm:col-span-3 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
             '<div class="sm:col-span-2 flex items-center justify-end gap-1">' +
-            '<span data-row-file-badge class="' + (safeFilePath ? "" : "hidden ") + 'text-[9px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">Archivo</span>' +
+            '<span data-row-file-badge class="' + (safeFilePath ? "" : "hidden ") + 'loyola-success-pill text-[9px] font-bold bg-[#14532d] text-white border border-[#0f3f22] px-1.5 py-0.5 rounded">Archivo</span>' +
             '<button type="button" data-action="upload-section-media-row" class="w-7 h-7 rounded-md bg-white border border-neutral-300 text-neutral-700 hover:border-loyola hover:text-loyola flex items-center justify-center" title="Subir archivo desde el equipo"><i class="fa-solid fa-upload text-[10px]"></i></button>' +
             '<button type="button" data-action="remove-section-media" class="w-7 h-7 rounded-md text-neutral-400 hover:text-red-700 hover:bg-red-50 flex items-center justify-center" title="Eliminar recurso"><i class="fa-solid fa-xmark text-xs"></i></button>' +
             "</div>" +
@@ -1698,7 +1713,7 @@
             '<i class="fa-solid fa-paperclip text-[10px]"></i>' +
             '<span data-question-media-toggle-label>Adjuntar multimedia (opcional)</span>' +
             "</button>" +
-            '<span data-question-media-badge class="hidden text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">Recurso adjunto</span>' +
+            '<span data-question-media-badge class="hidden loyola-success-pill text-[10px] font-bold text-white bg-[#14532d] border border-[#0f3f22] px-2 py-0.5 rounded-full">Recurso adjunto</span>' +
             "</div>" +
             '<div data-question-media-panel class="hidden space-y-2 bg-white border border-neutral-200 rounded-xl p-3">' +
             '<div data-media-dropzone data-dropzone-scope="question" tabindex="0" role="button" class="creator-dropzone rounded-lg px-3 py-3 text-center cursor-pointer">' +
@@ -1769,7 +1784,7 @@
             '<input type="text" data-option-text value="' +
             escapeHtml(text) +
             '" placeholder="Escribe una opción" class="flex-1 min-w-0 text-xs border-0 bg-transparent px-1 py-0.5 focus:outline-none focus:ring-0 teacher-editable-field">' +
-            '<span class="creator-option-correct-badge answer-key-indicator text-[9px] font-black uppercase tracking-wider text-white bg-emerald-700 px-1.5 py-0.5 rounded">Correcta</span>' +
+            '<span class="creator-option-correct-badge answer-key-indicator loyola-success-pill text-[9px] font-black uppercase tracking-wider text-white bg-[#14532d] border border-[#0f3f22] px-1.5 py-0.5 rounded">Correcta</span>' +
             '<button type="button" data-action="remove-option" class="teacher-only w-6 h-6 rounded-md text-neutral-400 hover:text-red-700 hover:bg-red-50 flex items-center justify-center" title="Eliminar opción"><i class="fa-solid fa-xmark text-[10px]"></i></button>' +
             "</div>"
         );
@@ -2410,6 +2425,10 @@
             "bg-red-50",
             "border-red-200",
             "text-red-700",
+            "loyola-success-banner",
+            "bg-[#14532d]",
+            "border-[#0f3f22]",
+            "text-white",
             "bg-emerald-50",
             "border-emerald-200",
             "text-emerald-800",
@@ -2420,7 +2439,7 @@
         if (kind === "error") {
             feedback.classList.add("bg-red-50", "border-red-200", "text-red-700");
         } else if (kind === "success") {
-            feedback.classList.add("bg-emerald-50", "border-emerald-200", "text-emerald-800");
+            feedback.classList.add("loyola-success-banner", "bg-[#14532d]", "border-[#0f3f22]", "text-white");
         } else {
             feedback.classList.add("bg-neutral-50", "border-neutral-200", "text-neutral-700");
         }

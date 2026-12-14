@@ -1,6 +1,8 @@
 import calendar
 import json
 import logging
+import mimetypes
+import re
 import uuid
 from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
@@ -15,14 +17,15 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.auth.views import LoginView
 from django.contrib.sessions.backends.base import SessionBase
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import PermissionDenied, SuspiciousFileOperation, ValidationError
 from django.core.files.storage import default_storage
 from django.db import DatabaseError, IntegrityError, close_old_connections, transaction
 from django.db.models import Count, Max, Q, Sum
-from django.http import JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils._os import safe_join
 from django.utils.dateparse import parse_date, parse_datetime
 from django.utils.text import slugify
 from django.views.decorators.cache import never_cache
@@ -2742,16 +2745,108 @@ def _extract_local_media_file_path(url, explicit_file_path=""):
     raw_url = str(url or "").strip()
     if not raw_url:
         return ""
-    media_prefix = "/" + str(getattr(settings, "MEDIA_URL", "media/")).strip("/") + "/"
+    media_slug = str(getattr(settings, "MEDIA_URL", "/media/")).strip("/")
+    media_prefix = f"/{media_slug}/"
     parsed = urlparse(raw_url)
-    path_part = parsed.path if parsed.scheme else raw_url
-    if path_part.startswith(media_prefix):
-        rel = path_part[len(media_prefix):].lstrip("/")
+    path_part = (parsed.path if parsed.scheme else raw_url).replace("\\", "/")
+    normalized_path = "/" + path_part.lstrip("/")
+    if normalized_path.startswith(media_prefix):
+        rel = normalized_path[len(media_prefix):].lstrip("/")
         if rel.startswith("exam-media/"):
             return rel
-    elif path_part.startswith("exam-media/"):
-        return path_part
+    elif path_part.lstrip("/").startswith("exam-media/"):
+        return path_part.lstrip("/")
     return ""
+
+
+_MEDIA_MIME_FALLBACKS = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+_RANGE_HEADER_RE = re.compile(r"bytes=(\d*)-(\d*)$")
+
+
+def serve_media_file(request, path):
+    """Serve uploaded files from MEDIA_ROOT reliably in both DEBUG and non-DEBUG modes with HTTP Range support."""
+    if request.method not in ("GET", "HEAD"):
+        return HttpResponse(status=405)
+    rel_path = str(path or "").replace("\\", "/").lstrip("/")
+    if not rel_path:
+        raise Http404("Archivo multimedia no encontrado.")
+    try:
+        full_path = Path(safe_join(str(settings.MEDIA_ROOT), rel_path))
+    except (SuspiciousFileOperation, ValueError):
+        raise Http404("Ruta de archivo no válida.")
+    if not full_path.is_file():
+        raise Http404("Archivo multimedia no encontrado.")
+
+    ext = full_path.suffix.lower()
+    content_type, _ = mimetypes.guess_type(str(full_path))
+    if not content_type:
+        content_type = _MEDIA_MIME_FALLBACKS.get(ext, "application/octet-stream")
+
+    file_size = full_path.stat().st_size
+    range_header = (request.META.get("HTTP_RANGE") or "").strip()
+    if range_header:
+        match = _RANGE_HEADER_RE.match(range_header)
+        if match and file_size > 0:
+            raw_start, raw_end = match.group(1), match.group(2)
+            if raw_start == "" and raw_end == "":
+                start, end = 0, file_size - 1
+            elif raw_start == "":
+                suffix_len = int(raw_end)
+                start = max(0, file_size - suffix_len)
+                end = file_size - 1
+            else:
+                start = int(raw_start)
+                end = int(raw_end) if raw_end else file_size - 1
+            if start >= file_size or start > end:
+                resp = HttpResponse(status=416)
+                resp["Content-Range"] = f"bytes */{file_size}"
+                return resp
+            end = min(end, file_size - 1)
+            length = end - start + 1
+            if request.method == "HEAD":
+                resp = HttpResponse(status=206, content_type=content_type)
+            else:
+                with full_path.open("rb") as fh:
+                    fh.seek(start)
+                    data = fh.read(length)
+                resp = HttpResponse(data, status=206, content_type=content_type)
+            resp["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+            resp["Content-Length"] = str(length)
+            resp["Accept-Ranges"] = "bytes"
+            resp["Cache-Control"] = "public, max-age=86400"
+            resp["Cross-Origin-Resource-Policy"] = "same-origin"
+            resp["X-Frame-Options"] = "SAMEORIGIN"
+            resp["Content-Disposition"] = "inline"
+            return resp
+
+    if request.method == "HEAD":
+        resp = HttpResponse(status=200, content_type=content_type)
+        resp["Content-Length"] = str(file_size)
+    else:
+        resp = FileResponse(full_path.open("rb"), content_type=content_type)
+        resp["Content-Length"] = str(file_size)
+    resp["Accept-Ranges"] = "bytes"
+    resp["Cache-Control"] = "public, max-age=86400"
+    resp["Cross-Origin-Resource-Policy"] = "same-origin"
+    resp["X-Frame-Options"] = "SAMEORIGIN"
+    resp["Content-Disposition"] = "inline"
+    return resp
 
 
 def _api_media_spec(raw_media):
@@ -4693,8 +4788,11 @@ def student_take(request, link_token):
 
         row["leading_media"] = leading_media
         row["in_media_group"] = has_group_media
-        row["starts_media_group"] = has_group_media and not prev_has_sec_media
+        starts_group = has_group_media and (not prev_has_sec_media or bool(leading_media))
+        row["starts_media_group"] = starts_group
         row["ends_media_group"] = has_group_media and not next_has_sec_media
+        if starts_group and idx > 0 and question_rows[idx - 1]["in_media_group"]:
+            question_rows[idx - 1]["ends_media_group"] = True
 
     now = timezone.now()
     deadline = effective_deadline(submission)
