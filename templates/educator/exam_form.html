@@ -68,6 +68,12 @@
                     {% if exam_form.duration_minutes.help_text %}<p class="helptext">{{ exam_form.duration_minutes.help_text }}</p>{% endif %}
                     {% for error in exam_form.duration_minutes.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
                 </div>
+                <div>
+                    <label for="{{ exam_form.max_score.id_for_label }}">{{ exam_form.max_score.label }}</label>
+                    {{ exam_form.max_score }}
+                    {% if exam_form.max_score.help_text %}<p class="helptext">{{ exam_form.max_score.help_text }}</p>{% endif %}
+                    {% for error in exam_form.max_score.errors %}<p class="text-[11px] font-semibold text-red-700 mt-1">{{ error }}</p>{% endfor %}
+                </div>
                 <div class="sm:col-span-2 flex items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
                     {{ exam_form.allow_late_submissions }}
                     <div>
@@ -86,7 +92,7 @@
             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-100 pb-3">
                 <div>
                     <h3 class="text-sm font-black text-neutral-900">Preguntas</h3>
-                    <p class="text-[11px] text-neutral-500">Se guardan en el orden mostrado. Escala estándar máxima: 20,00 puntos (mínimo 0,1 por pregunta).</p>
+                    <p class="text-[11px] text-neutral-500">Se guardan en el orden mostrado. Puedes asignar cualquier peso por pregunta (mínimo 0,10); la calificación final se normaliza automáticamente sobre la nota máxima configurada.</p>
                 </div>
                 <button type="button" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-3.5 py-2 rounded-lg" data-add-question>Agregar pregunta</button>
             </div>
@@ -123,5 +129,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/educator_exam_form.js' %}?v=20261209a" defer></script>
+<script src="{% static 'js/educator_exam_form.js' %}?v=20261215c" defer></script>
 {% endblock %}

@@ -7,6 +7,7 @@ from django.contrib.auth.password_validation import validate_password
 from assessments.models import (
     AcademicGroup,
     Exam,
+    ExamAuditLog,
     ExamList,
     ExamMedia,
     ExamSection,
@@ -169,25 +170,73 @@ class SubjectAdmin(admin.ModelAdmin):
 
 
 class ExamAdmin(admin.ModelAdmin):
-    list_display = ("title", "subject", "grade", "section", "creator", "start_window", "is_manually_locked")
-    list_filter = ("is_manually_locked", "allow_late_submissions", "grade", "section")
+    list_display = (
+        "title",
+        "subject",
+        "grade",
+        "section",
+        "max_score",
+        "state",
+        "creator",
+        "start_window",
+        "is_manually_locked",
+        "deleted_at",
+        "trash_expires_at",
+        "purged_at",
+    )
+    list_filter = ("state", "is_manually_locked", "allow_late_submissions", "grade", "section", "deleted_at", "purged_at")
     search_fields = ("title", "subject", "creator__email")
-    readonly_fields = ("link_token", "created_at")
+    readonly_fields = (
+        "link_token",
+        "created_at",
+        "deployed_at",
+        "deleted_at",
+        "deleted_by",
+        "trash_expires_at",
+        "purged_at",
+        "restored_at",
+        "restored_by",
+    )
     fields = (
         "title",
         "subject",
         "grade",
         "section",
+        "state",
         "creator",
         "link_token",
         "start_window",
         "end_window",
         "duration_minutes",
+        "max_score",
         "allow_late_submissions",
         "is_manually_locked",
+        "deployed_at",
+        "deleted_at",
+        "deleted_by",
+        "trash_expires_at",
+        "purged_at",
+        "restored_at",
+        "restored_by",
         "created_at",
     )
     inlines = (SectionInline, QuestionInline, MediaInline, RosterInline, SubmissionInline)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class ExamAuditLogAdmin(admin.ModelAdmin):
+    list_display = ("occurred_at", "action", "exam", "actor")
+    list_filter = ("action", "occurred_at")
+    search_fields = ("exam__title", "actor__email")
+    readonly_fields = ("exam", "action", "actor", "occurred_at", "metadata")
 
     def has_add_permission(self, request):
         return False
@@ -224,7 +273,17 @@ class ExamListAdmin(admin.ModelAdmin):
 
 
 class SubmissionAdmin(admin.ModelAdmin):
-    list_display = ("exam", "student", "status", "is_late", "submitted_at", "final_score")
+    list_display = (
+        "exam",
+        "student",
+        "status",
+        "is_late",
+        "submitted_at",
+        "raw_earned_points",
+        "raw_max_points",
+        "target_max_score",
+        "final_score",
+    )
     list_filter = ("status", "is_late")
     search_fields = ("student__id_number", "student__first_name", "exam__title")
 
@@ -239,6 +298,7 @@ admin.site.register(AcademicGroup, AcademicGroupAdmin)
 admin.site.register(Subject, SubjectAdmin)
 admin.site.register(Student, StudentAdmin)
 admin.site.register(Exam, ExamAdmin)
+admin.site.register(ExamAuditLog, ExamAuditLogAdmin)
 admin.site.register(ExamSection, ExamSectionAdmin)
 admin.site.register(Question, QuestionAdmin)
 admin.site.register(ExamMedia, ExamMediaAdmin)

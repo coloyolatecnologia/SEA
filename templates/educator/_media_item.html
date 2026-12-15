@@ -1,37 +1,36 @@
-<article class="border border-neutral-200 rounded-xl p-4 space-y-3">
+<article class="border border-neutral-200 rounded-xl p-4 bg-white space-y-3" data-readonly-media>
     <div class="flex flex-wrap items-start justify-between gap-2">
-        <div>
-            <span class="text-[10px] font-bold text-loyola uppercase tracking-wider">{{ item.media.get_media_type_display }}</span>
-            <h4 class="text-xs font-black text-neutral-900">{{ item.media.title|default:"Material sin título" }}</h4>
-            <p class="text-[10px] text-neutral-500">{% if item.media.section %}Sección: {{ item.media.section.title }}{% elif item.media.question %}Pregunta: {{ item.media.question.order_index }}{% else %}General{% endif %}</p>
+        <div class="min-w-0">
+            <span class="inline-flex items-center gap-1.5 text-[10px] font-bold text-loyola uppercase tracking-wider">
+                <i class="fa-solid fa-photo-film text-[10px]" aria-hidden="true"></i>
+                {{ item.media.get_media_type_display }}
+            </span>
+            <h4 class="text-xs font-black text-neutral-900 mt-0.5">{{ item.media.title|default:"Material sin título" }}</h4>
+            <p class="text-[10px] text-neutral-500">{% if item.media.section %}Sección: {{ item.media.section.title }}{% elif item.media.question %}Pregunta {{ item.media.question.order_index }}{% else %}Recurso general{% endif %}</p>
         </div>
-        {% if exam.state == "draft" %}
-        <form method="post" action="{% url 'assessments:media_delete' item.media.pk %}" data-confirm-title="Eliminar material" data-confirm-label="Eliminar" data-confirm="Se eliminará el material multimedia «{{ item.media.title|default:'Material sin título' }}» de esta evaluación. Esta acción no se puede deshacer.">
-            {% csrf_token %}
-            <button type="submit" class="text-[11px] font-bold text-red-700 hover:text-red-900">Eliminar</button>
-        </form>
-        {% endif %}
+        <div class="flex items-center gap-2 shrink-0">
+            {% if item.media.open_url %}
+                <a href="{{ item.media.open_url }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-[11px] font-bold text-loyola hover:underline">
+                    <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i> Abrir recurso
+                </a>
+            {% endif %}
+        </div>
     </div>
-    {% if item.media.embed_url %}
-        <a href="{{ item.media.embed_url }}" target="_blank" rel="noopener" class="text-[11px] font-bold text-loyola hover:underline">Abrir recurso</a>
-    {% endif %}
-    {% if item.media.file %}
-        <a href="{{ item.media.file.url }}" target="_blank" rel="noopener" class="text-[11px] font-bold text-loyola hover:underline">Descargar archivo</a>
-    {% endif %}
-    {% if exam.state == "draft" %}
-    <details class="border-t border-neutral-100 pt-3">
-        <summary class="cursor-pointer text-xs font-bold text-neutral-700 hover:text-loyola">Editar material</summary>
-        <form method="post" action="{% url 'assessments:media_update' item.media.pk %}" enctype="multipart/form-data" class="portal-form grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
-            {% csrf_token %}
-            {{ item.form.media_id }}
-            <div><label for="{{ item.form.media_type.id_for_label }}">{{ item.form.media_type.label }}</label>{{ item.form.media_type }}</div>
-            <div><label for="{{ item.form.section.id_for_label }}">{{ item.form.section.label }}</label>{{ item.form.section }}</div>
-            <div><label for="{{ item.form.question.id_for_label }}">{{ item.form.question.label }}</label>{{ item.form.question }}</div>
-            <div class="sm:col-span-3"><label for="{{ item.form.title.id_for_label }}">{{ item.form.title.label }}</label>{{ item.form.title }}</div>
-            <div><label for="{{ item.form.url.id_for_label }}">{{ item.form.url.label }}</label>{{ item.form.url }}</div>
-            <div class="sm:col-span-2"><label for="{{ item.form.file.id_for_label }}">{{ item.form.file.label }}</label>{{ item.form.file }}</div>
-            <div class="sm:col-span-3"><button type="submit" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-4 py-2 rounded-lg">Guardar material</button></div>
-        </form>
-    </details>
+    {% if item.media.render_mode == "image" and item.media.embed_url %}
+        <div class="rounded-xl overflow-hidden border border-neutral-200 bg-neutral-50 max-w-md">
+            <img src="{{ item.media.embed_url }}" alt="{{ item.media.title|default:'Recurso visual' }}" class="w-full max-h-64 object-contain" loading="lazy">
+        </div>
+    {% elif item.media.render_mode == "audio" and item.media.embed_url %}
+        <audio controls preload="metadata" class="w-full max-w-md">
+            <source src="{{ item.media.embed_url }}">
+        </audio>
+    {% elif item.media.render_mode == "video" and item.media.embed_url %}
+        <video controls preload="metadata" class="w-full max-w-md rounded-xl border border-neutral-200 max-h-64 bg-black">
+            <source src="{{ item.media.embed_url }}">
+        </video>
+    {% elif item.media.render_mode == "iframe" and item.media.embed_url %}
+        <div class="rounded-xl overflow-hidden border border-neutral-200 bg-neutral-50 w-full">
+            <iframe src="{{ item.media.embed_url }}" title="{{ item.media.title|default:'Recurso adjunto' }}" class="w-full h-[420px] border-0" loading="lazy"></iframe>
+        </div>
     {% endif %}
 </article>

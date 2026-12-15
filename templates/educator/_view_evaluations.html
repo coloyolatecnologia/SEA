@@ -1,109 +1,56 @@
 {% load l10n %}
 <section id="view-evaluations" class="view-section w-full min-w-0 box-border p-8 max-w-7xl mx-auto space-y-6" data-default-subject="{{ available_subjects.0|default:'' }}" data-server-filtered="{% if history_server_filtered %}true{% else %}false{% endif %}" data-initial-grade="{{ eval_grade_filter|default:'' }}" data-initial-section="{{ eval_section_filter|default:'' }}">
-    <div class="flex flex-wrap items-center justify-between border-b border-neutral-200 pb-4 gap-4">
+    <div class="flex flex-wrap items-center justify-between border-b border-neutral-200 pb-4 gap-4" id="eval-top-header">
         <div>
             <h2 class="text-2xl font-black text-neutral-900" id="eval-section-heading">{% if eval_grade_filter or eval_section_filter %}Evaluaciones · {{ eval_grade_filter|default:"Todos los años" }}{% if eval_section_filter %} - Sección {{ eval_section_filter }}{% endif %}{% else %}Evaluaciones{% endif %}</h2>
             <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-1.5">«Dios está en los detalles»</blockquote>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="switchEvalSubtab('list')" id="subtab-btn-list" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-charcoal text-white">Historial</button>
-            <button type="button" onclick="switchEvalSubtab('monitor')" id="subtab-btn-monitor" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Monitoreo</button>
-            <button type="button" onclick="switchEvalSubtab('grading')" id="subtab-btn-grading" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Calificar Exámenes</button>
-            <button type="button" onclick="switchEvalSubtab('sections')" id="subtab-btn-sections" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50">Subvista · Catálogo académico completo</button>
-            <button type="button" onclick="if(typeof openCreateFromEvaluationsView==='function'){openCreateFromEvaluationsView();}else if(typeof openEducatorModal==='function'){openEducatorModal('confirm-create-modal');}else{switchTopView('creator');}" class="text-xs font-bold px-4 py-2 rounded-lg bg-loyola hover:bg-red-800 text-white ml-1">Crear nueva evaluación</button>
+        <div id="eval-top-actions" class="flex items-center shrink-0">
+            <button type="button" id="eval-create-btn" onclick="if(typeof openCreateFromEvaluationsView==='function'){openCreateFromEvaluationsView();}else if(typeof openEducatorModal==='function'){openEducatorModal('confirm-create-modal');}else{switchTopView('creator');}" class="inline-flex items-center gap-2 text-xs font-bold px-4 py-2.5 rounded-xl bg-loyola hover:bg-red-800 text-white shadow-xs transition-colors">
+                <i class="fa-solid fa-plus text-[11px]" aria-hidden="true"></i>
+                <span>Crear nueva evaluación</span>
+            </button>
         </div>
     </div>
 
-    <div id="eval-subview-list" class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
-        <div class="px-5 py-3.5 bg-neutral-50/70 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2">
-                <select id="history-year-filter" onchange="handleHistoryYearChange()" aria-label="Filtrar historial por año" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
-                    <option value="ALL">Todos los años</option>
-                    {% for level in academic_levels %}
-                        <optgroup label="{{ level.level }}">
-                            {% for grade in level.grades %}<option value="{{ grade.grade }}" {% if eval_grade_filter == grade.grade %}selected{% endif %}>{{ grade.grade }}</option>{% endfor %}
-                        </optgroup>
-                    {% empty %}
-                        {% for entry in directory %}
-                            <option value="{{ entry.grade }}" {% if eval_grade_filter == entry.grade %}selected{% endif %}>{{ entry.grade }}</option>
-                        {% endfor %}
-                    {% endfor %}
-                </select>
-                <select id="history-section-filter" onchange="handleHistoryFilterChange()" aria-label="Filtrar historial por sección" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
-                    <option value="ALL">Todas las secciones</option>
-                    {% for year, sections in sections_by_year.items %}
-                        {% for section in sections %}
-                            <option value="{{ section }}" data-year="{{ year }}" {% if eval_grade_filter == year and eval_section_filter == section %}selected{% endif %}>Sección {{ section }}</option>
-                        {% endfor %}
-                    {% empty %}
-                        {% for entry in directory %}
-                            <option value="{{ entry.section }}" data-year="{{ entry.grade }}" {% if eval_grade_filter == entry.grade and eval_section_filter == entry.section %}selected{% endif %}>Sección {{ entry.section }}</option>
-                        {% endfor %}
-                    {% endfor %}
-                </select>
-                <button type="button" id="history-reset-filter-btn" onclick="resetHistoryFilters()" class="hidden text-xs font-bold px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700">Ver todas</button>
-            </div>
-            <span id="history-volume-summary" class="text-[11px] font-bold text-neutral-600 bg-white border border-neutral-200 px-3 py-1.5 rounded-lg">{{ history_exams|length }} evaluaciones</span>
+    {# Relocated navigation bar: Monitoreo & Calificar Exámenes + animated Papelera graphic #}
+    <div id="eval-subnav-bar" class="flex flex-wrap items-center justify-between gap-3">
+        <div class="inline-flex flex-wrap items-center gap-1.5 bg-neutral-100/90 border border-neutral-200 rounded-xl p-1" role="tablist" aria-label="Vistas de evaluaciones">
+            <button type="button" role="tab" onclick="switchEvalSubtab('monitor')" id="subtab-btn-monitor" class="inline-flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-lg bg-charcoal text-white transition-colors">
+                <i class="fa-solid fa-wave-square text-[11px]" aria-hidden="true"></i>
+                <span>Monitoreo</span>
+            </button>
+            <a href="{{ educator_direct_grade_url }}" id="subtab-btn-grading" data-direct-grade-link="true" data-educator-direct-grade-base="{% url 'assessments:educator_grade_direct' %}" class="inline-flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-lg text-neutral-700 hover:bg-white transition-colors">
+                <i class="fa-solid fa-check-double text-[11px]" aria-hidden="true"></i>
+                <span>Calificar Exámenes</span>
+            </a>
         </div>
-        <div class="loyola-roster-scroll overflow-x-auto">
-            <table class="w-full text-left text-sm">
-                <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
-                    <tr>
-                        <th class="px-5 py-3.5 font-bold">Evaluación</th>
-                        <th class="px-5 py-3.5 font-bold">Fecha</th>
-                        <th class="px-5 py-3.5 font-bold">Estado</th>
-                        <th class="px-5 py-3.5 font-bold">Entregas</th>
-                        <th class="px-5 py-3.5 font-bold text-right">Acciones</th>
-                    </tr>
-                </thead>
-                <tbody id="history-exams-tbody" class="divide-y divide-neutral-100 text-xs">
-                    {% for exam in history_exams %}
-                        <tr class="history-exam-row" data-exam-id="{{ exam.pk }}" data-grade="{{ exam.grade|default:'' }}" data-section="{{ exam.section|default:'' }}" data-in-progress="{{ exam.in_progress_count|default:0 }}" data-submitted="{{ exam.submitted_count|default:0 }}" data-duration="{{ exam.duration_minutes|default:0 }}">
-                            <td class="px-5 py-3.5 font-bold text-neutral-900">
-                                {{ exam.title }}
-                                <span class="block text-[10px] text-neutral-500 font-medium mt-0.5">{{ exam.subject|default:"General" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.total_points_es|default:"0" }} / 20 pts · {{ exam.grade|default:"General" }} - Sec. {{ exam.section|default:"—" }}</span>
-                            </td>
-                            <td class="px-5 py-3.5 text-neutral-500">{{ exam.start_window|date:"d M Y H:i" }} · {{ exam.end_window|date:"d M Y H:i" }}</td>
-                            <td class="px-5 py-3.5">
-                                {% if exam.is_active %}
-                                    <span class="bg-loyola text-white px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap inline-block">En Curso</span>
-                                {% elif exam.state == "draft" %}
-                                    <span class="loyola-draft-pill bg-neutral-100 text-neutral-800 border border-neutral-300 px-2.5 py-0.5 rounded-full font-bold text-[10px]">Borrador</span>
-                                {% elif exam.is_manually_locked %}
-                                    <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Bloqueada</span>
-                                {% else %}
-                                    <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Inactiva</span>
-                                {% endif %}
-                            </td>
-                            <td class="px-5 py-3.5 text-neutral-600">
-                                <span class="block">{{ exam.submitted_count|default:0 }} entregadas</span>
-                                <span class="block text-neutral-500 mt-0.5">{{ exam.graded_count|default:0 }} calificadas</span>
-                            </td>
-                            <td class="px-5 py-3.5">
-                                <div class="flex flex-wrap items-center justify-end gap-2">
-                                    <a href="{% url 'assessments:exam_detail' exam.pk %}" class="bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800">Ver detalle</a>
-                                    <button type="button" onclick="openExamRowInGrading('{{ exam.grade|escapejs }}', '{{ exam.section|escapejs }}')" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-loyola hover:bg-red-800 text-white">Calificar entregas</button>
-                                    <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="text-loyola font-bold underline">Estadísticas</a>
-                                    <form method="post" action="{% url 'assessments:exam_toggle_lock' exam.pk %}" data-confirm="{% if exam.is_manually_locked %}¿Desbloquear esta evaluación?{% else %}¿Bloquear la evaluación? Se cerrarán los intentos en curso.{% endif %}">
-                                        {% csrf_token %}
-                                        <button type="submit" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-neutral-300 text-neutral-800 hover:bg-neutral-50">{% if exam.is_manually_locked %}Desbloquear{% else %}Bloquear{% endif %}</button>
-                                    </form>
-                                </div>
-                            </td>
-                        </tr>
-                    {% empty %}
-                        <tr id="history-server-empty"><td colspan="5" class="px-5 py-8 text-center text-xs text-neutral-500">{% if eval_grade_filter or eval_section_filter %}No hay evaluaciones registradas para {{ eval_grade_filter }}{% if eval_section_filter %} - Sección {{ eval_section_filter }}{% endif %}.{% else %}Todavía no hay evaluaciones. Crea una para empezar.{% endif %}</td></tr>
-                    {% endfor %}
-                    {% if history_exams %}
-                        <tr id="history-filtered-empty" class="hidden"><td colspan="5" id="history-filtered-empty-cell" class="px-5 py-8 text-center text-xs text-neutral-500">No hay evaluaciones registradas para este año y sección.</td></tr>
-                    {% endif %}
-                </tbody>
-            </table>
-        </div>
+
+        <button type="button" onclick="switchEvalSubtab('trash')" id="subtab-btn-trash" data-animated-trash-bin="true" aria-label="Papelera ({{ trashed_exam_count|default:0 }})" aria-pressed="false" title="Papelera de evaluaciones y borradores ({{ trash_retention_days|default:14 }} días)" class="animated-trash-bin group">
+            <span class="animated-trash-bin-graphic" aria-hidden="true">
+                <svg class="trash-bin-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <g class="trash-bin-lid">
+                        <rect x="13.5" y="4.5" width="9" height="3" rx="1.5" stroke="currentColor" stroke-width="2" />
+                        <path d="M7.5 9.5H28.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                    </g>
+                    <g class="trash-bin-body">
+                        <path d="M10 12.5L11.4 28.4C11.55 30.15 13 31.5 14.75 31.5H21.25C23 31.5 24.45 30.15 24.6 28.4L26 12.5H10Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" fill="currentColor" fill-opacity="0.08" />
+                        <path d="M15 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                        <path d="M18 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                        <path d="M21 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                    </g>
+                </svg>
+                {% if trashed_exam_count %}
+                    <span class="animated-trash-bin-badge">{{ trashed_exam_count }}</span>
+                {% endif %}
+            </span>
+            <span class="animated-trash-bin-label">Papelera</span>
+        </button>
     </div>
 
-    <div id="eval-subview-monitor" class="hidden space-y-4" data-monitor-url="{% url 'assessments:educator_monitor_api' %}">
+    {# Consolidated Monitoreo view (replaces separate Historial tab — combines live KPIs, all evaluations table, and real-time submissions) #}
+    <div id="eval-subview-monitor" class="space-y-5" data-monitor-url="{% url 'assessments:educator_monitor_api' %}">
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div class="bg-white border border-neutral-200 rounded-xl p-4">
                 <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En Evaluación</p>
@@ -125,232 +72,210 @@
         </div>
 
         <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
-            <div class="loyola-roster-scroll overflow-x-auto">
-            <table class="w-full text-left text-xs">
-                <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
-                    <tr>
-                        <th class="px-5 py-3 font-bold">Estudiante</th>
-                        <th class="px-5 py-3 font-bold">Estado</th>
-                        <th class="px-5 py-3 font-bold">Calificación</th>
-                    </tr>
-                </thead>
-                <tbody id="monitor-submissions-tbody" class="divide-y divide-neutral-100">
-                    {% for submission in monitor_submissions %}
-                        <tr class="monitor-submission-row" data-monitor-sub-id="{{ submission.id }}" data-grade="{{ submission.grade }}" data-section="{{ submission.section }}">
-                            <td class="px-5 py-3 font-bold text-neutral-900">{{ submission.name }} <span class="text-[10px] font-normal text-neutral-500">· {{ submission.grade }} - Sec. {{ submission.section }} · {{ submission.exam_title }}</span></td>
-                            <td class="px-5 py-3 text-neutral-700 font-semibold">{{ submission.status_label }}{% if submission.is_late %} · Tardío{% endif %}</td>
-                            <td class="px-5 py-3 font-bold">{% if submission.score_es is not None %}{{ submission.score_es }} / 20{% elif submission.status == "in_progress" %}<span class="text-neutral-400 font-semibold">En curso</span>{% else %}<span class="text-neutral-500 font-semibold">Pendiente</span>{% endif %}</td>
-                        </tr>
-                    {% endfor %}
-                    <tr id="monitor-server-empty" class="{% if monitor_submissions %}hidden{% endif %}"><td colspan="3" class="px-5 py-8 text-center text-neutral-500">No hay entregas registradas.</td></tr>
-                    <tr id="monitor-filtered-empty" class="hidden"><td colspan="3" class="px-5 py-8 text-center text-neutral-500">No hay entregas registradas para este año y sección.</td></tr>
-                </tbody>
-            </table>
-            </div>
-        </div>
-    </div>
-
-    <div id="eval-subview-grading" class="hidden space-y-4">
-        <div class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2">
-                <select id="grading-year-filter" onchange="handleGradingYearChange()" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
-                    <option value="ALL">Todos los años</option>
-                    {% for level in academic_levels %}
-                        <optgroup label="{{ level.level }}">
-                            {% for grade in level.grades %}<option value="{{ grade.grade }}">{{ grade.grade }}</option>{% endfor %}
-                        </optgroup>
-                    {% empty %}
-                        {% for entry in directory %}
-                            <option value="{{ entry.grade }}">{{ entry.grade }}</option>
-                        {% endfor %}
-                    {% endfor %}
-                </select>
-                <select id="grading-section-filter" onchange="handleGradingFilterChange()" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
-                    <option value="ALL">Todas las secciones</option>
-                    {% for year, sections in sections_by_year.items %}
-                        {% for section in sections %}
-                            <option value="{{ section }}" data-year="{{ year }}">Sección {{ section }}</option>
-                        {% endfor %}
-                    {% empty %}
-                        {% for entry in directory %}
-                            <option value="{{ entry.section }}" data-year="{{ entry.grade }}">Sección {{ entry.section }}</option>
-                        {% endfor %}
-                    {% endfor %}
-                </select>
-                <select id="grading-status-filter" onchange="handleGradingFilterChange()" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
-                    <option value="ALL">Todos los estados</option>
-                    <option value="PENDING">Pendientes</option>
-                    <option value="GRADED">Calificados</option>
-                </select>
-                <input type="text" id="grading-search-input" oninput="handleGradingFilterChange()" placeholder="Buscar alumno o cédula..." class="text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white">
-            </div>
-            <span id="grading-volume-summary" class="text-[11px] font-bold text-neutral-600 bg-neutral-100 px-3 py-1.5 rounded-lg">{{ grading_submissions|length }} entregas</span>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-            <div class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col gap-3 min-h-0">
-                <div class="flex items-center justify-between px-1 pb-2 border-b border-neutral-100">
-                    <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Exámenes Entregados</p>
-                    <span id="grading-filtered-count" class="text-[10px] font-bold bg-neutral-100 text-neutral-800 px-2.5 py-0.5 rounded-full">{{ grading_submissions|length }}</span>
-                </div>
-
-                <div id="grading-submissions-list" class="loyola-roster-scroll grading-scroll-box space-y-2 pr-1.5">
-                    {% for submission in grading_submissions %}
-                        <button type="button" onclick="selectGradingSubmissionById({{ forloop.counter0 }})" class="grading-submission-row w-full text-left p-3 rounded-xl border bg-white border-neutral-100 hover:bg-neutral-50 transition-colors" data-index="{{ forloop.counter0 }}" data-submission-id="{{ submission.submission_id }}" data-grade-api-url="{{ submission.grade_api_url }}" data-name="{{ submission.name }}" data-id-card="{{ submission.id_card|default:'' }}" data-grade="{{ submission.grade }}" data-section="{{ submission.section }}" data-status="{{ submission.status|upper|default:'PENDING' }}" data-score="{{ submission.score|default:0|unlocalize }}" data-auto-earned="{{ submission.auto_earned|default:0|unlocalize }}" data-total-points="{{ submission.total_points|default:20|unlocalize }}" data-exam-title="{{ submission.exam_title }}" data-detail-url="{{ submission.detail_url|default:'' }}" data-q-set="grading-q-set-{{ forloop.counter0 }}">
-                            <div class="flex items-center justify-between gap-2">
-                                <p class="text-xs font-bold text-neutral-900 truncate">{{ submission.name }}</p>
-                                <span data-row-score-pill class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-neutral-100 text-neutral-700">{{ submission.score_es|default:"0,00" }}/20</span>
-                            </div>
-                            <p class="text-[10px] text-neutral-500 mt-0.5">{{ submission.grade }} - Sec. {{ submission.section }} · {{ submission.exam_title }}</p>
-                        </button>
-                    {% empty %}
-                        <div class="p-4 text-center text-xs text-neutral-500 bg-neutral-50 rounded-xl border border-dashed border-neutral-200">Sin entregas para los filtros seleccionados.</div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-2xl p-6 flex flex-col gap-4 min-h-0">
-                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 pb-4">
-                    <div>
-                        <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Evaluación Completa del Alumno</p>
-                        <h3 id="grading-student-title" class="text-lg font-black text-neutral-900 mt-0.5">Sin selección</h3>
-                        <p id="grading-exam-subtitle" class="text-xs text-neutral-500">Ajusta los filtros de año o sección</p>
-                    </div>
-                    <div class="text-right">
-                        <label for="grading-final-score" class="block text-[10px] font-bold text-neutral-900 uppercase">Calificación Final (<span id="grading-max-points">/20</span>)</label>
-                        <input type="text" id="grading-final-score" value="0,00" readonly aria-live="polite" class="grading-score-input mt-1 w-28 text-right text-base font-black border border-neutral-900 rounded-lg px-2.5 py-1.5 bg-white text-[#111111]">
-                    </div>
-                </div>
-
-                <div class="flex flex-wrap items-center justify-between gap-2 bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2 text-xs">
-                    <div class="flex items-center gap-2">
-                        <label for="grading-q-per-page" class="text-[11px] font-bold text-neutral-600">Preguntas por vista:</label>
-                        <select id="grading-q-per-page" onchange="changeQuestionsPerPage(this.value)" class="text-xs font-bold border border-neutral-300 rounded-lg px-2 py-1 bg-white">
-                            <option value="10">10</option>
-                            <option value="15" selected>15</option>
-                            <option value="25">25</option>
-                            <option value="100">100</option>
-                        </select>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <button type="button" id="grading-prev-q-btn" onclick="changeQuestionsPage(-1)" class="px-2.5 py-1 rounded-lg border border-neutral-300 bg-white font-bold text-[11px] hover:bg-neutral-100 disabled:opacity-40">Preg. anteriores</button>
-                        <span id="grading-q-page-info" class="text-[11px] font-bold text-neutral-700">Pág. 1 / 1</span>
-                        <button type="button" id="grading-next-q-btn" onclick="changeQuestionsPage(1)" class="px-2.5 py-1 rounded-lg border border-neutral-300 bg-white font-bold text-[11px] hover:bg-neutral-100 disabled:opacity-40">Preg. siguientes</button>
-                    </div>
-                </div>
-
-                <div id="grading-questions-scroll" class="grading-scroll-box space-y-2.5 pr-1 text-xs">
-                    {% for submission in grading_submissions %}
-                        <div id="grading-q-set-{{ forloop.counter0 }}" class="hidden grading-questions-set space-y-2.5">
-                            {% for question in submission.questions %}
-                                <div class="grading-question-card p-3.5 rounded-xl border space-y-2 {% if question.auto_graded and question.is_correct %}bg-emerald-50/80 border-emerald-200{% elif question.auto_graded %}bg-red-50/80 border-red-200{% else %}bg-neutral-50 border-neutral-200{% endif %}">
-                                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-neutral-700">
-                                        <div class="flex items-center gap-2">
-                                            <span>Pregunta {{ forloop.counter }}</span>
-                                            {% if question.auto_graded and question.is_correct %}
-                                                <span class="loyola-success-pill rounded-full bg-[#14532d] text-white border border-[#0f3f22] px-2 py-0.5 text-[10px] font-bold">Correcta</span>
-                                            {% elif question.auto_graded %}
-                                                <span class="loyola-institutional-pill loyola-status-pill-pending rounded-full bg-loyola text-white border border-loyola px-2 py-0.5 text-[10px] font-bold">Incorrecta</span>
-                                            {% else %}
-                                                <span class="rounded-full bg-neutral-200 text-neutral-800 px-2 py-0.5 text-[10px] font-bold">Calificación manual</span>
-                                            {% endif %}
-                                        </div>
-                                        <span class="text-neutral-600">{% if question.auto_graded %}{{ question.score|default:0 }} / {{ question.max_score|default:0 }} pts{% else %}Máx: {{ question.max_score|default:0 }} pts{% endif %}</span>
-                                    </div>
-                                    {% if question.is_fill_blank %}
-                                        <p class="text-xs font-semibold text-neutral-900 leading-relaxed" data-fill-inline-prompt>
-                                            {% for seg in question.fill_segments %}{% if seg.kind == "blank" %}<span class="grading-fill-inline {% if not seg.filled %}grading-fill-empty{% elif question.auto_graded and question.is_correct %}grading-fill-correct{% elif question.auto_graded %}grading-fill-incorrect{% else %}grading-fill-manual{% endif %}" data-fill-inline-answer>{{ seg.value }}</span>{% else %}{{ seg.value }}{% endif %}{% endfor %}
-                                        </p>
-                                    {% else %}
-                                        <p class="text-xs font-semibold text-neutral-900">{{ question.prompt }}</p>
-                                        <p class="text-xs text-neutral-800 bg-white/90 p-2.5 rounded-lg border {% if question.auto_graded and question.is_correct %}border-emerald-200{% elif question.auto_graded %}border-red-200{% else %}border-neutral-200{% endif %}">"{{ question.answer|default:'Sin respuesta registrada' }}"</p>
-                                    {% endif %}
-                                    {% if question.correct_answer %}
-                                        <p class="text-[11px] text-neutral-600"><span class="font-bold text-neutral-800">Esperada:</span> {{ question.correct_answer }}</p>
-                                    {% endif %}
-                                    {% if question.needs_manual %}
-                                        <div class="flex flex-col items-end gap-1 pt-1">
-                                            <label class="grading-score-pill inline-flex items-center gap-2 bg-[#111111] hover:bg-[#1f1f22] text-white border border-[#111111] rounded-lg px-2.5 py-1.5 transition-colors">
-                                                <span class="text-[10px] font-black uppercase tracking-wider text-white">Puntos:</span>
-                                                <input type="text" inputmode="decimal" autocomplete="off" maxlength="5" max="{{ question.max_score|unlocalize }}" data-max-points="{{ question.max_score|unlocalize }}" value="{{ question.manual_score_es|default:'0,00' }}" data-inline-manual-score data-question-id="{{ question.id }}" class="grading-score-input w-20 text-right text-xs font-black border border-neutral-600 rounded px-2 py-0.5 bg-[#09090b] text-white focus:border-white">
-                                                <span class="text-[10px] font-bold text-white">/ {{ question.max_score_es|default:question.max_score }}</span>
-                                            </label>
-                                            <span data-inline-score-error class="hidden text-[10px] font-bold text-loyola"></span>
-                                        </div>
-                                    {% endif %}
-                                </div>
-                            {% empty %}
-                                <div class="p-4 text-center text-xs text-neutral-500">No hay preguntas registradas para esta entrega.</div>
+            <div class="px-5 py-3.5 bg-neutral-50/70 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="history-year-filter" onchange="handleHistoryYearChange()" aria-label="Filtrar evaluaciones por año" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                        <option value="ALL">Todos los años</option>
+                        {% for level in academic_levels %}
+                            <optgroup label="{{ level.level }}">
+                                {% for grade in level.grades %}<option value="{{ grade.grade }}" {% if eval_grade_filter == grade.grade %}selected{% endif %}>{{ grade.grade }}</option>{% endfor %}
+                            </optgroup>
+                        {% empty %}
+                            {% for entry in directory %}
+                                <option value="{{ entry.grade }}" {% if eval_grade_filter == entry.grade %}selected{% endif %}>{{ entry.grade }}</option>
                             {% endfor %}
-                        </div>
-                    {% empty %}
-                        <div class="p-4 text-center text-xs text-neutral-500">No hay examen seleccionado.</div>
-                    {% endfor %}
+                        {% endfor %}
+                    </select>
+                    <select id="history-section-filter" onchange="handleHistoryFilterChange()" aria-label="Filtrar evaluaciones por sección" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                        <option value="ALL">Todas las secciones</option>
+                        {% for year, sections in sections_by_year.items %}
+                            {% for section in sections %}
+                                <option value="{{ section }}" data-year="{{ year }}" {% if eval_grade_filter == year and eval_section_filter == section %}selected{% endif %}>Sección {{ section }}</option>
+                            {% endfor %}
+                        {% empty %}
+                            {% for entry in directory %}
+                                <option value="{{ entry.section }}" data-year="{{ entry.grade }}" {% if eval_grade_filter == entry.grade and eval_section_filter == entry.section %}selected{% endif %}>Sección {{ entry.section }}</option>
+                            {% endfor %}
+                        {% endfor %}
+                    </select>
+                    <button type="button" id="history-reset-filter-btn" onclick="resetHistoryFilters()" class="hidden text-xs font-bold px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700">Ver todas</button>
                 </div>
+                <span id="history-volume-summary" class="text-[11px] font-bold text-neutral-600 bg-white border border-neutral-200 px-3 py-1.5 rounded-lg">{{ history_exams|length }} evaluaciones</span>
+            </div>
+            <div class="loyola-roster-scroll overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                        <tr>
+                            <th class="px-5 py-3.5 font-bold">Evaluación</th>
+                            <th class="px-5 py-3.5 font-bold">Fecha</th>
+                            <th class="px-5 py-3.5 font-bold">Estado</th>
+                            <th class="px-5 py-3.5 font-bold">Entregas</th>
+                            <th class="px-5 py-3.5 font-bold text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-exams-tbody" class="divide-y divide-neutral-100 text-xs">
+                        {% for exam in history_exams %}
+                            <tr class="history-exam-row {% if highlighted_draft_id and exam.pk == highlighted_draft_id %}bg-amber-50/70{% endif %}" {% if highlighted_draft_id and exam.pk == highlighted_draft_id %}data-highlighted-draft="true"{% endif %} data-exam-id="{{ exam.pk }}" data-exam-state="{{ exam.state }}" data-grade="{{ exam.grade|default:'' }}" data-section="{{ exam.section|default:'' }}" data-in-progress="{{ exam.in_progress_count|default:0 }}" data-submitted="{{ exam.submitted_count|default:0 }}" data-duration="{{ exam.duration_minutes|default:0 }}">
+                                <td class="px-5 py-3.5 font-bold text-neutral-900">
+                                    {{ exam.title }}
+                                    <span class="block text-[10px] text-neutral-500 font-medium mt-0.5">{{ exam.subject|default:"General" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.total_points_es|default:"0,00" }} pts · {{ exam.grade|default:"General" }} - Sec. {{ exam.section|default:"—" }}</span>
+                                </td>
+                                <td class="px-5 py-3.5 text-neutral-500">{{ exam.start_window|date:"d M Y H:i" }} · {{ exam.end_window|date:"d M Y H:i" }}</td>
+                                <td class="px-5 py-3.5">
+                                    {% if exam.is_active %}
+                                        <span class="bg-loyola text-white px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap inline-block">En Curso</span>
+                                    {% elif exam.state == "draft" %}
+                                        <span class="loyola-draft-pill inline-flex items-center gap-1 bg-amber-50 text-amber-900 border border-amber-300 px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap"><i class="fa-regular fa-file-lines text-[9px]" aria-hidden="true"></i> Borrador</span>
+                                    {% elif exam.is_manually_locked %}
+                                        <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Bloqueada</span>
+                                    {% else %}
+                                        <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Inactiva</span>
+                                    {% endif %}
+                                </td>
+                                <td class="px-5 py-3.5 text-neutral-600">
+                                    <span class="block">{{ exam.submitted_count|default:0 }} entregadas</span>
+                                    <span class="block text-neutral-500 mt-0.5">{{ exam.graded_count|default:0 }} calificadas</span>
+                                </td>
+                                <td class="px-4 py-3.5 whitespace-nowrap">
+                                    <div class="flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
+                                        <a href="{% url 'assessments:exam_detail' exam.pk %}" class="bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800 whitespace-nowrap">Ver detalle</a>
+                                        <a href="{{ exam.direct_grade_url }}" data-direct-grade-link="true" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-loyola hover:bg-red-800 text-white whitespace-nowrap">Calificar</a>
+                                        <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="text-loyola font-bold underline whitespace-nowrap px-1">Estadísticas</a>
+                                        {% if exam.is_manually_locked %}
+                                            {% if exam.can_unlock %}
+                                                <form method="post" action="{% url 'assessments:exam_toggle_lock' exam.pk %}" class="inline-flex shrink-0" data-confirm="¿Desbloquear esta evaluación?">
+                                                    {% csrf_token %}
+                                                    <button type="submit" data-lock-action-btn="unlock" class="inline-flex items-center justify-center w-[6.5rem] text-xs font-bold px-2.5 py-1.5 rounded-lg border border-neutral-300 text-neutral-800 hover:bg-neutral-50 whitespace-nowrap">Desbloquear</button>
+                                                </form>
+                                            {% else %}
+                                                <button type="button" disabled aria-disabled="true" data-lock-action-btn="expired" title="No se puede desbloquear: el tiempo de esta evaluación ya venció." class="inline-flex items-center justify-center w-[6.5rem] text-xs font-bold px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-neutral-100 text-neutral-400 cursor-not-allowed whitespace-nowrap">Desbloquear</button>
+                                            {% endif %}
+                                        {% else %}
+                                            <form method="post" action="{% url 'assessments:exam_toggle_lock' exam.pk %}" class="inline-flex shrink-0" data-confirm="¿Bloquear la evaluación? Se cerrarán los intentos en curso.">
+                                                {% csrf_token %}
+                                                <button type="submit" data-lock-action-btn="lock" class="inline-flex items-center justify-center w-[6.5rem] text-xs font-bold px-2.5 py-1.5 rounded-lg border border-neutral-300 text-neutral-800 hover:bg-neutral-50 whitespace-nowrap">Bloquear</button>
+                                            </form>
+                                        {% endif %}
+                                        <form method="post" action="{% url 'assessments:exam_delete' exam.pk %}" class="inline-flex shrink-0" data-confirm-title="Mover a la papelera" data-confirm-label="Mover a papelera" data-confirm="La evaluación «{{ exam.title }}» se moverá a la Papelera durante {{ trash_retention_days|default:14 }} días, donde podrás restaurarla. Pasado ese plazo se retirará de las vistas activas conservando su registro en la base de datos para auditoría.">
+                                            {% csrf_token %}
+                                            <button type="submit" class="inline-flex items-center justify-center text-xs font-bold px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 whitespace-nowrap" title="Mover a la papelera">
+                                                <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% empty %}
+                            <tr id="history-server-empty"><td colspan="5" class="px-5 py-8 text-center text-xs text-neutral-500">{% if eval_grade_filter or eval_section_filter %}No hay evaluaciones registradas para {{ eval_grade_filter }}{% if eval_section_filter %} - Sección {{ eval_section_filter }}{% endif %}.{% else %}Todavía no hay evaluaciones. Crea una para empezar.{% endif %}</td></tr>
+                        {% endfor %}
+                        {% if history_exams %}
+                            <tr id="history-filtered-empty" class="hidden"><td colspan="5" id="history-filtered-empty-cell" class="px-5 py-8 text-center text-xs text-neutral-500">No hay evaluaciones registradas para este año y sección.</td></tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
 
-                <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-100">
-                    <span id="grading-save-feedback" class="text-[11px] font-semibold text-neutral-500">Listo para guardar calificación</span>
-                    <div class="flex items-center gap-2">
-                        <a id="grading-detail-link" href="{% if grading_submissions %}{{ grading_submissions.0.detail_url|default:'#' }}{% else %}#{% endif %}" class="grading-action-detail inline-flex items-center justify-center bg-[#111111] hover:bg-neutral-800 active:bg-black text-white hover:text-white border border-[#111111] hover:border-neutral-800 text-xs font-bold px-4 py-2.5 rounded-lg transition-colors">Abrir vista detallada</a>
-                        <button type="button" id="grading-save-btn" onclick="saveInlineGradingSubmission()" class="grading-action-save bg-loyola hover:bg-red-800 active:bg-red-900 text-white border border-loyola hover:border-red-800 text-xs font-bold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Guardar Nota del Examen</button>
-                    </div>
+        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+            <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 class="text-sm font-black text-neutral-900">Actividad y entregas en tiempo real</h3>
+                    <p class="text-[11px] text-neutral-500">Estudiantes en curso, entregados y calificados en todas tus evaluaciones activas.</p>
                 </div>
+            </div>
+            <div class="loyola-roster-scroll overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                        <tr>
+                            <th class="px-5 py-3 font-bold">Estudiante</th>
+                            <th class="px-5 py-3 font-bold">Estado</th>
+                            <th class="px-5 py-3 font-bold">Calificación</th>
+                        </tr>
+                    </thead>
+                    <tbody id="monitor-submissions-tbody" class="divide-y divide-neutral-100">
+                        {% for submission in monitor_submissions %}
+                            <tr class="monitor-submission-row" data-monitor-sub-id="{{ submission.id }}" data-grade="{{ submission.grade }}" data-section="{{ submission.section }}">
+                                <td class="px-5 py-3 font-bold text-neutral-900">{{ submission.name }} <span class="text-[10px] font-normal text-neutral-500">· {{ submission.grade }} - Sec. {{ submission.section }} · {{ submission.exam_title }}</span></td>
+                                <td class="px-5 py-3 text-neutral-700 font-semibold">{{ submission.status_label }}{% if submission.is_late %} · Tardío{% endif %}</td>
+                                <td class="px-5 py-3 font-bold tabular-nums">{% if submission.score_es is not None %}{{ submission.score_es }} / {{ submission.max_points_es|default:"20,00" }}{% elif submission.status == "in_progress" %}<span class="text-neutral-400 font-semibold">En curso</span>{% else %}<span class="text-neutral-500 font-semibold">Pendiente</span>{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                        <tr id="monitor-server-empty" class="{% if monitor_submissions %}hidden{% endif %}"><td colspan="3" class="px-5 py-8 text-center text-neutral-500">No hay entregas registradas.</td></tr>
+                        <tr id="monitor-filtered-empty" class="hidden"><td colspan="3" class="px-5 py-8 text-center text-neutral-500">No hay entregas registradas para este año y sección.</td></tr>
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
 
-    <div id="eval-subview-sections" class="hidden space-y-4">
+    {# 14-Day Trash / Rubbish Bin View with Database Audit Preservation #}
+    <div id="eval-subview-trash" class="hidden space-y-4" data-trash-panel>
         <div class="bg-white border border-neutral-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-                <h3 class="text-sm font-black text-neutral-900">Subvista · Distribución por Año Educativo y Sección</h3>
-                <p class="text-[11px] text-neutral-500 mt-0.5">Selecciona cualquier sección para abrirla directamente filtrada en Calificar Exámenes.</p>
-            </div>
-            <button type="button" onclick="resetGradingFiltersToAllAndOpen()" class="text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 px-3.5 py-2 rounded-lg">Ver todas las secciones</button>
-        </div>
-        <div id="sections-subview-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {% for year, sections in sections_by_year.items %}
-                <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
-                    <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
-                        <h4 class="text-sm font-black text-neutral-900">{{ year }}</h4>
-                        <span class="text-[11px] font-bold bg-neutral-100 text-neutral-800 px-2.5 py-1 rounded-full" data-year-count="{{ year }}">0 pendientes / 0 entregas</span>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {% for section in sections %}
-                            <div class="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-col justify-between gap-3" data-section-tile data-grade="{{ year }}" data-section="{{ section }}">
-                                <div>
-                                    <p class="text-xs font-black text-neutral-900">{{ year }} - Sección {{ section }}</p>
-                                    <p class="text-[11px] text-neutral-600 mt-1">Entregas: <strong class="section-tile-count">0</strong> · Pendientes: <strong class="section-tile-pending text-loyola">0</strong> · Calificados: <strong class="section-tile-graded">0</strong></p>
-                                </div>
-                                <button type="button" onclick="openSectionInGrading('{{ year }}', '{{ section }}')" class="w-full text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white py-2 rounded-lg">Calificar Sección {{ section }}</button>
-                            </div>
-                        {% endfor %}
-                    </div>
+            <div class="flex items-start gap-3">
+                <div class="w-10 h-10 rounded-xl bg-red-50 text-loyola border border-red-200 flex items-center justify-center shrink-0" aria-hidden="true">
+                    <i class="fa-solid fa-trash-can-arrow-up text-sm"></i>
                 </div>
-            {% empty %}
-                {% for level in academic_levels %}
-                    {% for grade in level.grades %}
-                        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
-                            <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
-                                <h4 class="text-sm font-black text-neutral-900">{{ grade.grade }}</h4>
-                                <span class="text-[11px] font-bold bg-neutral-100 text-neutral-800 px-2.5 py-1 rounded-full" data-year-count="{{ grade.grade }}">0 pendientes / 0 entregas</span>
-                            </div>
-                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                {% for section in grade.sections %}
-                                    <div class="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-col justify-between gap-3" data-section-tile data-grade="{{ grade.grade }}" data-section="{{ section.section }}">
-                                        <div>
-                                            <p class="text-xs font-black text-neutral-900">{{ grade.grade }} - Sección {{ section.section }}</p>
-                                            <p class="text-[11px] text-neutral-600 mt-1">Entregas: <strong class="section-tile-count">0</strong> · Pendientes: <strong class="section-tile-pending text-loyola">0</strong> · Calificados: <strong class="section-tile-graded">0</strong></p>
-                                        </div>
-                                        <button type="button" onclick="openSectionInGrading('{{ grade.grade }}', '{{ section.section }}')" class="w-full text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white py-2 rounded-lg">Calificar Sección {{ section.section }}</button>
-                                    </div>
-                                {% endfor %}
-                            </div>
-                        </div>
-                    {% endfor %}
-                {% empty %}
-                    <div class="bg-white border border-neutral-200 rounded-2xl p-5 text-xs text-neutral-500">No hay secciones registradas.</div>
-                {% endfor %}
-            {% endfor %}
+                <div>
+                    <h3 class="text-sm font-black text-neutral-900">Papelera de evaluaciones y borradores</h3>
+                    <p class="text-[11px] text-neutral-500 mt-0.5">
+                        Los elementos eliminados permanecen aquí durante <strong>{{ trash_retention_days|default:14 }} días</strong> para que puedas restaurarlos.
+                        Al cumplirse los {{ trash_retention_days|default:14 }} días se retiran automáticamente de esta vista, conservando sus registros en la base de datos para auditoría.
+                    </p>
+                </div>
+            </div>
+            <span class="text-[11px] font-bold bg-neutral-100 text-neutral-700 border border-neutral-200 px-3 py-1.5 rounded-lg whitespace-nowrap">{{ trashed_exam_count|default:0 }} en papelera</span>
+        </div>
+
+        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+            <div class="loyola-roster-scroll overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                        <tr>
+                            <th class="px-5 py-3.5 font-bold">Evaluación</th>
+                            <th class="px-4 py-3.5 font-bold">Estado previo</th>
+                            <th class="px-4 py-3.5 font-bold">Eliminada</th>
+                            <th class="px-4 py-3.5 font-bold">Retención restante</th>
+                            <th class="px-5 py-3.5 font-bold text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-neutral-100">
+                        {% for exam in trashed_exams %}
+                            <tr data-trashed-exam-id="{{ exam.pk }}" class="hover:bg-neutral-50/70">
+                                <td class="px-5 py-3.5">
+                                    <strong class="text-neutral-900 block">{{ exam.title }}</strong>
+                                    <span class="block text-[10px] text-neutral-500 mt-0.5">
+                                        {{ exam.subject|default:"General" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.total_points_es|default:"0" }} pts · {{ exam.grade|default:"General" }} - Sec. {{ exam.section|default:"—" }}
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3.5">
+                                    <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">{{ exam.get_state_display }}</span>
+                                </td>
+                                <td class="px-4 py-3.5 text-neutral-500 whitespace-nowrap">{{ exam.deleted_at|date:"d/m/Y H:i" }}</td>
+                                <td class="px-4 py-3.5 whitespace-nowrap">
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold">
+                                        Quedan {{ exam.trash_days_remaining }} día{{ exam.trash_days_remaining|pluralize }}
+                                    </span>
+                                    <span class="block text-[10px] text-neutral-400 mt-0.5">Expira: {{ exam.effective_trash_expires_at|date:"d/m/Y H:i" }}</span>
+                                </td>
+                                <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                    <form method="post" action="{% url 'assessments:exam_restore' exam.pk %}" class="inline-block">
+                                        {% csrf_token %}
+                                        <button type="submit" class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-charcoal hover:bg-neutral-800 text-white transition-colors">
+                                            <i class="fa-solid fa-rotate-left text-[10px]" aria-hidden="true"></i> Restaurar
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="5" class="px-5 py-10 text-center text-neutral-500">
+                                    La papelera está vacía. Las evaluaciones o borradores eliminados aparecerán aquí durante {{ trash_retention_days|default:14 }} días.
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 </section>

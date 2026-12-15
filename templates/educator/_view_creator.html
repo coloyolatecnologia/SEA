@@ -8,7 +8,7 @@
          data-detail-url="{% url 'assessments:exam_detail' 0 %}"
          data-user-key="{{ request.user.pk|default:'anon' }}"
          data-today="{% now 'Y-m-d' %}">
-    {{ sections_by_year|json_script:"creator-sections-by-grade" }}
+    {{ creator_sections_by_year|default:sections_by_year|json_script:"creator-sections-by-grade" }}
     {% if edit_exam_data %}{{ edit_exam_data|json_script:"creator-edit-exam-data" }}{% endif %}
     <style>
         body:not(.student-mode) .student-only { display: none !important; }
@@ -76,6 +76,18 @@
         }
         .creator-points-invalid {
             box-shadow: 0 0 0 2px #b42318 !important;
+        }
+        #view-creator input[type="number"][data-points]::-webkit-outer-spin-button,
+        #view-creator input[type="number"][data-points]::-webkit-inner-spin-button,
+        #view-creator .no-number-spinner::-webkit-outer-spin-button,
+        #view-creator .no-number-spinner::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        #view-creator input[type="number"][data-points],
+        #view-creator .no-number-spinner {
+            -moz-appearance: textfield;
+            appearance: textfield;
         }
     </style>
 
@@ -169,7 +181,8 @@
                     <div class="space-y-3" data-creator-config-fields>
                         <div>
                             <label for="creator-title" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Título del Examen</label>
-                            <input type="text" id="creator-title" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 font-semibold focus:outline-none focus:border-neutral-900 bg-white">
+                            <input type="text" id="creator-title" title="Solo letras (incluyendo tildes y ñ), números, espacios, guion bajo (_) y punto (.)" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 font-semibold focus:outline-none focus:border-neutral-900 bg-white">
+                            <p id="creator-title-error" class="hidden text-[10px] font-bold text-loyola mt-1" role="alert"></p>
                         </div>
 
                         <div>
@@ -216,6 +229,8 @@
                             </div>
                         </div>
 
+                        <div id="creator-sections-chips" class="hidden flex flex-wrap items-center gap-1.5 pt-0.5" aria-live="polite" data-selected-sections></div>
+
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label for="creator-date" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Fecha</label>
@@ -228,11 +243,15 @@
                         </div>
 
                         <div>
-                            <label for="creator-token" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Token</label>
-                            <input type="text" id="creator-token" value="Se genera al guardar" readonly class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-neutral-100 font-mono font-bold text-center tracking-widest text-neutral-900 token-underline-red cursor-not-allowed select-all">
+                            <div class="flex items-center justify-between gap-2 mb-1">
+                                <label for="creator-max-score" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider">Nota máxima (escala)</label>
+                                <span class="text-[10px] font-semibold text-neutral-500">Por defecto 20,00</span>
+                            </div>
+                            <input type="text" id="creator-max-score" inputmode="decimal" autocomplete="off" maxlength="6" value="20,00" placeholder="20,00" class="no-number-spinner w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-bold tabular-nums focus:outline-none focus:border-neutral-900">
+                            <p id="creator-max-score-error" class="hidden text-[10px] font-bold text-loyola mt-1" role="alert"></p>
                         </div>
 
-                        <label class="flex items-center gap-2 text-[11px] font-bold text-neutral-700">
+                        <label class="flex items-center gap-2 text-[11px] font-bold text-neutral-700 pt-1">
                             <input type="checkbox" id="creator-allow-late" class="rounded border-neutral-300 text-loyola focus:ring-loyola">
                             Permitir entregas después de la fecha
                         </label>
@@ -243,9 +262,12 @@
                             <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Preguntas</span>
                             <span id="creator-total-questions" class="text-base font-black text-neutral-900 tabular-nums">0</span>
                         </div>
-                        <div id="creator-total-points-card" class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
-                            <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Puntos</span>
-                            <span class="text-base font-black text-neutral-900 leading-tight"><span id="creator-total-points" class="tabular-nums">0</span> <span class="text-[11px] font-bold text-neutral-500">/ 20 pts</span></span>
+                        <div id="creator-total-points-card" class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 flex flex-col justify-center gap-0.5">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Puntos</span>
+                                <span class="text-sm font-black text-neutral-900 leading-tight whitespace-nowrap"><span id="creator-total-points" class="tabular-nums">0,00</span> <span class="text-[10px] font-bold text-neutral-500">pts</span></span>
+                            </div>
+                            <span class="text-[10px] font-semibold text-neutral-500 text-right tabular-nums">Escala: <strong id="creator-max-score-display" class="text-neutral-700">20,00</strong> pts</span>
                         </div>
                     </div>
 

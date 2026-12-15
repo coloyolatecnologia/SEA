@@ -32,54 +32,131 @@
         multimedia: "Recursos y preguntas",
     };
     const MIN_POINTS = 0.1;
-    const MAX_EXAM_POINTS = 20;
+    const DEFAULT_MAX_SCORE = 20;
+    const MAX_TARGET_SCORE = 999.99;
+    const MAX_QUESTION_WEIGHT = 999.99;
     const RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título";
+    const TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_";
+    const EXAM_TITLE_ALLOWED_RE = /^[\p{L}\p{Nd} _.]+$/u;
+    const EXAM_TITLE_DISALLOWED_RE = /[^\p{L}\p{Nd} _.]/gu;
+    const EXAM_TITLE_INVALID_MSG =
+        "El título del examen solo permite letras (incluyendo tildes y ñ), números, espacios, guion bajo (_) y punto (.).";
+
+    function isTemporaryDraftTitle(raw) {
+        const text = String(raw || "").trim().toLowerCase();
+        return (
+            !text ||
+            text === RAW_DRAFT_PLACEHOLDER_TITLE ||
+            text.indexOf(TEMP_DRAFT_TITLE_PREFIX) === 0
+        );
+    }
+
+    function generateTemporaryDraftTitle() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, "0");
+        const d = String(now.getDate()).padStart(2, "0");
+        const hh = String(now.getHours()).padStart(2, "0");
+        const mm = String(now.getMinutes()).padStart(2, "0");
+        return "Borrador_temporal_" + y + m + d + "_" + hh + mm;
+    }
+
+    function isValidExamTitle(raw) {
+        const text = String(raw || "").trim();
+        if (!text) return false;
+        return EXAM_TITLE_ALLOWED_RE.test(text);
+    }
+
+    function normalizeSectionMergeKey(title) {
+        const raw = String(title || "");
+        const stripped = typeof raw.normalize === "function"
+            ? raw.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+            : raw;
+        return stripped
+            .toLowerCase()
+            .replace(/[^\p{L}\p{Nd}]+/gu, " ")
+            .trim()
+            .replace(/\s+/g, " ");
+    }
+
+    function setCreatorTitleError(message) {
+        const errEl = document.getElementById("creator-title-error");
+        const titleEl = document.getElementById("creator-title");
+        if (errEl) {
+            errEl.textContent = message || "";
+            errEl.classList.toggle("hidden", !message);
+        }
+        if (titleEl) {
+            titleEl.classList.toggle("border-loyola", Boolean(message));
+            titleEl.classList.toggle("border-neutral-300", !message);
+        }
+    }
+
+    function sanitizeCreatorTitleInput(input, opts) {
+        if (!input) return true;
+        const raw = String(input.value || "");
+        const cleaned = raw.replace(EXAM_TITLE_DISALLOWED_RE, "");
+        if (cleaned !== raw) {
+            const start = input.selectionStart != null ? input.selectionStart : cleaned.length;
+            const cleanedBefore = raw.slice(0, start).replace(EXAM_TITLE_DISALLOWED_RE, "");
+            input.value = cleaned;
+            const nextPos = Math.max(0, Math.min(cleaned.length, cleanedBefore.length));
+            try {
+                input.setSelectionRange(nextPos, nextPos);
+            } catch (_) {}
+            setCreatorTitleError(EXAM_TITLE_INVALID_MSG);
+            return false;
+        }
+        if (!opts || !opts.preserveError) {
+            setCreatorTitleError("");
+        }
+        return true;
+    }
     const DEFAULT_MEDIA_MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
     const DEFAULT_MEDIA_CHUNK_BYTES = 8 * 1024 * 1024;
     const MEDIA_ACCEPT_ATTR =
-        ".jpg,.jpeg,.png,.webp,.gif,.mp3,.wav,.ogg,.m4a,.mp4,.webm,.pdf,.txt," +
-        "image/jpeg,image/png,image/webp,image/gif,audio/mpeg,audio/wav,audio/ogg,audio/mp4,video/mp4,video/webm,application/pdf,text/plain";
+        ".jpg,.jpeg,.jfif,.png,.webp,.gif,.bmp,.mp3,.wav,.ogg,.m4a,.aac,.mp4,.webm,.mov,.pdf,.txt," +
+        "image/jpeg,image/png,image/webp,image/gif,image/bmp,audio/*,video/*,application/pdf,text/plain";
     const MEDIA_ALLOWED_EXTENSIONS = [
         ".jpg",
         ".jpeg",
+        ".jfif",
         ".png",
         ".webp",
         ".gif",
+        ".bmp",
         ".mp3",
         ".wav",
         ".ogg",
         ".m4a",
+        ".aac",
         ".mp4",
         ".webm",
+        ".mov",
         ".pdf",
         ".txt",
     ];
-    const MEDIA_ALLOWED_MIME_TYPES = [
-        "image/jpeg",
-        "image/jpg",
-        "image/pjpeg",
-        "image/png",
-        "image/webp",
-        "image/gif",
-        "audio/mpeg",
-        "audio/mp3",
-        "audio/wav",
-        "audio/x-wav",
-        "audio/ogg",
-        "audio/mp4",
-        "audio/x-m4a",
-        "video/mp4",
-        "video/webm",
-        "application/pdf",
-        "text/plain",
+    const MEDIA_DISALLOWED_MIME_TYPES = [
+        "application/javascript",
+        "application/x-httpd-php",
+        "application/x-javascript",
+        "application/x-msdownload",
+        "application/x-sh",
+        "image/svg+xml",
+        "text/html",
+        "text/javascript",
     ];
+    const FEEDBACK_AUTO_DISMISS_MS = 5000;
     const state = {
         generated: 0,
         simulationSubmitted: null,
         editingExamId: null,
+        editingLinkToken: "",
         editingOriginalDate: "",
+        tempTitle: "",
         addMenuTargetSection: null,
         autosaveTimer: null,
+        feedbackTimer: null,
         autosaving: false,
         savingExplicit: false,
         dirty: false,
@@ -123,7 +200,134 @@
     }
 
     function defaultSectionTitle(type) {
-        return SECTION_HINTS[type] || "Tema del Docente";
+        const base = SECTION_HINTS[type] || "Tema del Docente";
+        if (!sectionsContainer) {
+            return base;
+        }
+        const existingKeys = new Set();
+        sectionsContainer.querySelectorAll("[data-section-title]").forEach(function (input) {
+            const key = normalizeSectionMergeKey(input.value);
+            if (key) existingKeys.add(key);
+        });
+        if (!existingKeys.has(normalizeSectionMergeKey(base))) {
+            return base;
+        }
+        let suffix = 2;
+        while (existingKeys.has(normalizeSectionMergeKey(base + " " + suffix))) {
+            suffix += 1;
+        }
+        return base + " " + suffix;
+    }
+
+    function reindexSectionQuestionLabels(section) {
+        if (!section) return;
+        section.querySelectorAll("[data-question]").forEach(function (card, idx) {
+            const labelEl = card.querySelector("[data-question-ordinal-label]");
+            if (labelEl) {
+                labelEl.textContent = questionOrdinalLabel(idx);
+            }
+        });
+    }
+
+    function mergeDuplicateSectionsInDom(opts) {
+        if (!sectionsContainer) return 0;
+        const announce = Boolean(opts && opts.announce);
+        const sections = Array.prototype.slice.call(
+            sectionsContainer.querySelectorAll("[data-section]")
+        );
+        const seenByKey = new Map();
+        const mergedTitles = [];
+        let mergedCount = 0;
+
+        sections.forEach(function (section) {
+            const titleEl = section.querySelector("[data-section-title]");
+            const titleText = titleEl ? titleEl.value.trim() : "";
+            const key = normalizeSectionMergeKey(titleText);
+            if (!key) {
+                return;
+            }
+            if (!seenByKey.has(key)) {
+                seenByKey.set(key, section);
+                return;
+            }
+            const target = seenByKey.get(key);
+            const targetQuestionList = target.querySelector("[data-question-list]");
+            if (targetQuestionList) {
+                Array.prototype.slice
+                    .call(section.querySelectorAll("[data-question]"))
+                    .forEach(function (card) {
+                        targetQuestionList.appendChild(card);
+                    });
+            }
+            const dupMediaRows = Array.prototype.slice.call(
+                section.querySelectorAll("[data-section-media-row]")
+            );
+            if (dupMediaRows.length) {
+                let targetMediaList = target.querySelector("[data-section-media-list]");
+                if (!targetMediaList) {
+                    const targetBody = target.querySelector("[data-section-body]");
+                    if (targetBody) {
+                        const mediaBox = elementFromHtml(sectionMediaMarkup());
+                        targetBody.insertBefore(mediaBox, targetBody.firstChild);
+                        targetMediaList = target.querySelector("[data-section-media-list]");
+                    }
+                }
+                if (targetMediaList) {
+                    dupMediaRows.forEach(function (row) {
+                        targetMediaList.appendChild(row);
+                    });
+                }
+            }
+            const targetTitleEl = target.querySelector("[data-section-title]");
+            const primaryName = (targetTitleEl && targetTitleEl.value.trim()) || titleText;
+            if (mergedTitles.indexOf(primaryName) < 0) {
+                mergedTitles.push(primaryName);
+            }
+            section.remove();
+            reindexSectionQuestionLabels(target);
+            mergedCount += 1;
+        });
+
+        if (mergedCount > 0) {
+            updateTotals();
+            syncStudentMeta();
+            syncPublishButtonState();
+            if (announce) {
+                const targetLabel = mergedTitles.length === 1
+                    ? "«" + mergedTitles[0] + "»"
+                    : mergedTitles.map(function (t) { return "«" + t + "»"; }).join(", ");
+                showFeedback(
+                    "Se detectaron secciones con nombres similares y se unificaron sus preguntas en " + targetLabel + ".",
+                    "info"
+                );
+            }
+        }
+        return mergedCount;
+    }
+
+    function mergeSectionSpecsForPayload(rawSections) {
+        const merged = [];
+        const byKey = new Map();
+        (rawSections || []).forEach(function (sec) {
+            const key = normalizeSectionMergeKey(sec.title);
+            if (key && byKey.has(key)) {
+                const target = byKey.get(key);
+                target.media = (target.media || []).concat(sec.media || []);
+                target.questions = (target.questions || []).concat(sec.questions || []);
+                return;
+            }
+            const copy = {
+                title: sec.title,
+                type: sec.type,
+                media: (sec.media || []).slice(),
+                questions: (sec.questions || []).slice(),
+            };
+            if (key) {
+                byKey.set(key, copy);
+            }
+            merged.push(copy);
+        });
+        return merged;
     }
 
     function isMultimediaSection(section) {
@@ -167,16 +371,69 @@
         return Number.isFinite(num) ? num : NaN;
     }
 
+    function roundHalfUp2(value) {
+        const n = Number(value) || 0;
+        if (!Number.isFinite(n) || n <= 0) return 0;
+        return Math.floor(n * 100 + 0.5 + 1e-9) / 100;
+    }
+
     function formatNumber(value) {
-        const number = Number(value) || 0;
-        if (Number.isInteger(number)) {
-            return String(number);
-        }
-        return String(Number(number.toFixed(2)));
+        return roundHalfUp2(value).toFixed(2).replace(".", ",");
     }
 
     function formatSpanishCompact(value) {
-        return formatNumber(value).replace(".", ",");
+        return formatNumber(value);
+    }
+
+    function sanitizeDecimalPointsInput(input, maxLimit, isBlur) {
+        if (!input) return NaN;
+        const raw = String(input.value || "");
+        let text = raw.replace(/\./g, ",").replace(/[^0-9,]/g, "");
+        const firstComma = text.indexOf(",");
+        let intPart = firstComma >= 0 ? text.slice(0, firstComma) : text;
+        let decPart = firstComma >= 0 ? text.slice(firstComma + 1).replace(/,/g, "") : "";
+        intPart = intPart.slice(0, 3);
+        decPart = decPart.slice(0, 2);
+        if (firstComma === 0 && !intPart) intPart = "0";
+        let nextVal = firstComma >= 0 ? (intPart + "," + decPart) : intPart;
+        if (isBlur && nextVal.endsWith(",")) {
+            nextVal = nextVal.slice(0, -1);
+        }
+        let parsed = parsePointsValue(nextVal);
+        if (!Number.isNaN(parsed) && maxLimit > 0 && parsed > maxLimit) {
+            parsed = maxLimit;
+            nextVal = formatNumber(maxLimit);
+        } else if (isBlur && nextVal.trim() && !Number.isNaN(parsed)) {
+            if (parsed < MIN_POINTS && parsed > 0) {
+                parsed = MIN_POINTS;
+            }
+            nextVal = formatNumber(parsed);
+        }
+        if (input.value !== nextVal) {
+            input.value = nextVal;
+        }
+        return parsed;
+    }
+
+    function getTargetMaxScore() {
+        const field = document.getElementById("creator-max-score");
+        if (!field) return DEFAULT_MAX_SCORE;
+        const raw = String(field.value || "").trim();
+        if (!raw) return DEFAULT_MAX_SCORE;
+        return parsePointsValue(raw);
+    }
+
+    function setCreatorMaxScoreError(message) {
+        const errEl = document.getElementById("creator-max-score-error");
+        const field = document.getElementById("creator-max-score");
+        if (errEl) {
+            errEl.textContent = message || "";
+            errEl.classList.toggle("hidden", !message);
+        }
+        if (field) {
+            field.classList.toggle("border-loyola", Boolean(message));
+            field.classList.toggle("border-neutral-300", !message);
+        }
     }
 
     function getAllocatedPoints(excludeCard) {
@@ -190,15 +447,11 @@
                 sum += val;
             }
         });
-        return Math.round(sum * 100) / 100;
+        return roundHalfUp2(sum);
     }
 
     function nextDefaultQuestionPoints() {
-        const allocated = getAllocatedPoints(null);
-        const remaining = Math.round((MAX_EXAM_POINTS - allocated) * 100) / 100;
-        if (remaining >= 5) return 5;
-        if (remaining >= MIN_POINTS) return remaining;
-        return MIN_POINTS;
+        return 5;
     }
 
     function formatDate(value) {
@@ -222,6 +475,15 @@
             }
         }
         return "";
+    }
+
+    function getCsrfToken() {
+        const fromCookie = getCookie("csrftoken");
+        if (fromCookie) return fromCookie;
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta && meta.content) return meta.content;
+        const hidden = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        return (hidden && hidden.value) || "";
     }
 
     function initialize() {
@@ -250,11 +512,23 @@
 
         const editDataEl = document.getElementById("creator-edit-exam-data");
         let loadedEditExam = false;
+        let editExamId = null;
         if (editDataEl) {
             try {
                 const editExamData = JSON.parse(editDataEl.textContent || "null");
                 if (editExamData && editExamData.id) {
-                    loadExamIntoCreator(editExamData);
+                    editExamId = editExamData.id;
+                    const localEditSnap = readRecoverySnapshot();
+                    if (
+                        localEditSnap &&
+                        localEditSnap.editingExamId &&
+                        String(localEditSnap.editingExamId) === String(editExamData.id) &&
+                        hasMeaningfulDraftContent(localEditSnap.payload)
+                    ) {
+                        restoreFromParsedSnapshot(localEditSnap);
+                    } else {
+                        loadExamIntoCreator(editExamData);
+                    }
                     loadedEditExam = true;
                 }
             } catch (_) {
@@ -276,6 +550,8 @@
         window.creatorLoadExam = loadExamIntoCreator;
         window.creatorResetForNew = resetCreatorForNew;
         window.creatorClearRecovery = clearRecoverySnapshot;
+        window.creatorHasRecovery = hasRecoverySnapshot;
+        window.creatorWriteRecovery = writeRecoverySnapshot;
         window.creatorSyncMeta = syncStudentMeta;
     }
 
@@ -324,10 +600,24 @@
     function hasMeaningfulDraftContent(payload) {
         if (!payload) return false;
         if ((payload.title || "").trim()) return true;
-        return (payload.sections || []).some(function (sec) {
+        if ((payload.grade || "").trim() || (payload.section || "").trim()) return true;
+        if (payload.allow_late) return true;
+        if (payload.duration && Number(payload.duration) !== 45) return true;
+        if (payload.max_score && Math.abs(Number(payload.max_score) - DEFAULT_MAX_SCORE) > 0.001) return true;
+        const secs = Array.isArray(payload.sections) ? payload.sections : [];
+        if (secs.length > 1) return true;
+        return secs.some(function (sec) {
+            const secTitle = (sec.title || "").trim();
+            if (secTitle && secTitle !== "Tema del Docente" && secTitle !== "Recursos y preguntas") return true;
+            if (sec.type && sec.type !== "simple") return true;
             if ((sec.media || []).length > 0) return true;
-            return (sec.questions || []).some(function (q) {
+            const qs = Array.isArray(sec.questions) ? sec.questions : [];
+            if (qs.length > 1) return true;
+            return qs.some(function (q) {
                 if ((q.prompt || "").trim()) return true;
+                if (typeof q.answer === "string" && q.answer.trim()) return true;
+                if (q.media && (q.media.url || q.media.file_path)) return true;
+                if (q.points !== undefined && Math.abs(Number(q.points) - 5) > 0.001) return true;
                 if ((q.options || []).some(function (o) { return (o.text || "").trim(); })) return true;
                 if ((q.pairs || []).some(function (p) { return (p.left || "").trim() || (p.right || "").trim(); })) return true;
                 return false;
@@ -335,25 +625,65 @@
         });
     }
 
-    function writeRecoverySnapshot() {
-        if (!root || state.suppressDirty || state.savingExplicit) return;
+    function readRecoverySnapshot() {
         try {
-            const payload = collectPayload();
-            if (!hasMeaningfulDraftContent(payload)) return;
-            window.localStorage.setItem(
-                recoveryStorageKey(),
-                JSON.stringify({
-                    payload: payload,
-                    editingExamId: state.editingExamId || null,
-                    savedAt: Date.now(),
-                })
-            );
+            const raw = window.localStorage.getItem(recoveryStorageKey());
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.payload) return null;
+            return parsed;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function hasRecoverySnapshot() {
+        const parsed = readRecoverySnapshot();
+        return Boolean(parsed && parsed.payload && hasMeaningfulDraftContent(parsed.payload));
+    }
+
+    function ensureTempTitleOnPayload(payload, assignTempTitle) {
+        if (!payload) return payload;
+        const currentTitle = String(payload.title || "").trim();
+        if (currentTitle) {
+            if (!isTemporaryDraftTitle(currentTitle)) {
+                state.tempTitle = "";
+            }
+            payload.is_temp_title = isTemporaryDraftTitle(currentTitle);
+            return payload;
+        }
+        if (assignTempTitle) {
+            if (!state.tempTitle) {
+                state.tempTitle = generateTemporaryDraftTitle();
+            }
+            payload.title = state.tempTitle;
+            payload.is_temp_title = true;
+        }
+        return payload;
+    }
+
+    function writeRecoverySnapshot(options) {
+        if (!root || state.suppressDirty || state.savingExplicit) return null;
+        const assignTempTitle = Boolean(options && options.assignTempTitle);
+        try {
+            const payload = collectPayload({ keepEmptySections: true });
+            if (!hasMeaningfulDraftContent(payload)) return null;
+            ensureTempTitleOnPayload(payload, assignTempTitle);
+            const snapshot = {
+                payload: payload,
+                editingExamId: state.editingExamId || null,
+                savedAt: Date.now(),
+            };
+            window.localStorage.setItem(recoveryStorageKey(), JSON.stringify(snapshot));
+            return snapshot;
         } catch (_) {
             /* localStorage may be restricted */
+            return null;
         }
     }
 
     function clearRecoverySnapshot() {
+        state.tempTitle = "";
         try {
             window.localStorage.removeItem(recoveryStorageKey());
         } catch (_) {
@@ -361,39 +691,48 @@
         }
     }
 
+    function restoreFromParsedSnapshot(parsed) {
+        if (!parsed || !parsed.payload || !hasMeaningfulDraftContent(parsed.payload)) {
+            return false;
+        }
+        const p = parsed.payload;
+        const activeToday = getActiveTodayIso();
+        const restoredTitle = String(p.title || "").trim();
+        if (restoredTitle && isTemporaryDraftTitle(restoredTitle)) {
+            state.tempTitle = restoredTitle;
+        }
+        loadExamIntoCreator({
+            id: parsed.editingExamId || null,
+            title: restoredTitle,
+            subject: p.subject || "",
+            grade: p.grade || "",
+            section: p.section || "",
+            date: (p.date && p.date >= activeToday) ? p.date : activeToday,
+            duration: p.duration || 45,
+            max_score: p.max_score || DEFAULT_MAX_SCORE,
+            allow_late: Boolean(p.allow_late),
+            sections: Array.isArray(p.sections) ? p.sections : [],
+        });
+        if (!parsed.editingExamId) {
+            const heading = document.getElementById("creator-page-heading");
+            if (heading) heading.textContent = "Creador de Exámenes";
+        }
+        setAutosaveStatus("Borrador recuperado", "saved");
+        showFeedback(
+            restoredTitle && isTemporaryDraftTitle(restoredTitle)
+                ? "Se recuperó tu avance con el título temporal «" + restoredTitle + "». Puedes cambiarlo cuando gustes."
+                : "Se recuperó tu borrador guardado automáticamente para continuar donde quedaste.",
+            "info"
+        );
+        state.dirty = true;
+        scheduleAutosave(600);
+        return true;
+    }
+
     function tryRestoreRecoverySnapshot() {
         try {
-            const raw = window.localStorage.getItem(recoveryStorageKey());
-            if (!raw) return false;
-            const parsed = JSON.parse(raw);
-            if (!parsed || !parsed.payload || !hasMeaningfulDraftContent(parsed.payload)) {
-                return false;
-            }
-            const p = parsed.payload;
-            const activeToday = getActiveTodayIso();
-            loadExamIntoCreator({
-                id: parsed.editingExamId || null,
-                title: p.title || "",
-                subject: p.subject || "",
-                grade: p.grade || "",
-                section: p.section || "",
-                date: (p.date && p.date >= activeToday) ? p.date : activeToday,
-                duration: p.duration || 45,
-                allow_late: Boolean(p.allow_late),
-                sections: Array.isArray(p.sections) ? p.sections : [],
-            });
-            if (!parsed.editingExamId) {
-                const heading = document.getElementById("creator-page-heading");
-                if (heading) heading.textContent = "Creador de Exámenes";
-            }
-            setAutosaveStatus("Borrador recuperado", "saved");
-            showFeedback(
-                "Se recuperó tu borrador no guardado tras una interrupción y se está sincronizando como Borrador.",
-                "info"
-            );
-            state.dirty = true;
-            scheduleAutosave(400);
-            return true;
+            const parsed = readRecoverySnapshot();
+            return restoreFromParsedSnapshot(parsed);
         } catch (_) {
             return false;
         }
@@ -402,13 +741,14 @@
     function markDirtyAndPersist() {
         if (state.suppressDirty || state.savingExplicit) return;
         state.dirty = true;
-        writeRecoverySnapshot();
+        writeRecoverySnapshot({ assignTempTitle: false });
         if (!navigator.onLine) {
+            writeRecoverySnapshot({ assignTempTitle: true });
             setAutosaveStatus("Sin conexión · Guardado local", "error");
             return;
         }
         setAutosaveStatus("Cambios pendientes...", "neutral");
-        scheduleAutosave(3200);
+        scheduleAutosave(2600);
     }
 
     function scheduleAutosave(delayMs) {
@@ -416,14 +756,20 @@
         window.clearTimeout(state.autosaveTimer);
         state.autosaveTimer = window.setTimeout(function () {
             autosaveDraft(false);
-        }, typeof delayMs === "number" ? delayMs : 3200);
+        }, typeof delayMs === "number" ? delayMs : 2600);
     }
 
-    async function autosaveDraft(useKeepalive) {
-        if (!root || state.savingExplicit || state.autosaving || !state.dirty) return;
-        const payload = collectPayload();
+    async function autosaveDraft(useKeepalive, opts) {
+        const forceSave = Boolean(opts && opts.force);
+        if (!root || state.savingExplicit) return;
+        if (!useKeepalive && state.autosaving) return;
+        if (!state.dirty && !forceSave) return;
+        const payload = collectPayload({ keepEmptySections: true });
         if (!hasMeaningfulDraftContent(payload)) return;
-        const csrfToken = getCookie("csrftoken");
+        ensureTempTitleOnPayload(payload, true);
+        writeRecoverySnapshot({ assignTempTitle: true });
+
+        const csrfToken = getCsrfToken();
         if (!csrfToken) return;
 
         payload.autosave = true;
@@ -431,7 +777,6 @@
         payload.client_today = getActiveTodayIso();
 
         if (!navigator.onLine) {
-            writeRecoverySnapshot();
             setAutosaveStatus("Sin conexión · Guardado local", "error");
             return;
         }
@@ -453,18 +798,20 @@
             if (response.ok && result && result.ok && result.exam_id) {
                 state.editingExamId = result.exam_id;
                 state.dirty = false;
-                const tokenEl = document.getElementById("creator-token");
-                if (tokenEl && result.link_token) {
-                    tokenEl.value = result.link_token;
+                if (result.link_token) {
+                    state.editingLinkToken = result.link_token;
                 }
-                writeRecoverySnapshot();
+                if (result.is_temp_title && result.title) {
+                    state.tempTitle = result.title;
+                }
+                writeRecoverySnapshot({ assignTempTitle: Boolean(result.is_temp_title) });
                 const nowStr = new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
                 setAutosaveStatus("Borrador guardado · " + nowStr, "saved");
             } else {
                 setAutosaveStatus("Resguardado localmente", "neutral");
             }
         } catch (_) {
-            writeRecoverySnapshot();
+            writeRecoverySnapshot({ assignTempTitle: true });
             setAutosaveStatus("Sin red · Resguardado local", "error");
         } finally {
             state.autosaving = false;
@@ -473,28 +820,34 @@
 
     function bindPersistenceLifecycle() {
         window.addEventListener("offline", function () {
-            writeRecoverySnapshot();
+            writeRecoverySnapshot({ assignTempTitle: true });
             setAutosaveStatus("Sin conexión · Guardado local", "error");
         });
         window.addEventListener("online", function () {
-            if (state.dirty) {
+            if (state.dirty || hasRecoverySnapshot()) {
                 setAutosaveStatus("Reconectado · Sincronizando...", "neutral");
-                autosaveDraft(false);
+                autosaveDraft(false, { force: true });
             }
         });
         document.addEventListener("visibilitychange", function () {
-            if (document.visibilityState === "hidden" && state.dirty) {
-                writeRecoverySnapshot();
-                autosaveDraft(true);
+            if (document.visibilityState === "hidden") {
+                const snap = writeRecoverySnapshot({ assignTempTitle: true });
+                if (snap && (state.dirty || !state.editingExamId)) {
+                    autosaveDraft(true, { force: true });
+                }
             }
         });
         window.addEventListener("pagehide", function () {
-            if (state.dirty) {
-                writeRecoverySnapshot();
-                autosaveDraft(true);
+            const snap = writeRecoverySnapshot({ assignTempTitle: true });
+            if (snap && (state.dirty || !state.editingExamId)) {
+                autosaveDraft(true, { force: true });
             }
         });
         window.addEventListener("beforeunload", function (event) {
+            const snap = writeRecoverySnapshot({ assignTempTitle: true });
+            if (snap && (state.dirty || !state.editingExamId)) {
+                autosaveDraft(true, { force: true });
+            }
             if (state.activeUploads > 0) {
                 event.preventDefault();
                 event.returnValue = "Hay una carga multimedia en progreso.";
@@ -507,6 +860,7 @@
         root.addEventListener("click", handleClick);
         root.addEventListener("change", handleChange);
         root.addEventListener("input", handleInput);
+        root.addEventListener("focusout", handleFocusOut);
         root.addEventListener("dragenter", handleDragOver);
         root.addEventListener("dragover", handleDragOver);
         root.addEventListener("dragleave", handleDragLeave);
@@ -517,7 +871,7 @@
             }
         });
 
-        ["creator-subject", "creator-title", "creator-grade", "creator-section", "creator-date", "creator-duration"].forEach(function (id) {
+        ["creator-subject", "creator-title", "creator-grade", "creator-section", "creator-date", "creator-duration", "creator-max-score"].forEach(function (id) {
             const field = document.getElementById(id);
             if (!field) {
                 return;
@@ -525,6 +879,48 @@
             field.addEventListener("change", syncStudentMeta);
             field.addEventListener("input", syncStudentMeta);
         });
+
+        const maxScoreInput = document.getElementById("creator-max-score");
+        if (maxScoreInput) {
+            const syncMaxScore = function (isBlur) {
+                const rawTrim = String(maxScoreInput.value || "").trim();
+                if (isBlur && !rawTrim) {
+                    maxScoreInput.value = formatNumber(DEFAULT_MAX_SCORE);
+                    setCreatorMaxScoreError("");
+                } else {
+                    const parsed = sanitizeDecimalPointsInput(maxScoreInput, MAX_TARGET_SCORE, isBlur);
+                    if (isBlur && (Number.isNaN(parsed) || parsed < MIN_POINTS)) {
+                        setCreatorMaxScoreError("La nota máxima debe ser al menos 0,10 puntos.");
+                    } else {
+                        setCreatorMaxScoreError("");
+                    }
+                }
+                updateTotals();
+                markDirtyAndPersist();
+            };
+            maxScoreInput.addEventListener("input", function () { syncMaxScore(false); });
+            maxScoreInput.addEventListener("change", function () { syncMaxScore(true); });
+            maxScoreInput.addEventListener("blur", function () { syncMaxScore(true); });
+        }
+
+        const creatorTitleInput = document.getElementById("creator-title");
+        if (creatorTitleInput) {
+            creatorTitleInput.addEventListener("keydown", function (event) {
+                if (event.ctrlKey || event.metaKey || event.altKey) {
+                    return;
+                }
+                if (event.key && event.key.length === 1 && !EXAM_TITLE_ALLOWED_RE.test(event.key)) {
+                    event.preventDefault();
+                    setCreatorTitleError(EXAM_TITLE_INVALID_MSG);
+                }
+            });
+            creatorTitleInput.addEventListener("input", function () {
+                sanitizeCreatorTitleInput(creatorTitleInput);
+            });
+            creatorTitleInput.addEventListener("blur", function () {
+                sanitizeCreatorTitleInput(creatorTitleInput);
+            });
+        }
 
         const dateInput = document.getElementById("creator-date");
         if (dateInput) {
@@ -541,8 +937,11 @@
             dateInput.addEventListener("blur", checkPastDate);
         }
 
+        const STANDARD_SECTIONS = ["A", "B", "C"];
+        const ALL_SECTIONS_SENTINEL = "TODAS";
         const gradeSelect = document.getElementById("creator-grade");
         const sectionSelect = document.getElementById("creator-section");
+        const sectionsChipsEl = document.getElementById("creator-sections-chips");
         const sectionsDataEl = document.getElementById("creator-sections-by-grade");
         let sectionsByGrade = {};
         if (sectionsDataEl) {
@@ -552,6 +951,138 @@
                 sectionsByGrade = {};
             }
         }
+
+        function getAvailableSectionsForGrade(grade) {
+            const g = String(grade || "").trim();
+            if (!g) return [];
+            const raw = Array.isArray(sectionsByGrade[g]) ? sectionsByGrade[g] : [];
+            const merged = STANDARD_SECTIONS.slice();
+            raw.forEach(function (sec) {
+                const s = String(sec || "").trim();
+                if (s && merged.indexOf(s) < 0) merged.push(s);
+            });
+            return merged;
+        }
+
+        function expandSectionsInput(rawValue, grade) {
+            const available = getAvailableSectionsForGrade(grade);
+            const pool = available.length ? available : STANDARD_SECTIONS.slice();
+            const text = String(rawValue || "").trim();
+            if (!text) return [];
+            const lower = text.toLowerCase();
+            if (lower === "todas" || lower === "all" || lower === "todas las secciones") {
+                return pool.slice();
+            }
+            const out = [];
+            text.split(/[,;]+/).forEach(function (part) {
+                let cleaned = String(part || "").trim();
+                if (!cleaned) return;
+                const lc = cleaned.toLowerCase();
+                if (lc === "todas" || lc === "all") {
+                    pool.forEach(function (sec) {
+                        if (out.indexOf(sec) < 0) out.push(sec);
+                    });
+                    return;
+                }
+                if (cleaned.length === 1 && /^[a-z]$/i.test(cleaned)) {
+                    cleaned = cleaned.toUpperCase();
+                }
+                if (out.indexOf(cleaned) < 0) {
+                    out.push(cleaned);
+                }
+            });
+            out.sort(function (a, b) {
+                const ia = pool.indexOf(a);
+                const ib = pool.indexOf(b);
+                const pa = ia >= 0 ? ia : pool.length;
+                const pb = ib >= 0 ? ib : pool.length;
+                return pa !== pb ? pa - pb : a.localeCompare(b);
+            });
+            return out;
+        }
+
+        function renderSelectedSectionChips(sectionList) {
+            if (!sectionsChipsEl) return;
+            sectionsChipsEl.innerHTML = "";
+            if (!sectionList || sectionList.length <= 1) {
+                sectionsChipsEl.classList.add("hidden");
+                sectionsChipsEl.dataset.selectedSections = (sectionList || []).join(",");
+                return;
+            }
+            sectionsChipsEl.classList.remove("hidden");
+            sectionsChipsEl.dataset.selectedSections = sectionList.join(",");
+            const label = document.createElement("span");
+            label.className = "text-[10px] font-bold text-neutral-500 uppercase tracking-wider mr-0.5";
+            label.textContent = "Secciones:";
+            sectionsChipsEl.appendChild(label);
+            sectionList.forEach(function (sec) {
+                const chip = document.createElement("span");
+                chip.className = "inline-flex items-center gap-1 rounded-full bg-charcoal text-white px-2.5 py-0.5 text-[10px] font-bold";
+                chip.dataset.sectionChip = sec;
+                const textSpan = document.createElement("span");
+                textSpan.textContent = "Sección " + sec;
+                const removeBtn = document.createElement("button");
+                removeBtn.type = "button";
+                removeBtn.className = "ml-0.5 text-neutral-300 hover:text-white leading-none font-black";
+                removeBtn.setAttribute("aria-label", "Quitar sección " + sec);
+                removeBtn.textContent = "×";
+                removeBtn.addEventListener("click", function () {
+                    const remaining = sectionList.filter(function (item) { return item !== sec; });
+                    applyExpandedSectionValue(remaining.join(","), true);
+                });
+                chip.append(textSpan, removeBtn);
+                sectionsChipsEl.appendChild(chip);
+            });
+        }
+
+        function applyExpandedSectionValue(rawValue, triggerChange) {
+            if (!sectionSelect) return [];
+            const selectedGrade = gradeSelect ? (gradeSelect.value || "").trim() : "";
+            const expanded = expandSectionsInput(rawValue, selectedGrade);
+
+            Array.prototype.slice
+                .call(sectionSelect.querySelectorAll('option[data-expanded-sections="1"]'))
+                .forEach(function (node) { node.remove(); });
+
+            if (!expanded.length) {
+                sectionSelect.value = "";
+            } else if (expanded.length === 1) {
+                const single = expanded[0];
+                const exists = Array.prototype.some.call(sectionSelect.options, function (opt) {
+                    return opt.value === single;
+                });
+                if (!exists) {
+                    const extraOpt = document.createElement("option");
+                    extraOpt.value = single;
+                    extraOpt.textContent = single;
+                    sectionSelect.appendChild(extraOpt);
+                }
+                sectionSelect.value = single;
+            } else {
+                const canonical = expanded.join(",");
+                const display = expanded.join(", ");
+                const resolvedOpt = document.createElement("option");
+                resolvedOpt.value = canonical;
+                resolvedOpt.textContent = display;
+                resolvedOpt.setAttribute("data-expanded-sections", "1");
+                const todasOpt = sectionSelect.querySelector('option[value="' + ALL_SECTIONS_SENTINEL + '"]');
+                if (todasOpt) {
+                    sectionSelect.insertBefore(resolvedOpt, todasOpt);
+                } else {
+                    sectionSelect.appendChild(resolvedOpt);
+                }
+                sectionSelect.value = canonical;
+            }
+
+            renderSelectedSectionChips(expanded);
+            if (triggerChange) {
+                syncStudentMeta();
+                syncPublishButtonState();
+                markDirtyAndPersist();
+            }
+            return expanded;
+        }
+
         function syncSectionsForGrade() {
             if (!gradeSelect || !sectionSelect) return;
             const selectedGrade = (gradeSelect.value || "").trim();
@@ -564,11 +1095,12 @@
                 opt.textContent = "Seleccione un año primero";
                 sectionSelect.appendChild(opt);
                 sectionSelect.value = "";
+                renderSelectedSectionChips([]);
                 syncStudentMeta();
                 syncPublishButtonState();
                 return;
             }
-            const allowed = Array.isArray(sectionsByGrade[selectedGrade]) ? sectionsByGrade[selectedGrade] : [];
+            const allowed = getAvailableSectionsForGrade(selectedGrade);
             sectionSelect.disabled = allowed.length === 0;
             const placeholder = document.createElement("option");
             placeholder.value = "";
@@ -580,15 +1112,38 @@
                 opt.textContent = sec;
                 sectionSelect.appendChild(opt);
             });
-            sectionSelect.value = allowed.includes(previousSection) ? previousSection : "";
+            if (allowed.length > 1) {
+                const allOpt = document.createElement("option");
+                allOpt.value = ALL_SECTIONS_SENTINEL;
+                allOpt.textContent = "Todas";
+                sectionSelect.appendChild(allOpt);
+            }
+            const prevExpanded = expandSectionsInput(previousSection, selectedGrade).filter(function (s) {
+                return allowed.indexOf(s) >= 0;
+            });
+            applyExpandedSectionValue(prevExpanded.join(","), false);
             syncStudentMeta();
             syncPublishButtonState();
+        }
+        if (sectionSelect) {
+            sectionSelect.addEventListener("change", function () {
+                const rawVal = (sectionSelect.value || "").trim();
+                applyExpandedSectionValue(rawVal, false);
+                syncStudentMeta();
+                syncPublishButtonState();
+            });
         }
         if (gradeSelect) {
             gradeSelect.addEventListener("change", syncSectionsForGrade);
             syncSectionsForGrade();
         }
         window.creatorSyncSectionsForGrade = syncSectionsForGrade;
+        window.creatorSetSectionValue = function (val) {
+            return applyExpandedSectionValue(val, false);
+        };
+        window.creatorExpandSectionValue = function (val, grade) {
+            return expandSectionsInput(val, grade || (gradeSelect ? gradeSelect.value : ""));
+        };
     }
 
     function setSelectValueWithFallback(selectEl, value, labelPrefix) {
@@ -610,20 +1165,26 @@
         if (!root) return;
         state.suppressDirty = true;
         state.editingExamId = null;
+        state.editingLinkToken = "";
         state.editingOriginalDate = "";
+        state.tempTitle = "";
         state.dirty = false;
         window.clearTimeout(state.autosaveTimer);
+        clearFeedbackBanner();
         const heading = document.getElementById("creator-page-heading");
         const subtitle = document.getElementById("creator-page-subtitle");
         if (heading) heading.textContent = "Creador de Exámenes";
         if (subtitle) subtitle.textContent = "Diseña la evaluación por secciones, con ocho tipos de pregunta y simulación del estudiante.";
         const titleField = document.getElementById("creator-title");
-        const tokenField = document.getElementById("creator-token");
+        const maxScoreField = document.getElementById("creator-max-score");
         const lateField = document.getElementById("creator-allow-late");
         if (titleField) titleField.value = "";
-        if (tokenField) tokenField.value = "Se genera al guardar";
+        if (maxScoreField) maxScoreField.value = formatNumber(DEFAULT_MAX_SCORE);
+        setCreatorMaxScoreError("");
         if (lateField) lateField.checked = false;
-        if (feedback) feedback.classList.add("hidden");
+        if (typeof window.creatorSetSectionValue === "function") {
+            window.creatorSetSectionValue("");
+        }
         setAutosaveStatus("Autoguardado activo", "neutral");
         enforceDateMinConstraint();
         if (sectionsContainer) {
@@ -663,8 +1224,10 @@
         const sectionEl = document.getElementById("creator-section");
         const dateEl = document.getElementById("creator-date");
         const durationEl = document.getElementById("creator-duration");
-        const tokenEl = document.getElementById("creator-token");
+        const maxScoreEl = document.getElementById("creator-max-score");
         const lateEl = document.getElementById("creator-allow-late");
+
+        state.editingLinkToken = examData.link_token || "";
 
         if (subjectEl && examData.subject) setSelectValueWithFallback(subjectEl, examData.subject);
         if (titleEl) titleEl.value = examData.title || "";
@@ -676,7 +1239,11 @@
         }
         if (sectionEl && examData.section) {
             sectionEl.disabled = false;
-            setSelectValueWithFallback(sectionEl, examData.section);
+            if (typeof window.creatorSetSectionValue === "function") {
+                window.creatorSetSectionValue(examData.section);
+            } else {
+                setSelectValueWithFallback(sectionEl, examData.section);
+            }
         }
         if (dateEl && examData.date) {
             const activeToday = getActiveTodayIso();
@@ -684,7 +1251,15 @@
             dateEl.value = (activeToday && examData.date < activeToday) ? activeToday : examData.date;
         }
         if (durationEl && examData.duration) durationEl.value = String(examData.duration);
-        if (tokenEl && examData.link_token) tokenEl.value = examData.link_token;
+        if (maxScoreEl) {
+            const loadedMax = parsePointsValue(
+                examData.max_score_es || examData.max_score || DEFAULT_MAX_SCORE
+            );
+            maxScoreEl.value = formatNumber(
+                !Number.isNaN(loadedMax) && loadedMax >= MIN_POINTS ? loadedMax : DEFAULT_MAX_SCORE
+            );
+            setCreatorMaxScoreError("");
+        }
         if (lateEl) lateEl.checked = Boolean(examData.allow_late);
 
         if (sectionsContainer) {
@@ -737,7 +1312,10 @@
                     const pointsEl = card.querySelector("[data-points]");
                     if (promptEl) promptEl.value = qData.prompt || "";
                     if (pointsEl && qData.points !== undefined && qData.points !== null) {
-                        pointsEl.value = String(qData.points);
+                        const loadedPts = parsePointsValue(qData.points_es || qData.points);
+                        pointsEl.value = formatNumber(
+                            !Number.isNaN(loadedPts) && loadedPts >= MIN_POINTS ? loadedPts : nextDefaultQuestionPoints()
+                        );
                     }
 
                     if (qType === "simple" || qType === "multiple" || qType === "fill") {
@@ -831,15 +1409,93 @@
         }
     }
 
+    function renderMediaPreviewInto(previewEl, rawUrl, rawKind, rawTitle) {
+        if (!previewEl) return;
+        const url = String(rawUrl || "").trim();
+        previewEl.innerHTML = "";
+        if (!url) {
+            previewEl.classList.add("hidden");
+            return;
+        }
+        const lower = url.toLowerCase().split("?")[0].split("#")[0];
+        const kind = String(rawKind || "").toLowerCase();
+        const isImg = kind === "imagen" || /\.(jpg|jpeg|jfif|png|gif|webp|bmp)$/.test(lower);
+        const isPdf = /\.pdf$/.test(lower);
+        const isAudio = kind === "audio" || /\.(mp3|wav|ogg|m4a|aac)$/.test(lower);
+        const isVideo = kind === "video" || /\.(mp4|webm|mov)$/.test(lower);
+
+        previewEl.classList.remove("hidden");
+        if (isImg) {
+            const img = document.createElement("img");
+            img.src = url;
+            img.alt = rawTitle || "Vista previa de imagen";
+            img.className = "max-h-36 rounded-lg border border-neutral-200 bg-neutral-50 object-contain";
+            img.loading = "lazy";
+            const openLink = document.createElement("a");
+            openLink.href = url;
+            openLink.target = "_blank";
+            openLink.rel = "noopener";
+            openLink.className = "inline-flex items-center gap-1 text-[10px] font-bold text-loyola hover:underline mt-1";
+            openLink.innerHTML = '<i class="fa-solid fa-arrow-up-right-from-square text-[9px]" aria-hidden="true"></i> Abrir imagen';
+            previewEl.append(img, openLink);
+        } else if (isPdf) {
+            const bar = document.createElement("div");
+            bar.className = "flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-[11px]";
+            const info = document.createElement("div");
+            info.className = "flex items-center gap-2 min-w-0";
+            info.innerHTML = '<i class="fa-solid fa-file-pdf text-loyola text-sm shrink-0" aria-hidden="true"></i>';
+            const nameSpan = document.createElement("span");
+            nameSpan.className = "font-bold text-neutral-800 truncate";
+            nameSpan.textContent = rawTitle || url.split("/").pop() || "Documento PDF";
+            info.appendChild(nameSpan);
+            const openLink = document.createElement("a");
+            openLink.href = url;
+            openLink.target = "_blank";
+            openLink.rel = "noopener";
+            openLink.className = "shrink-0 inline-flex items-center gap-1 text-[10px] font-bold text-loyola hover:underline";
+            openLink.innerHTML = '<i class="fa-solid fa-arrow-up-right-from-square text-[9px]" aria-hidden="true"></i> Ver PDF';
+            bar.append(info, openLink);
+            previewEl.appendChild(bar);
+        } else if (isAudio) {
+            const audio = document.createElement("audio");
+            audio.controls = true;
+            audio.preload = "metadata";
+            audio.src = url;
+            audio.className = "w-full max-w-sm";
+            previewEl.appendChild(audio);
+        } else if (isVideo) {
+            const video = document.createElement("video");
+            video.controls = true;
+            video.preload = "metadata";
+            video.src = url;
+            video.className = "max-h-40 rounded-lg border border-neutral-200 bg-black";
+            previewEl.appendChild(video);
+        } else {
+            const link = document.createElement("a");
+            link.href = url;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.className = "inline-flex items-center gap-1.5 text-[11px] font-bold text-loyola hover:underline";
+            link.innerHTML = '<i class="fa-solid fa-paperclip text-[10px]" aria-hidden="true"></i>';
+            const label = document.createElement("span");
+            label.textContent = rawTitle || "Abrir recurso adjunto";
+            link.appendChild(label);
+            previewEl.appendChild(link);
+        }
+    }
+
     function updateQuestionMediaVisual(card) {
         if (!card) return;
         const urlInput = card.querySelector("[data-media-url]");
         const fpInput = card.querySelector("[data-media-file-path]");
+        const kindInput = card.querySelector("[data-media-kind]");
         const titleInput = card.querySelector("[data-media-title]");
         const chip = card.querySelector("[data-media-file-chip]");
         const nameEl = card.querySelector("[data-media-file-name]");
         const badge = card.querySelector("[data-question-media-badge]");
-        const hasUrl = Boolean(urlInput && urlInput.value.trim());
+        const previewEl = card.querySelector("[data-media-preview]");
+        const rawUrl = urlInput ? urlInput.value.trim() : "";
+        const hasUrl = Boolean(rawUrl);
         const filePath = fpInput ? fpInput.value.trim() : "";
         const hasLocal = Boolean(filePath);
         if (chip && nameEl) {
@@ -852,6 +1508,13 @@
         if (badge) {
             badge.classList.toggle("hidden", !(hasUrl || hasLocal));
         }
+        const effectiveUrl = rawUrl || (filePath ? ("/media/" + filePath.replace(/^\/+/, "")) : "");
+        renderMediaPreviewInto(
+            previewEl,
+            effectiveUrl,
+            kindInput ? kindInput.value : "",
+            titleInput ? titleInput.value.trim() : ""
+        );
     }
 
     function getMediaMaxUploadBytes() {
@@ -928,20 +1591,13 @@
         const ext = getFileExtension(file.name);
         if (MEDIA_ALLOWED_EXTENSIONS.indexOf(ext) === -1) {
             return (
-                "Tipo de archivo no permitido. Usa imágenes (JPG, JPEG, PNG, WEBP, GIF), " +
-                "audio (MP3, WAV, OGG, M4A), video (MP4, WEBM), PDF o TXT."
+                "Tipo de archivo no permitido. Usa imágenes (JPG, JPEG, PNG, WEBP, GIF, BMP), " +
+                "audio (MP3, WAV, OGG, M4A, AAC), video (MP4, WEBM, MOV), PDF o TXT."
             );
         }
         const normType = String(file.type || "").split(";")[0].trim().toLowerCase();
-        if (
-            normType &&
-            normType !== "application/octet-stream" &&
-            MEDIA_ALLOWED_MIME_TYPES.indexOf(normType) === -1
-        ) {
-            return (
-                "Formato MIME no permitido (" + normType + "). Usa JPG, JPEG, PNG, WEBP, GIF, " +
-                "audio, video, PDF o TXT."
-            );
+        if (normType && MEDIA_DISALLOWED_MIME_TYPES.indexOf(normType) !== -1) {
+            return "Formato MIME no permitido (" + normType + ").";
         }
         if (typeof file.size === "number" && file.size <= 0) {
             return "El archivo está vacío.";
@@ -1117,7 +1773,8 @@
             }
             const xhr = new XMLHttpRequest();
             xhr.open("POST", url, true);
-            const csrfToken = getCookie("csrftoken");
+            xhr.withCredentials = true;
+            const csrfToken = getCsrfToken();
             if (csrfToken) {
                 xhr.setRequestHeader("X-CSRFToken", csrfToken);
             }
@@ -1169,7 +1826,7 @@
 
     function sendChunkAbort(chunkUploadUrl, uploadId) {
         if (!chunkUploadUrl || !uploadId) return;
-        const csrfToken = getCookie("csrftoken");
+        const csrfToken = getCsrfToken();
         const headers = { "Content-Type": "application/json" };
         if (csrfToken) {
             headers["X-CSRFToken"] = csrfToken;
@@ -1628,6 +2285,7 @@
         const dropzoneClick = event.target.closest("[data-media-dropzone]");
         if (
             dropzoneClick &&
+            dropzoneClick.getAttribute("data-dropzone-scope") !== "section-row" &&
             root.contains(dropzoneClick) &&
             !event.target.closest("[data-action]") &&
             !event.target.closest("input, select, textarea, button, a, label")
@@ -1860,7 +2518,13 @@
         }
         if (action === "add-section-media" && section) {
             event.preventDefault();
-            addSectionMediaRow(section, "imagen", "", "", "");
+            const newRow = addSectionMediaRow(section, "imagen", "", "", "");
+            if (newRow) {
+                const titleInput = newRow.querySelector("[data-media-title]");
+                if (titleInput) {
+                    titleInput.focus();
+                }
+            }
             markDirtyAndPersist();
             return;
         }
@@ -1924,10 +2588,11 @@
 
         if (event.target.matches("[data-media-file-input]")) {
             const dropzone = event.target.closest("[data-media-dropzone]") || event.target.closest("[data-section-media-row]");
-            if (event.target.files && event.target.files.length && dropzone) {
-                handleMediaFilesForTarget(event.target.files, dropzone);
-            }
+            const selectedFiles = event.target.files ? Array.prototype.slice.call(event.target.files) : [];
             event.target.value = "";
+            if (selectedFiles.length && dropzone) {
+                handleMediaFilesForTarget(selectedFiles, dropzone);
+            }
             return;
         }
         if (event.target.matches("[data-media-url], [data-media-title], [data-media-kind]")) {
@@ -1936,13 +2601,13 @@
         }
 
         if (event.target.matches("[data-points]")) {
-            const parsedVal = parsePointsValue(event.target.value);
-            if (!Number.isNaN(parsedVal) && parsedVal > MAX_EXAM_POINTS) {
-                event.target.value = formatNumber(MAX_EXAM_POINTS);
-            }
+            sanitizeDecimalPointsInput(event.target, MAX_QUESTION_WEIGHT, true);
             updateTotals();
         }
         if (event.target.matches("[data-section-title]")) {
+            if (!isStudentMode) {
+                mergeDuplicateSectionsInDom({ announce: true });
+            }
             syncStudentMeta();
         }
         if (event.target.matches("[data-tf-student]") || event.target.matches("[data-answer-key]")) {
@@ -1957,12 +2622,16 @@
         }
     }
 
+    function handleFocusOut(event) {
+        if (event.target && event.target.matches && event.target.matches("[data-points]")) {
+            sanitizeDecimalPointsInput(event.target, MAX_QUESTION_WEIGHT, true);
+            updateTotals();
+        }
+    }
+
     function handleInput(event) {
         if (event.target.matches("[data-points]")) {
-            const parsedVal = parsePointsValue(event.target.value);
-            if (!Number.isNaN(parsedVal) && parsedVal > MAX_EXAM_POINTS) {
-                event.target.value = formatNumber(MAX_EXAM_POINTS);
-            }
+            sanitizeDecimalPointsInput(event.target, MAX_QUESTION_WEIGHT, false);
             updateTotals();
         }
         if (event.target.matches("[data-media-url], [data-media-title]")) {
@@ -1979,7 +2648,10 @@
                     }
                 }
                 const secRow = event.target.closest("[data-section-media-row]");
-                if (secRow) updateSectionMediaRowVisual(secRow);
+                if (secRow) {
+                    inferSectionMediaKindFromUrl(secRow, event.target.value);
+                    updateSectionMediaRowVisual(secRow);
+                }
             }
             const qCard = event.target.closest("[data-question]");
             if (qCard) updateQuestionMediaVisual(qCard);
@@ -2110,22 +2782,43 @@
         syncStudentMeta();
     }
 
+    function inferSectionMediaKindFromUrl(row, rawUrl) {
+        if (!row) return;
+        const kindEl = row.querySelector("[data-media-kind]");
+        if (!kindEl) return;
+        const url = String(rawUrl || "").trim().toLowerCase();
+        if (!url) return;
+        if (url.indexOf("drive.google.com") >= 0) {
+            kindEl.value = "drive";
+        } else if (
+            url.indexOf("youtube.com") >= 0 ||
+            url.indexOf("youtu.be") >= 0 ||
+            url.indexOf("vimeo.com") >= 0 ||
+            /\.(mp4|webm|mov|m4v)(\?|$)/.test(url)
+        ) {
+            kindEl.value = "video";
+        } else if (/\.(mp3|wav|ogg|m4a)(\?|$)/.test(url)) {
+            kindEl.value = "audio";
+        } else if (/\.(pdf|txt|doc|docx|ppt|pptx)(\?|$)/.test(url)) {
+            kindEl.value = "document";
+        } else if (/\.(jpg|jpeg|png|gif|webp|svg)(\?|$)/.test(url)) {
+            kindEl.value = "imagen";
+        }
+    }
+
     function sectionMediaMarkup() {
         return (
-            '<div class="teacher-only bg-white border border-neutral-200 rounded-xl p-4 space-y-3" data-section-media-box>' +
+            '<div class="teacher-only bg-neutral-50/70 border border-neutral-200 rounded-xl p-4 space-y-3" data-section-media-box>' +
             '<div class="flex flex-wrap items-center justify-between gap-2">' +
-            '<div><p class="text-[10px] font-black uppercase tracking-wider text-neutral-600">Recursos multimedia</p>' +
-            '<p class="text-[10px] text-neutral-400">Sube archivos desde tu equipo o añade enlaces de imagen, audio, video o documentos.</p></div>' +
-            '<button type="button" data-action="add-section-media" class="text-[11px] font-bold bg-neutral-900 text-white px-3 py-1.5 rounded-lg hover:bg-neutral-800 transition-colors flex items-center gap-1.5">' +
-            '<i class="fa-solid fa-plus"></i> Añadir recurso</button>' +
-            "</div>" +
-            '<div data-media-dropzone data-dropzone-scope="section" tabindex="0" role="button" class="creator-dropzone rounded-xl px-4 py-4 text-center cursor-pointer">' +
-            '<input type="file" data-media-file-input multiple accept="' + MEDIA_ACCEPT_ATTR + '" class="hidden">' +
-            '<p class="text-xs font-bold text-neutral-700"><i class="fa-solid fa-cloud-arrow-up text-loyola mr-1.5"></i>Arrastra y suelta archivos multimedia aquí o <span class="text-loyola underline">selecciona desde tu equipo</span></p>' +
-            '<p class="text-[10px] text-neutral-400 mt-0.5">' + escapeHtml(mediaUploadHintText()) + '</p>' +
-            "</div>" +
+            '<div>' +
+            '<p class="text-[11px] font-black uppercase tracking-wider text-neutral-800"><i class="fa-solid fa-photo-film text-loyola mr-1.5" aria-hidden="true"></i>Recursos multimedia</p>' +
+            '<p class="text-[10px] text-neutral-500 mt-0.5">' + escapeHtml(mediaUploadHintText()) + '</p>' +
+            '</div>' +
+            '</div>' +
             '<div data-media-upload-status class="hidden text-[10px] font-bold"></div>' +
-            '<div data-section-media-list class="space-y-2"></div>' +
+            '<div data-section-media-list class="space-y-2.5"></div>' +
+            '<button type="button" data-action="add-section-media" class="w-full py-2.5 px-4 rounded-xl bg-loyola hover:bg-red-800 text-white text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-2">' +
+            '<i class="fa-solid fa-plus text-[11px]" aria-hidden="true"></i> Añadir recurso</button>' +
             "</div>"
         );
     }
@@ -2133,48 +2826,66 @@
     function updateSectionMediaRowVisual(row) {
         if (!row) return;
         const fpEl = row.querySelector("[data-media-file-path]");
+        const urlEl = row.querySelector("[data-media-url]");
+        const kindEl = row.querySelector("[data-media-kind]");
+        const titleEl = row.querySelector("[data-media-title]");
         const badge = row.querySelector("[data-row-file-badge]");
+        const previewEl = row.querySelector("[data-media-preview]");
+        const fp = fpEl ? fpEl.value.trim() : "";
         if (badge) {
-            const fp = fpEl ? fpEl.value.trim() : "";
             badge.classList.toggle("hidden", !fp);
         }
+        const rawUrl = urlEl ? urlEl.value.trim() : "";
+        const effectiveUrl = rawUrl || (fp ? ("/media/" + fp.replace(/^\/+/, "")) : "");
+        renderMediaPreviewInto(
+            previewEl,
+            effectiveUrl,
+            kindEl ? kindEl.value : "",
+            titleEl ? titleEl.value.trim() : ""
+        );
     }
 
     function addSectionMediaRow(section, kind, url, title, filePath) {
         const list = section.querySelector("[data-section-media-list]");
         if (!list) {
-            return;
+            return null;
         }
         const safeFilePath = filePath || "";
+        const safeKind = kind || "document";
         const row = elementFromHtml(
-            '<div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-neutral-50 border border-neutral-200 rounded-lg p-2" data-section-media-row data-media-dropzone data-dropzone-scope="section-row">' +
+            '<div class="bg-white border border-neutral-200 rounded-xl p-3 space-y-2.5 shadow-2xs" data-section-media-row data-media-dropzone data-dropzone-scope="section-row">' +
             '<input type="file" data-media-file-input accept="' + MEDIA_ACCEPT_ATTR + '" class="hidden">' +
             '<input data-media-file-path type="hidden" value="' + escapeHtml(safeFilePath) + '">' +
-            '<select data-media-kind class="sm:col-span-2 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
-            '<option value="imagen">Imagen</option>' +
-            '<option value="audio">Audio</option>' +
-            '<option value="video">Video</option>' +
-            '<option value="document">Documento</option>' +
-            '<option value="drive">Drive</option>' +
-            "</select>" +
-            '<input data-media-url type="url" value="' +
-            escapeHtml(url) +
-            '" placeholder="https://... o sube un archivo" class="sm:col-span-5 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
+            '<input data-media-kind type="hidden" value="' + escapeHtml(safeKind) + '">' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' +
+            '<div>' +
+            '<label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Título del recurso</label>' +
             '<input data-media-title type="text" value="' +
             escapeHtml(title) +
-            '" placeholder="Título del recurso" class="sm:col-span-3 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5 bg-white">' +
-            '<div class="sm:col-span-2 flex items-center justify-end gap-1">' +
-            '<span data-row-file-badge class="' + (safeFilePath ? "" : "hidden ") + 'loyola-success-pill text-[9px] font-bold bg-[#14532d] text-white border border-[#0f3f22] px-1.5 py-0.5 rounded">Archivo</span>' +
-            '<button type="button" data-action="upload-section-media-row" class="w-7 h-7 rounded-md bg-white border border-neutral-300 text-neutral-700 hover:border-loyola hover:text-loyola flex items-center justify-center" title="Subir archivo desde el equipo"><i class="fa-solid fa-upload text-[10px]"></i></button>' +
-            '<button type="button" data-action="remove-section-media" class="w-7 h-7 rounded-md text-neutral-400 hover:text-red-700 hover:bg-red-50 flex items-center justify-center" title="Eliminar recurso"><i class="fa-solid fa-xmark text-xs"></i></button>' +
+            '" placeholder="Ej. Infografía de apoyo, Video guía..." class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:border-neutral-900">' +
+            '</div>' +
+            '<div>' +
+            '<label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Enlace o archivo multimedia</label>' +
+            '<input data-media-url type="text" value="' +
+            escapeHtml(url) +
+            '" placeholder="https://... o selecciona un archivo" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:border-neutral-900">' +
+            '</div>' +
+            '</div>' +
+            '<div data-media-preview class="hidden pt-1 flex flex-col items-start gap-1"></div>' +
+            '<div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-neutral-100">' +
+            '<div class="flex items-center gap-2">' +
+            '<button type="button" data-action="upload-section-media-row" class="inline-flex items-center gap-1.5 text-[11px] font-bold bg-neutral-900 hover:bg-neutral-800 text-white px-3 py-1.5 rounded-lg transition-colors" title="Abrir explorador de archivos">' +
+            '<i class="fa-solid fa-folder-open text-[11px]" aria-hidden="true"></i> Explorar archivo</button>' +
+            '<span data-row-file-badge class="' + (safeFilePath ? "" : "hidden ") + 'loyola-success-pill inline-flex items-center gap-1 text-[10px] font-bold bg-[#14532d] text-white border border-[#0f3f22] px-2 py-0.5 rounded-full"><i class="fa-solid fa-check text-[9px]" aria-hidden="true"></i> Archivo adjunto</span>' +
+            '</div>' +
+            '<button type="button" data-action="remove-section-media" class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-500 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded-lg transition-colors" title="Eliminar recurso">' +
+            '<i class="fa-solid fa-trash-can text-[10px]" aria-hidden="true"></i> Quitar</button>' +
             "</div>" +
             "</div>"
         );
-        const select = row.querySelector("[data-media-kind]");
-        if (select) {
-            select.value = kind || "imagen";
-        }
         list.appendChild(row);
+        updateSectionMediaRowVisual(row);
+        return row;
     }
 
     function questionOrdinalLabel(index) {
@@ -2215,16 +2926,16 @@
                 '<i class="' +
                 ICONS[type] +
                 ' text-loyola text-[11px] shrink-0"></i>' +
-                '<span class="text-[11px] font-bold uppercase tracking-wider text-neutral-700 truncate">' +
+                '<span data-question-ordinal-label class="text-[11px] font-bold uppercase tracking-wider text-neutral-700 truncate">' +
                 questionOrdinalLabel(questionIndex) +
                 "</span>" +
                 "</div>" +
                 '<div class="flex items-center gap-1.5 shrink-0">' +
                 '<div class="flex items-center bg-neutral-900 border border-neutral-900 rounded-lg overflow-hidden text-white" data-points-pill>' +
                 '<button type="button" data-action="points-down" class="w-7 h-7 text-neutral-200 hover:bg-neutral-800 hover:text-white transition-colors" title="Restar puntos"><i class="fa-solid fa-minus text-[9px]"></i></button>' +
-                '<input data-points type="number" min="0.1" max="20" step="0.1" value="' +
+                '<input data-points type="text" inputmode="decimal" autocomplete="off" maxlength="6" value="' +
                 formatNumber(nextDefaultQuestionPoints()) +
-                '" class="w-12 text-[11px] font-bold text-center border-0 focus:outline-none focus:ring-0 p-0 bg-neutral-900 text-white">' +
+                '" class="no-number-spinner w-14 text-[11px] font-bold text-center tabular-nums border-0 focus:outline-none focus:ring-0 p-0 bg-neutral-900 text-white">' +
                 '<button type="button" data-action="points-up" class="w-7 h-7 text-neutral-200 hover:bg-neutral-800 hover:text-white transition-colors" title="Sumar puntos"><i class="fa-solid fa-plus text-[9px]"></i></button>' +
                 "</div>" +
                 '<span class="text-[10px] font-bold text-neutral-400">pts</span>' +
@@ -2377,10 +3088,11 @@
             '<option value="document">Documento</option>' +
             '<option value="drive">Drive</option>' +
             "</select>" +
-            '<input data-media-url type="url" placeholder="URL del recurso (opcional)" class="sm:col-span-5 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5">' +
+            '<input data-media-url type="text" placeholder="URL del recurso (opcional)" class="sm:col-span-5 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5">' +
             '<input data-media-title type="text" placeholder="Título del recurso" class="sm:col-span-4 text-[11px] border border-neutral-300 rounded-lg px-2 py-1.5">' +
             '<input data-media-file-path type="hidden" value="">' +
             "</div>" +
+            '<div data-media-preview class="hidden pt-1 flex flex-col items-start gap-1"></div>' +
             "</div>" +
             "</div>"
         );
@@ -2469,25 +3181,20 @@
         }
         const parsed = parsePointsValue(input.value);
         const current = Number.isNaN(parsed) ? 0 : parsed;
-        const otherTotal = getAllocatedPoints(card);
-        const maxForCard = Math.max(
-            MIN_POINTS,
-            Math.round((MAX_EXAM_POINTS - otherTotal) * 100) / 100
-        );
         let next;
         if (delta < 0) {
             if (current <= 0.5) {
-                next = Math.max(MIN_POINTS, Math.round((current - 0.1) * 10) / 10);
+                next = Math.max(MIN_POINTS, Math.round((current - 0.1) * 100) / 100);
             } else {
-                next = Math.max(MIN_POINTS, Math.round((current + delta) * 10) / 10);
+                next = Math.max(MIN_POINTS, Math.round((current + delta) * 100) / 100);
             }
         } else {
             if (current < 0.5) {
-                next = Math.round((Math.max(MIN_POINTS, current) + 0.1) * 10) / 10;
+                next = Math.round((Math.max(MIN_POINTS, current) + 0.1) * 100) / 100;
             } else {
-                next = Math.max(MIN_POINTS, Math.round((current + delta) * 10) / 10);
+                next = Math.max(MIN_POINTS, Math.round((current + delta) * 100) / 100);
             }
-            next = Math.min(maxForCard, MAX_EXAM_POINTS, next);
+            next = Math.min(MAX_QUESTION_WEIGHT, next);
         }
         input.value = formatNumber(next);
         updateTotals();
@@ -2505,10 +3212,16 @@
         const durationEl = document.getElementById("creator-duration");
 
         const titleVal = titleEl ? titleEl.value.trim() : "";
-        if (!titleVal || titleVal.toLowerCase() === RAW_DRAFT_PLACEHOLDER_TITLE) {
+        if (isTemporaryDraftTitle(titleVal)) {
             return {
                 ready: false,
                 reason: "Asigna un título definitivo al examen antes de publicar este borrador.",
+            };
+        }
+        if (!isValidExamTitle(titleVal)) {
+            return {
+                ready: false,
+                reason: EXAM_TITLE_INVALID_MSG,
             };
         }
         if (subjectEl && !String(subjectEl.value || "").trim()) {
@@ -2556,6 +3269,13 @@
                 reason: "Define una duración mayor a 0 minutos para habilitar Guardar y publicar.",
             };
         }
+        const targetMax = getTargetMaxScore();
+        if (Number.isNaN(targetMax) || targetMax < MIN_POINTS || targetMax > MAX_TARGET_SCORE) {
+            return {
+                ready: false,
+                reason: "Define una nota máxima válida (entre 0,10 y 999,99 puntos).",
+            };
+        }
 
         const sectionNodes = Array.prototype.slice.call(root.querySelectorAll("[data-section]"));
         if (!sectionNodes.length) {
@@ -2591,13 +3311,13 @@
                 if (Number.isNaN(pts) || pts < MIN_POINTS) {
                     return {
                         ready: false,
-                        reason: "Cada pregunta debe tener una puntuación mínima de 0,1 puntos.",
+                        reason: "Cada pregunta debe tener una puntuación mínima de 0,10 puntos.",
                     };
                 }
-                if (pts > MAX_EXAM_POINTS) {
+                if (pts > MAX_QUESTION_WEIGHT) {
                     return {
                         ready: false,
-                        reason: "Ninguna pregunta puede superar 20,00 puntos (escala estándar de 20 puntos).",
+                        reason: "Ninguna pregunta puede superar 999,99 puntos.",
                     };
                 }
                 totalPts += pts;
@@ -2649,17 +3369,10 @@
                 }
             }
         }
-        const totalCents = Math.round(totalPts * 100);
         if (!totalQ || totalPts < MIN_POINTS) {
             return {
                 ready: false,
-                reason: "La evaluación debe tener al menos 0,1 puntos totales para publicar.",
-            };
-        }
-        if (totalCents > MAX_EXAM_POINTS * 100) {
-            return {
-                ready: false,
-                reason: "La puntuación total (" + formatSpanishCompact(totalPts) + " / 20 pts) supera el máximo estándar de 20,00 puntos.",
+                reason: "La evaluación debe tener al menos 0,10 puntos totales para publicar.",
             };
         }
         return { ready: true, reason: "" };
@@ -2701,7 +3414,7 @@
             const input = card.querySelector("[data-points]");
             const pill = card.querySelector("[data-points-pill]");
             const value = input ? parsePointsValue(input.value) : NaN;
-            const invalid = Number.isNaN(value) || value < MIN_POINTS || value > MAX_EXAM_POINTS;
+            const invalid = Number.isNaN(value) || value < MIN_POINTS || value > MAX_QUESTION_WEIGHT;
             if (pill) {
                 pill.classList.toggle("creator-points-invalid", invalid);
             }
@@ -2709,11 +3422,18 @@
                 points += value;
             }
         });
-        points = Math.round(points * 100) / 100;
+        points = roundHalfUp2(points);
         totalQuestions.textContent = String(cards.length);
-        totalPoints.textContent = formatSpanishCompact(points);
+        totalPoints.textContent = formatNumber(points);
+        const maxScoreDisp = root.querySelector("#creator-max-score-display");
+        const targetMax = getTargetMaxScore();
+        if (maxScoreDisp) {
+            maxScoreDisp.textContent = formatNumber(
+                !Number.isNaN(targetMax) && targetMax >= MIN_POINTS ? targetMax : DEFAULT_MAX_SCORE
+            );
+        }
         if (totalPointsCard) {
-            const invalidTotal = cards.length === 0 || points < MIN_POINTS || points > MAX_EXAM_POINTS;
+            const invalidTotal = cards.length === 0 || points < MIN_POINTS;
             totalPointsCard.classList.toggle("border-red-300", invalidTotal);
             totalPointsCard.classList.toggle("bg-red-50/60", invalidTotal);
             totalPointsCard.classList.toggle("border-neutral-200", !invalidTotal);
@@ -2759,7 +3479,10 @@
 
         const title = titleField && titleField.value.trim();
         const grade = gradeField ? gradeField.value : "";
-        const section = sectionField ? sectionField.value : "";
+        const rawSection = sectionField ? sectionField.value : "";
+        const expandedSections = typeof window.creatorExpandSectionValue === "function"
+            ? window.creatorExpandSectionValue(rawSection, grade)
+            : (rawSection ? [rawSection] : []);
         const date = dateField ? dateField.value : "";
         const duration = durationField ? durationField.value : "";
 
@@ -2771,8 +3494,10 @@
             if (grade) {
                 pieces.push(grade);
             }
-            if (section) {
-                pieces.push("Sección " + section);
+            if (expandedSections.length > 1) {
+                pieces.push("Secciones " + expandedSections.join(", "));
+            } else if (expandedSections.length === 1) {
+                pieces.push("Sección " + expandedSections[0]);
             }
             if (date) {
                 pieces.push(formatDate(date));
@@ -2948,8 +3673,9 @@
             });
     }
 
-    function collectPayload() {
-        const sections = Array.prototype.map
+    function collectPayload(options) {
+        const keepEmptySections = Boolean(options && options.keepEmptySections);
+        const rawSections = Array.prototype.map
             .call(root.querySelectorAll("[data-section]"), function (section) {
                 const titleField = section.querySelector("[data-section-title]");
                 const questions = Array.prototype.map
@@ -2965,8 +3691,9 @@
                 };
             })
             .filter(function (section) {
-                return section.questions.length > 0 || section.media.length > 0;
+                return keepEmptySections || section.questions.length > 0 || section.media.length > 0;
             });
+        const sections = keepEmptySections ? rawSections : mergeSectionSpecsForPayload(rawSections);
 
         const titleField = document.getElementById("creator-title");
         const subjectField = document.getElementById("creator-subject");
@@ -2975,14 +3702,23 @@
         const dateField = document.getElementById("creator-date");
         const durationField = document.getElementById("creator-duration");
         const lateField = document.getElementById("creator-allow-late");
+        const parsedMaxScore = getTargetMaxScore();
+
+        const rawGradeVal = gradeField ? gradeField.value : "";
+        const rawSectionVal = sectionField ? sectionField.value : "";
+        const expandedSections = typeof window.creatorExpandSectionValue === "function"
+            ? window.creatorExpandSectionValue(rawSectionVal, rawGradeVal)
+            : (rawSectionVal ? rawSectionVal.split(",").map(function (s) { return s.trim(); }).filter(Boolean) : []);
 
         const payload = {
             title: titleField ? titleField.value.trim() : "",
             subject: subjectField ? subjectField.value : "",
-            grade: gradeField ? gradeField.value : "",
-            section: sectionField ? sectionField.value : "",
+            grade: rawGradeVal,
+            section: expandedSections.join(","),
+            sections_selected: expandedSections,
             date: dateField ? dateField.value : "",
             duration: durationField ? parseInt(durationField.value, 10) : 45,
+            max_score: Number.isNaN(parsedMaxScore) ? DEFAULT_MAX_SCORE : roundHalfUp2(parsedMaxScore),
             allow_late: Boolean(lateField && lateField.checked),
             sections: sections,
         };
@@ -3000,6 +3736,8 @@
         }
         if (!payload.title) {
             errors.push("El título del examen es obligatorio.");
+        } else if (!isValidExamTitle(payload.title)) {
+            errors.push(EXAM_TITLE_INVALID_MSG);
         }
         if (!payload.grade) {
             errors.push("Selecciona el año.");
@@ -3015,6 +3753,10 @@
         if (!payload.duration || payload.duration <= 0) {
             errors.push("La duración debe ser mayor que cero.");
         }
+        const parsedTargetMax = parsePointsValue(payload.max_score);
+        if (Number.isNaN(parsedTargetMax) || parsedTargetMax < MIN_POINTS || parsedTargetMax > MAX_TARGET_SCORE) {
+            errors.push("La nota máxima debe estar entre 0,10 y 999,99 puntos.");
+        }
 
         let questionCount = 0;
         let totalPts = 0;
@@ -3026,24 +3768,22 @@
                 const pts = parsePointsValue(q.points);
                 if (Number.isNaN(pts) || pts < MIN_POINTS) {
                     hasLowPointQuestion = true;
-                } else if (pts > MAX_EXAM_POINTS) {
+                } else if (pts > MAX_QUESTION_WEIGHT) {
                     hasHighPointQuestion = true;
                 } else {
                     totalPts += pts;
                 }
             });
         });
-        totalPts = Math.round(totalPts * 100) / 100;
+        totalPts = roundHalfUp2(totalPts);
         if (hasLowPointQuestion) {
-            errors.push("Cada pregunta debe tener una puntuación mínima de 0,1 puntos (no se permiten preguntas de 0 puntos).");
+            errors.push("Cada pregunta debe tener una puntuación mínima de 0,10 puntos (no se permiten preguntas de 0 puntos).");
         }
         if (hasHighPointQuestion) {
-            errors.push("La puntuación de cada pregunta no puede superar 20,00 puntos (escala estándar de 20 puntos).");
+            errors.push("La puntuación de cada pregunta no puede superar 999,99 puntos.");
         }
         if (questionCount === 0 || totalPts < MIN_POINTS) {
-            errors.push("No se puede guardar una evaluación con 0 puntos totales. Agrega al menos una pregunta con mínimo 0,1 puntos.");
-        } else if (totalPts > MAX_EXAM_POINTS) {
-            errors.push("La puntuación total (" + formatSpanishCompact(totalPts) + " / 20 pts) no puede superar el máximo estándar de 20,00 puntos.");
+            errors.push("No se puede guardar una evaluación con 0 puntos totales. Agrega al menos una pregunta con mínimo 0,10 puntos.");
         }
         if (publish) {
             const readiness = evaluatePublishReadiness();
@@ -3054,13 +3794,35 @@
         return errors;
     }
 
+    function clearFeedbackBanner() {
+        if (state.feedbackTimer !== null) {
+            window.clearTimeout(state.feedbackTimer);
+            state.feedbackTimer = null;
+        }
+        if (feedback && typeof window.loyolaCancelAutoDismiss === "function") {
+            window.loyolaCancelAutoDismiss(feedback);
+        }
+        if (feedback) {
+            feedback.classList.add("hidden");
+            feedback.classList.remove("loyola-alert-dismissing");
+        }
+    }
+
     function showFeedback(message, kind) {
         if (!feedback) {
             return;
         }
+        if (state.feedbackTimer !== null) {
+            window.clearTimeout(state.feedbackTimer);
+            state.feedbackTimer = null;
+        }
+        if (typeof window.loyolaCancelAutoDismiss === "function") {
+            window.loyolaCancelAutoDismiss(feedback);
+        }
         feedback.textContent = message;
         feedback.classList.remove(
             "hidden",
+            "loyola-alert-dismissing",
             "bg-red-50",
             "border-red-200",
             "text-red-700",
@@ -3082,7 +3844,31 @@
         } else {
             feedback.classList.add("bg-neutral-50", "border-neutral-200", "text-neutral-700");
         }
+        if (typeof window.loyolaScheduleAutoDismiss === "function") {
+            window.loyolaScheduleAutoDismiss(feedback, FEEDBACK_AUTO_DISMISS_MS, function (el) {
+                el.classList.add("hidden");
+                el.classList.remove("loyola-alert-dismissing");
+            });
+        } else {
+            state.feedbackTimer = window.setTimeout(function () {
+                state.feedbackTimer = null;
+                if (feedback) feedback.classList.add("hidden");
+            }, FEEDBACK_AUTO_DISMISS_MS);
+        }
     }
+
+    window.addEventListener("pagehide", function () {
+        if (state.feedbackTimer !== null) {
+            window.clearTimeout(state.feedbackTimer);
+            state.feedbackTimer = null;
+        }
+    });
+    window.addEventListener("beforeunload", function () {
+        if (state.feedbackTimer !== null) {
+            window.clearTimeout(state.feedbackTimer);
+            state.feedbackTimer = null;
+        }
+    });
 
     function setSaveBusy(busy, trigger) {
         root.querySelectorAll('[data-action="save-draft"], [data-action="save-publish"]').forEach(function (button) {
@@ -3112,6 +3898,7 @@
     }
 
     async function saveExam(publish, trigger) {
+        mergeDuplicateSectionsInDom({ announce: true });
         const payload = collectPayload();
         const errors = validatePayload(payload, publish);
         if (errors.length) {
@@ -3119,7 +3906,7 @@
             return;
         }
 
-        const csrfToken = getCookie("csrftoken");
+        const csrfToken = getCsrfToken();
         if (!csrfToken) {
             showFeedback("No se encontró el token CSRF. Recarga la página.", "error");
             return;
@@ -3167,9 +3954,16 @@
             }
             clearRecoverySnapshot();
 
-            const target =
+            const isPublished = Boolean(result.published) || (result.state && result.state !== "draft");
+            const fallbackDetail =
                 result.detail_url ||
                 root.dataset.detailUrl.replace("/0/", "/" + result.exam_id + "/");
+            const fallbackDraftList =
+                result.evaluations_url ||
+                ("/educator/?view=evaluations&subview=monitor&draft=" + encodeURIComponent(result.exam_id));
+            const target =
+                result.redirect_url ||
+                (isPublished ? fallbackDetail : fallbackDraftList);
             window.location.assign(target);
         } catch (error) {
             state.savingExplicit = false;

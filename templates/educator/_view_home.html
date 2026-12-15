@@ -126,7 +126,7 @@
                                     <p class="text-xs font-black text-neutral-900 truncate">{{ exam.title }} · {{ exam.grade }} - Sección {{ exam.section }}</p>
                                     <p class="text-[11px] text-neutral-600 break-words">{{ exam.submitted_count|default:0 }} entregadas · {{ exam.graded_count|default:0 }} calificadas · {{ exam.roster_count|default:0 }} estudiantes inscritos</p>
                                 </div>
-                                <a href="{% url 'assessments:exam_detail' exam.pk %}" class="shrink-0 text-xs font-bold bg-loyola hover:bg-red-800 text-white px-3.5 py-2 rounded-lg">Calificar</a>
+                                <a href="{{ exam.direct_grade_url }}" data-direct-grade-link="true" class="shrink-0 text-xs font-bold bg-loyola hover:bg-red-800 text-white px-3.5 py-2 rounded-lg">Calificar</a>
                             </div>
                         {% empty %}
                             <p class="p-4 text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl">No hay entregas por calificar.</p>

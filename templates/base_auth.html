@@ -46,9 +46,9 @@
 
     <main id="main-content" class="container page">
         {% if messages %}
-            <div class="messages" aria-live="polite">
+            <div class="messages" data-messages-container aria-live="polite">
                 {% for message in messages %}
-                    <div class="alert alert-{{ message.tags|default:'info' }}">
+                    <div class="alert alert-{{ message.tags|default:'info' }}" data-auto-dismiss="5000" role="status">
                         <span>{{ message }}</span>
                         <button type="button" class="alert-close" data-dismiss aria-label="Cerrar mensaje">&times;</button>
                     </div>
@@ -65,7 +65,7 @@
         </div>
     </footer>
 
-    <script src="{% static 'js/app.js' %}?v=20261209f" defer></script>
+    <script src="{% static 'js/app.js' %}?v=20261215a" defer></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

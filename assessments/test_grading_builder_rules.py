@@ -171,36 +171,20 @@ class GradingAndPublishedLockTests(TestCase):
         self.assertContains(resp, ">innovación<")
         self.assertContains(resp, ">recursos<")
 
-        # Inline educator grading view
+        # Legacy inline grading URL redirects straight to detailed submission_grade view
         dash_resp = self.client.get(
-            reverse("assessments:educator_dashboard") + "?view=evaluations&subview=grading"
+            reverse("assessments:educator_dashboard") + "?view=evaluations&subview=grading",
+            follow=True,
         )
         self.assertEqual(dash_resp.status_code, 200)
+        self.assertEqual(dash_resp.request["PATH_INFO"], detail_grade_url)
         self.assertContains(dash_resp, "Puntos:")
         self.assertNotContains(dash_resp, "Puntos otorgados")
         self.assertContains(dash_resp, "data-fill-inline-prompt")
         self.assertContains(dash_resp, ">innovación<")
         self.assertContains(dash_resp, ">recursos<")
-
-        # Inline PUNTOS control pill is solid black (#111111) with crisp white text
-        dash_html = dash_resp.content.decode("utf-8")
-        inline_pill = re.search(r'<label[^>]+class="[^"]*grading-score-pill[^"]*"[^>]*>', dash_html)
-        self.assertIsNotNone(inline_pill)
-        self.assertIn("bg-[#111111]", inline_pill.group(0))
-        self.assertIn("text-white", inline_pill.group(0))
-
-        # Footer action buttons: Abrir vista detallada (solid black) & Guardar Nota del Examen (institutional red)
-        detail_match = re.search(r'<a[^>]+id="grading-detail-link"[^>]*>', dash_html)
-        save_match = re.search(r'<button[^>]+id="grading-save-btn"[^>]*>', dash_html)
-        self.assertIsNotNone(detail_match)
-        self.assertIsNotNone(save_match)
-        self.assertIn("grading-action-detail", detail_match.group(0))
-        self.assertIn("bg-[#111111]", detail_match.group(0))
-        self.assertIn("text-white", detail_match.group(0))
-        self.assertIn("grading-action-save", save_match.group(0))
-        self.assertIn("bg-loyola", save_match.group(0))
-        self.assertIn("text-white", save_match.group(0))
-        self.assertNotIn("bg-charcoal", save_match.group(0))
+        self.assertContains(dash_resp, 'id="grade-submit-btn"')
+        self.assertContains(dash_resp, "bg-loyola")
 
         # Direct helper test for slash and space-separated multi-blanks
         segs_slash = build_fill_blank_prompt_segments(
@@ -258,17 +242,20 @@ class GradingAndPublishedLockTests(TestCase):
         self.sub_1.refresh_from_db()
         self.assertEqual(self.sub_1.status, SubmissionStatus.SUBMITTED)
 
-        # Accept positive decimal >= 0,1 (e.g. 0,1 and 0,2)
+        # Accept positive decimal >= 0,10 (5 auto MC + 5 auto Fill + 0,2 manual = 10,20 / 15,00 raw -> 13,60 / 20,00)
         min_pos_resp = self.client.post(
             api_url,
             data=json.dumps({"manual_scores": {str(self.q_short.pk): "0,2"}}),
             content_type="application/json",
         )
         self.assertEqual(min_pos_resp.status_code, 200)
-        self.assertEqual(min_pos_resp.json()["score"], "10.20")
-        self.assertEqual(min_pos_resp.json()["score_es"], "10,20")
+        self.assertEqual(min_pos_resp.json()["score"], "13.60")
+        self.assertEqual(min_pos_resp.json()["score_es"], "13,60")
+        self.assertEqual(min_pos_resp.json()["raw_earned"], "10.20")
+        self.assertEqual(min_pos_resp.json()["raw_max"], "15.00")
+        self.assertEqual(min_pos_resp.json()["max_score"], "20.00")
 
-        # Accept Spanish comma decimal within max_points (5 auto MC + 5 auto Fill + 3,5 manual = 13,50)
+        # Accept Spanish comma decimal within max_points (5 auto MC + 5 auto Fill + 3,5 manual = 13,50 / 15,00 raw -> 18,00 / 20,00)
         ok_resp = self.client.post(
             api_url,
             data=json.dumps({"manual_scores": {str(self.q_short.pk): "3,5"}}),
@@ -277,8 +264,9 @@ class GradingAndPublishedLockTests(TestCase):
         self.assertEqual(ok_resp.status_code, 200)
         body = ok_resp.json()
         self.assertTrue(body["ok"])
-        self.assertEqual(body["score"], "13.50")
-        self.assertEqual(body["score_es"], "13,50")
+        self.assertEqual(body["score"], "18.00")
+        self.assertEqual(body["score_es"], "18,00")
+        self.assertEqual(body["raw_earned"], "13.50")
 
         # Reset sub_1 to SUBMITTED and test submission_grade form advances to sub_2 while keeping sub_1 accessible
         self.sub_1.status = SubmissionStatus.SUBMITTED
@@ -288,8 +276,8 @@ class GradingAndPublishedLockTests(TestCase):
             grade_url,
             {
                 f"manual_score_{self.q_short.pk}": "4,25",
-                "final_score": "14,25",
-                "feedback": "Excelente explicación.",
+                "final_score": "19,00",
+                "feedback": "Excelente explicación",
             },
         )
         self.assertRedirects(
@@ -299,7 +287,10 @@ class GradingAndPublishedLockTests(TestCase):
         )
         self.sub_1.refresh_from_db()
         self.assertEqual(self.sub_1.status, SubmissionStatus.GRADED)
-        self.assertEqual(self.sub_1.final_score, Decimal("14.25"))
+        self.assertEqual(self.sub_1.final_score, Decimal("19.00"))
+        self.assertEqual(self.sub_1.raw_earned_points, Decimal("14.25"))
+        self.assertEqual(self.sub_1.raw_max_points, Decimal("15.00"))
+        self.assertEqual(self.sub_1.target_max_score, Decimal("20.00"))
 
         # Previous submission remains accessible to re-open and edit
         revisit_resp = self.client.get(grade_url)
@@ -312,7 +303,9 @@ class GradingAndPublishedLockTests(TestCase):
             reverse("assessments:exam_detail", args=[self.exam.pk])
         )
         self.assertEqual(detail_resp.status_code, 200)
-        self.assertContains(detail_resp, "Publicada · Edición bloqueada")
+        self.assertContains(detail_resp, "data-published-edit-lock")
+        self.assertContains(detail_resp, "En curso")
+        self.assertNotContains(detail_resp, "Edición bloqueada")
         self.assertNotContains(
             detail_resp, reverse("assessments:exam_edit", args=[self.exam.pk])
         )
@@ -320,40 +313,12 @@ class GradingAndPublishedLockTests(TestCase):
             detail_resp, reverse("assessments:question_create", args=[self.exam.pk])
         )
 
-        # Section deployment panel is relocated out of top header actions and button reads "Subir"
+        # Redundant post-publish section-deploying panel is retired (multi-section NÓMINA populates on publish)
         detail_html = detail_resp.content.decode("utf-8")
         self.assertIn('id="exam-header-actions"', detail_html)
-        self.assertIn('id="exam-deploy-sections-panel"', detail_html)
-        self.assertIn('id="exam-deploy-sections-submit"', detail_html)
-        self.assertGreater(
-            detail_html.index('id="exam-deploy-sections-panel"'),
-            detail_html.index('id="exam-link"'),
-        )
-        submit_match = re.search(
-            r'<button[^>]+id="exam-deploy-sections-submit"[^>]*>(.*?)</button>',
-            detail_html,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(submit_match)
-        self.assertEqual(submit_match.group(1).strip(), "Subir")
-        self.assertNotIn(">Desplegar<", detail_html)
-        deploy_sec_resp = self.client.post(
-            reverse("assessments:exam_deploy_sections", args=[self.exam.pk]),
-            {"sections": ["B"]},
-        )
-        self.assertRedirects(
-            deploy_sec_resp,
-            reverse("assessments:exam_detail", args=[self.exam.pk]),
-            fetch_redirect_response=False,
-        )
-        self.assertTrue(
-            Exam.objects.filter(
-                creator=self.educator,
-                title=self.exam.title,
-                section="B",
-                state=ExamState.DEPLOYED,
-            ).exists()
-        )
+        self.assertIn('id="exam-link"', detail_html)
+        self.assertNotIn('id="exam-deploy-sections-panel"', detail_html)
+        self.assertNotIn('id="exam-deploy-sections-submit"', detail_html)
 
         # GET exam_edit redirects with lock error
         edit_resp = self.client.get(
@@ -1150,31 +1115,34 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         save_url = reverse("assessments:exam_save_api")
         today_iso = timezone.localdate().isoformat()
 
-        # Creator HTML exposes standardized / 20 pts summary and disabled initial publish button
+        # Creator HTML exposes editable Nota máxima (default 20,00) & two-decimal totals with disabled initial publish button
         creator_resp = self.client.get(
             reverse("assessments:educator_dashboard") + "?view=creator"
         )
         self.assertEqual(creator_resp.status_code, 200)
-        self.assertContains(creator_resp, "/ 20 pts")
+        self.assertContains(creator_resp, 'id="creator-max-score"')
+        self.assertContains(creator_resp, 'value="20,00"')
+        self.assertContains(creator_resp, 'id="creator-max-score-display"')
         self.assertContains(creator_resp, 'id="creator-publish-btn"')
         self.assertContains(creator_resp, "creator-publish-disabled")
 
-        # Reject single question > 20 pts via exam_save_api
+        # Arbitrary question weights > 20 pts and raw sums > 20 pts are allowed and normalized onto max_score
         resp_single_over = self.client.post(
             save_url,
             data=json.dumps(
                 {
-                    "title": "Pregunta sobre 20",
+                    "title": "Pregunta_peso_25",
                     "subject": "Programación",
                     "grade": "4to Año",
                     "section": "A",
                     "date": today_iso,
                     "duration": 30,
+                    "max_score": "20,00",
                     "sections": [
                         {
                             "title": "General",
                             "questions": [
-                                {"type": "truefalse", "prompt": "Exceso", "points": 21, "answer": True}
+                                {"type": "truefalse", "prompt": "Peso alto", "points": 25, "answer": True}
                             ],
                         }
                     ],
@@ -1182,20 +1150,22 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
             ),
             content_type="application/json",
         )
-        self.assertEqual(resp_single_over.status_code, 400)
-        self.assertIn("20,00", resp_single_over.json().get("error", ""))
+        self.assertEqual(resp_single_over.status_code, 200)
+        self.assertEqual(resp_single_over.json()["max_score_es"], "20,00")
+        self.assertEqual(resp_single_over.json()["raw_total_points_es"], "25,00")
 
-        # Reject sum of questions > 20 pts (12 + 10 = 22) via exam_save_api
+        # Sum of questions > 20 pts (12 + 10 = 22 raw pts) publishes cleanly onto default 20,00 scale
         resp_sum_over = self.client.post(
             save_url,
             data=json.dumps(
                 {
-                    "title": "Suma sobre 20",
+                    "title": "Suma_sobre_20",
                     "subject": "Programación",
                     "grade": "4to Año",
                     "section": "A",
                     "date": today_iso,
                     "duration": 30,
+                    "publish": True,
                     "sections": [
                         {
                             "title": "General",
@@ -1209,10 +1179,12 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
             ),
             content_type="application/json",
         )
-        self.assertEqual(resp_sum_over.status_code, 400)
-        self.assertIn("20,00", resp_sum_over.json().get("error", ""))
+        self.assertEqual(resp_sum_over.status_code, 200)
+        exam_over = Exam.objects.get(pk=resp_sum_over.json()["exam_id"])
+        self.assertEqual(exam_over.state, ExamState.DEPLOYED)
+        self.assertEqual(exam_over.max_score, Decimal("20.00"))
 
-        # Accept exact 20.00-point exam (10 + 10)
+        # Accept exact 20,00-point exam (10 + 10)
         resp_ok_20 = self.client.post(
             save_url,
             data=json.dumps(
@@ -1241,24 +1213,23 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         exam_20 = Exam.objects.get(pk=resp_ok_20.json()["exam_id"])
         self.assertEqual(exam_20.state, ExamState.DEPLOYED)
 
-        # Header & summary show / 20 pts
+        # Header & summary display standardized two-decimal format (20,00 pts · Escala 20,00)
         detail_resp = self.client.get(reverse("assessments:exam_detail", args=[exam_20.pk]))
         self.assertEqual(detail_resp.status_code, 200)
-        self.assertContains(detail_resp, "20 / 20 pts")
+        self.assertContains(detail_resp, "20,00 pts · Escala 20,00")
 
-        # QuestionForm rejects > 20.00 and QuestionFormSet rejects total > 20.00
-        over_q_form = QuestionForm(
+        # QuestionForm & QuestionFormSet permit raw weights > 20.00 while enforcing positive >= 0.10
+        high_q_form = QuestionForm(
             data={
                 "question_type": QuestionType.TRUE_FALSE,
-                "prompt_content": "Exceso",
+                "prompt_content": "Peso 25",
                 "max_points": "25.00",
                 "correct_answer": "Verdadero",
             }
         )
-        self.assertFalse(over_q_form.is_valid())
-        self.assertIn("max_points", over_q_form.errors)
+        self.assertTrue(high_q_form.is_valid())
 
-        over_formset = QuestionFormSet(
+        high_formset = QuestionFormSet(
             data={
                 "form-TOTAL_FORMS": "2",
                 "form-INITIAL_FORMS": "0",
@@ -1274,10 +1245,9 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                 "form-1-correct_answer": "Falso",
             }
         )
-        self.assertFalse(over_formset.is_valid())
-        self.assertTrue(over_formset.non_form_errors())
+        self.assertTrue(high_formset.is_valid())
 
-        # create_question blocks pushing an existing draft exam above 20.00 total
+        # create_question allows adding weights that push raw total above exam.max_score
         now = timezone.now()
         draft_18 = create_exam(
             creator=self.educator,
@@ -1297,18 +1267,18 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                 }
             ],
         )
-        with self.assertRaises(InvalidExam):
-            create_question(
-                exam=draft_18,
-                educator=self.educator,
-                section=draft_18.sections.first().pk,
-                question_data={
-                    "question_type": QuestionType.TRUE_FALSE,
-                    "prompt_content": "P2",
-                    "max_points": Decimal("3.00"),
-                    "correct_answer_payload": {"answer": "false"},
-                },
-            )
+        created_q2 = create_question(
+            exam=draft_18,
+            educator=self.educator,
+            section=draft_18.sections.first().pk,
+            question_data={
+                "question_type": QuestionType.TRUE_FALSE,
+                "prompt_content": "P2",
+                "max_points": Decimal("3.00"),
+                "correct_answer_payload": {"answer": "false"},
+            },
+        )
+        self.assertEqual(created_q2.max_points, Decimal("3.00"))
 
     def test_raw_or_incomplete_draft_cannot_be_published_in_ui_or_backend(self):
         save_url = reverse("assessments:exam_save_api")

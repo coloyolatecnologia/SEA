@@ -23,8 +23,8 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
             <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Promedio del Examen</p>
-            <p class="text-2xl font-black text-neutral-900" id="stats-kpi-avg">{{ stats_rows.0.avg|default:0 }} <span class="text-xs font-semibold text-neutral-400">/ 20</span></p>
-            <p class="text-[11px] text-neutral-500" id="stats-kpi-avg-sub">Nota mínima aprobatoria: 10.0 pts</p>
+            <p class="text-2xl font-black text-neutral-900 tabular-nums" id="stats-kpi-avg">{{ stats_rows.0.avg_es|default:"0,00" }} <span class="text-xs font-semibold text-neutral-400">/ {{ stats_rows.0.max_points_es|default:"20,00" }}</span></p>
+            <p class="text-[11px] text-neutral-500" id="stats-kpi-avg-sub">Nota mínima aprobatoria: {{ stats_rows.0.passing_threshold_es|default:"10,00" }} pts</p>
         </div>
 
         <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
@@ -60,9 +60,9 @@
                     <div class="flex items-end justify-between pt-3 border-t border-neutral-100">
                         <div>
                             <p class="text-[10px] font-bold text-neutral-400 uppercase">Calificación</p>
-                            <p class="text-xl font-black {% if student.pending %}text-neutral-500{% else %}text-neutral-900{% endif %}">{{ student.score }} <span class="text-xs font-semibold text-neutral-400">/ 20</span></p>
+                            <p class="text-xl font-black tabular-nums {% if student.pending %}text-neutral-500{% else %}text-neutral-900{% endif %}">{{ student.score_es|default:"0,00" }} <span class="text-xs font-semibold text-neutral-400">/ {{ stats_rows.0.max_points_es|default:"20,00" }}</span></p>
                         </div>
-                        <button type="button" onclick="openStatsInGrading()" class="{% if student.pending %}text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-1.5 rounded-lg{% else %}text-xs font-bold text-loyola hover:underline{% endif %}">{% if student.pending %}Revisar Examen{% else %}Ver Examen{% endif %}</button>
+                        <a href="{{ student.grade_url }}" data-direct-grade-link="true" class="{% if student.pending %}text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-1.5 rounded-lg{% else %}text-xs font-bold text-loyola hover:underline{% endif %}">{% if student.pending %}Revisar Examen{% else %}Ver Examen{% endif %}</a>
                     </div>
                 </div>
             {% empty %}

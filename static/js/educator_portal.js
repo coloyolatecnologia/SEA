@@ -8,8 +8,9 @@
         evaluations: "Evaluaciones",
         stats: "Estadísticas"
     };
-    var SUBTABS = ["list", "monitor", "grading", "sections"];
+    var SUBTABS = ["monitor", "trash"];
     var DASHBOARD_MONITOR_POLL_MS = 30000;
+    var NOTIFICATION_AUTO_DISMISS_MS = 5000;
     var gradingState = { subPage: 1, selected: -1, qPage: 1, perPage: 15 };
     var historyState = { grade: "ALL", section: "ALL" };
     var activeSummaryFilter = null;
@@ -17,10 +18,47 @@
     var modalRosterSection = "";
     var rosterOriginalHtml = null;
     var currentTopView = "home";
-    var currentEvalSubtab = "list";
+    var currentEvalSubtab = "monitor";
     var dashboardMonitorTimer = null;
     var dashboardMonitorLoading = false;
     var dashboardMonitorAbort = null;
+    var gradingFeedbackTimer = null;
+    var creatorPastDateFeedbackTimer = null;
+
+    function normalizeEvalSubtab(raw) {
+        var cleaned = String(raw || "").trim().toLowerCase();
+        if (!cleaned || cleaned === "list" || cleaned === "history" || cleaned === "sections" || cleaned === "grading") {
+            return "monitor";
+        }
+        return SUBTABS.indexOf(cleaned) >= 0 ? cleaned : "monitor";
+    }
+
+    function getDirectGradingHref(grade, section) {
+        var link = byId("subtab-btn-grading");
+        var base = (link && link.getAttribute("data-educator-direct-grade-base")) || "/educator/grading/direct/";
+        var g = grade !== undefined ? grade : historyState.grade;
+        var s = section !== undefined ? section : historyState.section;
+        var params = new URLSearchParams();
+        if (g && g !== "ALL") params.set("grade", String(g).trim());
+        if (s && s !== "ALL") params.set("section", String(s).trim());
+        var qs = params.toString();
+        if (qs) return base + "?" + qs;
+        return (link && link.getAttribute("href")) || base;
+    }
+
+    function syncDirectGradingLink(grade, section) {
+        var link = byId("subtab-btn-grading");
+        if (!link) return;
+        var base = link.getAttribute("data-educator-direct-grade-base") || "/educator/grading/direct/";
+        if (!link.dataset.defaultDirectHref) {
+            link.dataset.defaultDirectHref = link.getAttribute("href") || base;
+        }
+        var params = new URLSearchParams();
+        if (grade && grade !== "ALL") params.set("grade", String(grade).trim());
+        if (section && section !== "ALL") params.set("section", String(section).trim());
+        var qs = params.toString();
+        link.setAttribute("href", qs ? (base + "?" + qs) : link.dataset.defaultDirectHref);
+    }
 
     function byId(id) {
         return id ? document.getElementById(id) : null;
@@ -98,9 +136,8 @@
             var g = params.get("grade") || "ALL";
             var s = params.get("section") || "ALL";
             applyEvaluationsScope(g, s, false);
-            var rawSub = params.get("subview") || "list";
-            var sub = rawSub === "history" ? "list" : rawSub;
-            switchEvalSubtab(SUBTABS.indexOf(sub) >= 0 ? sub : "list");
+            var rawSub = params.get("subview") || "monitor";
+            switchEvalSubtab(normalizeEvalSubtab(rawSub));
         }
     }
 
@@ -394,6 +431,12 @@
         if (typeof switchTopView === "function") {
             switchTopView("creator");
         }
+        if (window.history && typeof window.history.replaceState === "function") {
+            try {
+                var cleanHref = window.location.pathname + "?view=creator";
+                window.history.replaceState({ educatorView: "creator" }, "", cleanHref);
+            } catch (_) {}
+        }
         var subjectEl = byId("creator-subject");
         var gradeEl = byId("creator-grade");
         var sectionEl = byId("creator-section");
@@ -427,7 +470,9 @@
         if (sectionEl) {
             if (context.section) {
                 sectionEl.disabled = false;
-                if (!setFilterValue("creator-section", context.section)) {
+                if (typeof window.creatorSetSectionValue === "function") {
+                    window.creatorSetSectionValue(context.section);
+                } else if (!setFilterValue("creator-section", context.section)) {
                     var extraSecOpt = document.createElement("option");
                     extraSecOpt.value = context.section;
                     extraSecOpt.textContent = context.section;
@@ -448,6 +493,20 @@
                     if (feedback) {
                         feedback.textContent = "No se pueden crear evaluaciones en fechas pasadas (" + formatDateDisplay(targetDate) + "). Se estableció la fecha de hoy.";
                         feedback.className = "text-xs font-bold px-3.5 py-2.5 rounded-lg border bg-red-50 border-red-200 text-red-700";
+                        if (typeof window.loyolaScheduleAutoDismiss === "function") {
+                            window.loyolaScheduleAutoDismiss(feedback, NOTIFICATION_AUTO_DISMISS_MS, function (el) {
+                                el.classList.add("hidden");
+                                el.classList.remove("loyola-alert-dismissing");
+                            });
+                        } else {
+                            if (creatorPastDateFeedbackTimer !== null) {
+                                window.clearTimeout(creatorPastDateFeedbackTimer);
+                            }
+                            creatorPastDateFeedbackTimer = window.setTimeout(function () {
+                                creatorPastDateFeedbackTimer = null;
+                                if (feedback) feedback.classList.add("hidden");
+                            }, NOTIFICATION_AUTO_DISMISS_MS);
+                        }
                     }
                 } else {
                     dateEl.value = targetDate;
@@ -459,6 +518,9 @@
         }
         if (typeof window.creatorSyncMeta === "function") {
             window.creatorSyncMeta();
+        }
+        if (typeof window.creatorWriteRecovery === "function") {
+            window.creatorWriteRecovery({ assignTempTitle: false });
         }
     }
 
@@ -532,8 +594,11 @@
         rows.forEach(function (row) {
             var rowGrade = (row.getAttribute("data-grade") || "").trim();
             var rowSection = (row.getAttribute("data-section") || "").trim();
+            var rowSections = rowSection
+                ? rowSection.split(",").map(function (s) { return s.trim(); }).filter(Boolean)
+                : [];
             var matchGrade = grade === "ALL" || rowGrade === grade;
-            var matchSection = section === "ALL" || rowSection === section;
+            var matchSection = section === "ALL" || rowSection === section || rowSections.indexOf(section) >= 0;
             var matches = matchGrade && matchSection;
             row.classList.toggle("hidden", !matches);
             if (matches) visibleCount += 1;
@@ -576,7 +641,10 @@
         rows.forEach(function (row) {
             var rGrade = (row.getAttribute("data-grade") || "").trim();
             var rSection = (row.getAttribute("data-section") || "").trim();
-            var matches = (grade === "ALL" || rGrade === grade) && (section === "ALL" || rSection === section);
+            var rSections = rSection
+                ? rSection.split(",").map(function (s) { return s.trim(); }).filter(Boolean)
+                : [];
+            var matches = (grade === "ALL" || rGrade === grade) && (section === "ALL" || rSection === section || rSections.indexOf(section) >= 0);
             row.classList.toggle("hidden", !matches);
             if (matches) visible += 1;
         });
@@ -641,12 +709,13 @@
         var statusText = (item.status_label || item.status_code || "Entregada") + (item.is_late ? " · Tardío" : "");
         setDashboardMonitorText(cells[1], statusText);
 
-        var scoreSig = item.score_es != null ? ("s:" + item.score_es) : ("st:" + (item.status || ""));
+        var maxLabel = item.max_points_es || "20";
+        var scoreSig = item.score_es != null ? ("s:" + item.score_es + "/" + maxLabel) : ("st:" + (item.status || ""));
         if (cells[2].getAttribute("data-sig") !== scoreSig) {
             cells[2].setAttribute("data-sig", scoreSig);
             cells[2].innerHTML = "";
             if (item.score_es != null) {
-                cells[2].textContent = item.score_es + " / 20";
+                cells[2].textContent = item.score_es + " / " + maxLabel;
             } else {
                 var span = document.createElement("span");
                 span.className = item.status === "in_progress" ? "text-neutral-400 font-semibold" : "text-neutral-500 font-semibold";
@@ -833,6 +902,7 @@
         }
 
         updateEvaluationsHeading(normGrade, historyState.section);
+        syncDirectGradingLink(normGrade, historyState.section);
         renderHistoryRows();
         gradingState.subPage = 1;
         renderGradingRows();
@@ -879,24 +949,31 @@
     function openAllEvaluations() {
         switchTopView("evaluations");
         applyEvaluationsScope("ALL", "ALL", true);
-        switchEvalSubtab("list");
+        switchEvalSubtab("monitor");
     }
 
     function openExamRowInGrading(grade, section) {
         var targetGrade = grade || historyState.grade || "ALL";
         var targetSection = section || historyState.section || "ALL";
-        applyEvaluationsScope(targetGrade, targetSection, true);
-        switchEvalSubtab("grading");
+        window.location.assign(getDirectGradingHref(targetGrade, targetSection));
     }
 
     function openSectionEvaluations(grade, section, initialSubtab) {
+        if (String(initialSubtab || "").trim().toLowerCase() === "grading") {
+            window.location.assign(getDirectGradingHref(grade || "ALL", section || "ALL"));
+            return;
+        }
         switchTopView("evaluations");
         applyEvaluationsScope(grade || "ALL", section || "ALL", true);
-        switchEvalSubtab(initialSubtab || "list");
+        switchEvalSubtab(normalizeEvalSubtab(initialSubtab || "monitor"));
     }
 
     function switchEvalSubtab(subtab) {
-        var active = SUBTABS.indexOf(subtab) >= 0 ? subtab : "list";
+        if (String(subtab || "").trim().toLowerCase() === "grading") {
+            window.location.assign(getDirectGradingHref(historyState.grade, historyState.section));
+            return;
+        }
+        var active = normalizeEvalSubtab(subtab);
         currentEvalSubtab = active;
         SUBTABS.forEach(function (tab) {
             var view = byId("eval-subview-" + tab);
@@ -904,17 +981,22 @@
             var btn = byId("subtab-btn-" + tab);
             if (!btn) return;
             var isActive = tab === active;
+            if (tab === "trash") {
+                btn.classList.toggle("is-active", isActive);
+                btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+                return;
+            }
+            btn.setAttribute("aria-selected", isActive ? "true" : "false");
             btn.classList.toggle("bg-charcoal", isActive);
             btn.classList.toggle("text-white", isActive);
-            btn.classList.toggle("bg-white", !isActive);
-            btn.classList.toggle("border", !isActive);
-            btn.classList.toggle("border-neutral-300", !isActive);
-            btn.classList.toggle("text-neutral-800", !isActive);
+            btn.classList.toggle("shadow-2xs", isActive);
+            btn.classList.toggle("text-neutral-700", !isActive);
+            btn.classList.toggle("hover:bg-white", !isActive);
         });
-        if (active === "list") renderHistoryRows();
-        if (active === "monitor") renderMonitorRows();
-        if (active === "grading") renderGradingRows();
-        if (active === "sections") renderSectionTiles();
+        if (active === "monitor") {
+            renderHistoryRows();
+            renderMonitorRows();
+        }
         syncDashboardMonitorLifecycle();
     }
 
@@ -1612,25 +1694,41 @@
     }
 
     var MIN_AWARDED_SCORE = 0.1;
-    var MAX_EXAM_POINTS = 20;
+    var DEFAULT_MAX_SCORE = 20;
+    var MAX_QUESTION_WEIGHT = 999.99;
 
     function parseGradingNum(val) {
         var n = parseFloat(String(val == null ? "0" : val).trim().replace(",", "."));
         return isNaN(n) ? 0 : n;
     }
 
+    function roundHalfUp2(val) {
+        var n = Number(val || 0);
+        if (!isFinite(n) || n <= 0) return 0;
+        return Math.floor(n * 100 + 0.5 + 1e-9) / 100;
+    }
+
     function formatSpanishScore(val) {
-        return Number(val || 0).toFixed(2).replace(".", ",");
+        return roundHalfUp2(val).toFixed(2).replace(".", ",");
     }
 
     function formatSpanishCompact(val) {
-        return formatSpanishScore(val).replace(/,00$/, "");
+        return formatSpanishScore(val);
+    }
+
+    function calculateProportionalGrade(rawEarnedVal, rawMaxVal, targetMaxVal) {
+        if (!(rawMaxVal > 0) || !(targetMaxVal > 0)) return 0;
+        var clampedEarned = Math.min(rawMaxVal, Math.max(0, rawEarnedVal));
+        if (Math.abs(rawMaxVal - targetMaxVal) < 1e-9) {
+            return roundHalfUp2(clampedEarned);
+        }
+        return roundHalfUp2((clampedEarned * targetMaxVal) / rawMaxVal);
     }
 
     function setInlineScoreWarning(input, warning) {
         if (!input) return;
         input.classList.toggle("is-invalid", Boolean(warning));
-        var wrap = input.closest("div");
+        var wrap = input.closest(".grading-question-card") || input.closest("div");
         var errEl = wrap ? wrap.querySelector("[data-inline-score-error]") : null;
         if (errEl) {
             errEl.textContent = warning || "";
@@ -1641,12 +1739,25 @@
     function setGradingFeedback(message, tone) {
         var feedback = byId("grading-save-feedback");
         if (!feedback) return;
+        if (gradingFeedbackTimer !== null) {
+            window.clearTimeout(gradingFeedbackTimer);
+            gradingFeedbackTimer = null;
+        }
         feedback.textContent = message || "";
         feedback.className = tone === "error"
             ? "text-[11px] font-bold text-loyola"
             : tone === "success"
                 ? "text-[11px] font-bold text-emerald-700"
                 : "text-[11px] font-semibold text-neutral-600";
+        if (tone === "success" && message) {
+            gradingFeedbackTimer = window.setTimeout(function () {
+                gradingFeedbackTimer = null;
+                if (feedback) {
+                    feedback.textContent = "Listo para guardar calificación";
+                    feedback.className = "text-[11px] font-semibold text-neutral-500";
+                }
+            }, NOTIFICATION_AUTO_DISMISS_MS);
+        }
     }
 
     function sanitizeInlineScoreInput(input, opts) {
@@ -1654,12 +1765,12 @@
         var isBlur = Boolean(opts && opts.isBlur);
         var raw = String(input.value || "");
         var rawMax = parseGradingNum(input.getAttribute("data-max-points") || input.getAttribute("max"));
-        var max = rawMax > 0 ? Math.min(rawMax, MAX_EXAM_POINTS) : MAX_EXAM_POINTS;
+        var max = rawMax > 0 ? rawMax : MAX_QUESTION_WEIGHT;
         var text = raw.replace(/\./g, ",").replace(/[^0-9,]/g, "");
         var firstComma = text.indexOf(",");
         var intPart = firstComma >= 0 ? text.slice(0, firstComma) : text;
         var decPart = firstComma >= 0 ? text.slice(firstComma + 1).replace(/,/g, "") : "";
-        intPart = intPart.slice(0, 2);
+        intPart = intPart.slice(0, 3);
         decPart = decPart.slice(0, 2);
         if (firstComma === 0 && !intPart) intPart = "0";
         var nextVal = firstComma >= 0 ? (intPart + "," + decPart) : intPart;
@@ -1669,20 +1780,23 @@
 
         var warning = "";
         if (raw !== nextVal && /[_\-+a-zA-Z]/.test(raw)) {
-            warning = "Solo números y coma decimal (máx. 2 enteros y 2 decimales).";
+            warning = "Solo números y coma decimal (ej. 5,00).";
         }
         var numeric = parseGradingNum(nextVal);
         if (max > 0 && numeric > max) {
-            nextVal = formatSpanishCompact(max);
+            nextVal = formatSpanishScore(max);
             numeric = max;
-            warning = "Máximo permitido: " + formatSpanishCompact(max) + " pts";
+            warning = "Máximo permitido: " + formatSpanishScore(max) + " pts";
+        } else if (isBlur && nextVal.trim()) {
+            nextVal = formatSpanishScore(numeric);
+            numeric = parseGradingNum(nextVal);
         }
         if (input.value !== nextVal) {
             input.value = nextVal;
         }
         var isBelowMin = !nextVal.trim() || numeric < MIN_AWARDED_SCORE;
         if (isBlur && !warning && isBelowMin) {
-            warning = "No se puede guardar con 0 o 0,00. Asigna al menos 0,1 (ej. 0,1 o 0,2).";
+            warning = "No se puede guardar con 0 o 0,00. Asigna al menos 0,10 (ej. 0,10 o 0,20).";
         }
         setInlineScoreWarning(input, warning);
         return { value: Math.max(0, numeric), warning: warning, isBelowMin: isBelowMin };
@@ -1724,11 +1838,13 @@
 
     function computeSelectedGradingBreakdown(selected) {
         if (!selected) {
-            return { total: 0, autoEarned: 0, manualTotal: 0, manualScores: {}, hasManualInputs: false };
+            return { total: 0, autoEarned: 0, manualTotal: 0, manualScores: {}, hasManualInputs: false, totalPoints: DEFAULT_MAX_SCORE, rawMax: DEFAULT_MAX_SCORE };
         }
         var autoEarned = parseGradingNum(selected.getAttribute("data-auto-earned"));
-        var rawTotalPoints = parseGradingNum(selected.getAttribute("data-total-points"));
-        var totalPoints = rawTotalPoints > 0 ? Math.min(rawTotalPoints, MAX_EXAM_POINTS) : MAX_EXAM_POINTS;
+        var configuredMaxScore = parseGradingNum(selected.getAttribute("data-max-score") || selected.getAttribute("data-total-points"));
+        var targetMaxScore = configuredMaxScore > 0 ? configuredMaxScore : DEFAULT_MAX_SCORE;
+        var configuredRawMax = parseGradingNum(selected.getAttribute("data-raw-max-points"));
+        var rawMax = configuredRawMax > 0 ? configuredRawMax : targetMaxScore;
         var qSet = byId(selected.getAttribute("data-q-set"));
         var inputs = qSet
             ? Array.prototype.slice.call(qSet.querySelectorAll("[data-inline-manual-score]"))
@@ -1737,26 +1853,28 @@
         var manualScores = {};
         inputs.forEach(function (input) {
             var qRawMax = parseGradingNum(input.getAttribute("data-max-points") || input.getAttribute("max"));
-            var max = qRawMax > 0 ? Math.min(qRawMax, MAX_EXAM_POINTS) : MAX_EXAM_POINTS;
+            var max = qRawMax > 0 ? qRawMax : MAX_QUESTION_WEIGHT;
             var val = parseGradingNum(input.value);
             if (val < 0) val = 0;
             if (max > 0 && val > max) val = max;
             manualTotal += val;
             var qid = input.getAttribute("data-question-id");
             if (qid) {
-                manualScores[qid] = val.toFixed(2);
+                manualScores[qid] = roundHalfUp2(val).toFixed(2);
             }
         });
-        var rawTotal = inputs.length
+        var rawEarned = inputs.length
             ? (autoEarned + manualTotal)
-            : (parseGradingNum(selected.getAttribute("data-score")) || autoEarned);
-        var total = Math.min(totalPoints, MAX_EXAM_POINTS, Math.max(0, rawTotal));
+            : autoEarned;
+        var total = calculateProportionalGrade(rawEarned, rawMax, targetMaxScore);
         return {
             total: total,
             autoEarned: autoEarned,
             manualTotal: manualTotal,
             manualScores: manualScores,
-            hasManualInputs: inputs.length > 0
+            hasManualInputs: inputs.length > 0,
+            totalPoints: targetMaxScore,
+            rawMax: rawMax
         };
     }
 
@@ -1770,10 +1888,17 @@
         var feedback = byId("grading-save-feedback");
         var selected = selectedGradingRow();
         gradingRows().forEach(function (row) {
-            var isSelected = selected && row === selected;
-            row.classList.toggle("border-neutral-900", Boolean(isSelected));
-            row.classList.toggle("bg-neutral-50", Boolean(isSelected));
-            row.classList.toggle("border-neutral-100", !isSelected);
+            var isSelected = Boolean(selected && row === selected);
+            row.setAttribute("data-selected-student", isSelected ? "true" : "false");
+            row.setAttribute("aria-current", isSelected ? "true" : "false");
+            row.classList.toggle("grading-row-selected", isSelected);
+            row.classList.toggle("border-2", isSelected);
+            row.classList.toggle("border-emerald-600", isSelected);
+            row.classList.toggle("ring-2", isSelected);
+            row.classList.toggle("ring-emerald-500/35", isSelected);
+            row.classList.toggle("bg-emerald-50/70", isSelected);
+            row.classList.toggle("border-neutral-200", !isSelected);
+            row.classList.toggle("border-neutral-100", false);
             row.classList.toggle("bg-white", !isSelected);
         });
         document.querySelectorAll(".grading-questions-set").forEach(function (set) {
@@ -1802,7 +1927,7 @@
             if (title) title.textContent = "Sin selección";
             if (subtitle) subtitle.textContent = "Ajusta los filtros de año o sección";
             if (score) score.value = "0,00";
-            if (maxPointsEl) maxPointsEl.textContent = "/20";
+            if (maxPointsEl) maxPointsEl.textContent = "/20,00";
             if (detailLink) detailLink.setAttribute("href", "#");
             if (save) save.disabled = true;
             if (feedback && overrideFeedback) feedback.textContent = overrideFeedback;
@@ -1810,14 +1935,16 @@
         }
         var name = selected.getAttribute("data-name") || "";
         var idCard = selected.getAttribute("data-id-card") || "";
-        var totalPoints = parseGradingNum(selected.getAttribute("data-total-points")) || 20;
+        var rawTotalPts = parseGradingNum(selected.getAttribute("data-max-score") || selected.getAttribute("data-total-points"));
+        var totalPoints = rawTotalPts > 0 ? rawTotalPts : DEFAULT_MAX_SCORE;
+        var maxLabel = selected.getAttribute("data-total-points-es") || formatSpanishScore(totalPoints);
         if (title) title.textContent = name + (idCard ? " (" + idCard + ")" : "");
         if (subtitle) {
             subtitle.textContent = (selected.getAttribute("data-exam-title") || "") + " · " +
                 (selected.getAttribute("data-grade") || "") + " - Sección " +
                 (selected.getAttribute("data-section") || "");
         }
-        if (maxPointsEl) maxPointsEl.textContent = "/20";
+        if (maxPointsEl) maxPointsEl.textContent = "/" + maxLabel;
         var breakdown = computeSelectedGradingBreakdown(selected);
         if (score) score.value = formatSpanishScore(breakdown.total);
         if (detailLink) detailLink.setAttribute("href", selected.getAttribute("data-detail-url") || "#");
@@ -1827,9 +1954,14 @@
                 feedback.textContent = overrideFeedback;
             } else {
                 var isGraded = (selected.getAttribute("data-status") || "").toUpperCase() === "GRADED";
-                feedback.textContent = isGraded
-                    ? "Calificada · Auto: " + formatSpanishScore(breakdown.autoEarned) + " pts + Manual: " + formatSpanishScore(breakdown.manualTotal) + " pts"
-                    : "Auto-calificado: " + formatSpanishScore(breakdown.autoEarned) + " pts · Asigna puntos y guarda";
+                if (!breakdown.hasManualInputs) {
+                    feedback.textContent = "Evaluación calificada automáticamente (" +
+                        formatSpanishScore(breakdown.total) + " / " + maxLabel + " pts)";
+                } else {
+                    feedback.textContent = isGraded
+                        ? "Calificada · Auto: " + formatSpanishScore(breakdown.autoEarned) + " pts + Manual: " + formatSpanishScore(breakdown.manualTotal) + " pts"
+                        : "Auto-calificado: " + formatSpanishScore(breakdown.autoEarned) + " pts · Asigna puntos y guarda";
+                }
             }
         }
     }
@@ -1898,7 +2030,8 @@
         var visibleBefore = filteredGradingRows();
         var savedName = selected.getAttribute("data-name") || "Estudiante";
         var breakdown = computeSelectedGradingBreakdown(selected);
-        if (breakdown.total < MIN_AWARDED_SCORE) {
+        var maxLabel = selected.getAttribute("data-total-points-es") || formatSpanishScore(breakdown.totalPoints || examTotalPoints || DEFAULT_MAX_SCORE);
+        if (breakdown.hasManualInputs && breakdown.total < MIN_AWARDED_SCORE) {
             setGradingFeedback(
                 "No se puede guardar una calificación final de 0 o 0,00. Asigna al menos 0,1 puntos (por ejemplo 0,1 o 0,2).",
                 "error"
@@ -1928,12 +2061,14 @@
             if (!response.ok || !result.ok) {
                 throw new Error(result.error || "No se pudo guardar la calificación.");
             }
-            var savedScore = Math.min(MAX_EXAM_POINTS, parseGradingNum(result.score));
+            var effectiveCap = breakdown.totalPoints > 0 ? breakdown.totalPoints : DEFAULT_MAX_SCORE;
+            var savedScore = Math.min(effectiveCap, parseGradingNum(result.score));
+            var resultMaxLabel = result.max_score_es || result.effective_max_points_es || maxLabel;
             selected.setAttribute("data-score", savedScore.toFixed(2));
             selected.setAttribute("data-status", result.status || "GRADED");
             var pill = selected.querySelector("[data-row-score-pill]");
             if (pill) {
-                pill.textContent = formatSpanishScore(savedScore) + "/20";
+                pill.textContent = formatSpanishScore(savedScore) + "/" + resultMaxLabel;
                 pill.className = "loyola-success-pill text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-[#14532d] text-white border border-[#0f3f22]";
             }
             if (scoreInput) {
@@ -1941,7 +2076,7 @@
             }
 
             var nextRow = findNextGradingRow(selected, visibleBefore);
-            var savedBanner = "Nota guardada para " + savedName + " (" + formatSpanishScore(savedScore) + "/20 pts)";
+            var savedBanner = "Nota guardada para " + savedName + " (" + formatSpanishScore(savedScore) + "/" + resultMaxLabel + " pts)";
             if (nextRow) {
                 gradingState.selected = Number(nextRow.getAttribute("data-index"));
                 gradingState.qPage = 1;
@@ -2001,18 +2136,11 @@
     }
 
     function openSectionInGrading(grade, section) {
-        switchTopView("evaluations");
-        applyEvaluationsScope(grade || "ALL", section || "ALL", true);
-        switchEvalSubtab("grading");
+        window.location.assign(getDirectGradingHref(grade || "ALL", section || "ALL"));
     }
 
     function resetGradingFiltersToAllAndOpen() {
-        var status = byId("grading-status-filter");
-        var search = byId("grading-search-input");
-        if (status) status.value = "ALL";
-        if (search) search.value = "";
-        applyEvaluationsScope("ALL", "ALL", true);
-        switchEvalSubtab("grading");
+        window.location.assign(getDirectGradingHref("ALL", "ALL"));
     }
 
     function updateStatsByExam() {
@@ -2038,9 +2166,12 @@
             var el = byId(id);
             if (el) el.innerHTML = html;
         }
-        setHtml("stats-kpi-avg", avg.toFixed(1) + ' <span class="text-xs font-semibold text-neutral-400">/ 20</span>');
+        var maxLabel = row.max_points_es || "20,00";
+        var passLabel = row.passing_threshold_es || "10,00";
+        var avgLabel = row.avg_es || formatSpanishScore(avg);
+        setHtml("stats-kpi-avg", avgLabel + ' <span class="text-xs font-semibold text-neutral-400">/ ' + maxLabel + "</span>");
         var avgSub = byId("stats-kpi-avg-sub");
-        if (avgSub) avgSub.textContent = "Nota mínima aprobatoria: 10.0 pts";
+        if (avgSub) avgSub.textContent = "Nota mínima aprobatoria: " + passLabel + " pts";
         var submitted = byId("stats-kpi-submitted");
         if (submitted) submitted.textContent = (row.submitted || 0) + " entregas";
         var submittedSub = byId("stats-kpi-submitted-sub");
@@ -2074,23 +2205,22 @@
             var foot = textNode("div", "flex items-end justify-between pt-3 border-t border-neutral-100");
             var scoreWrap = textNode("div");
             scoreWrap.appendChild(textNode("p", "text-[10px] font-bold text-neutral-400 uppercase", "Calificación"));
-            var scoreLine = textNode("p", "text-xl font-black " + (pending ? "text-neutral-500" : "text-neutral-900"));
-            scoreLine.appendChild(document.createTextNode((student.score || 0) + " "));
-            scoreLine.appendChild(textNode("span", "text-xs font-semibold text-neutral-400", "/ 20"));
+            var scoreLine = textNode("p", "text-xl font-black tabular-nums " + (pending ? "text-neutral-500" : "text-neutral-900"));
+            scoreLine.appendChild(document.createTextNode((student.score_es || formatSpanishScore(student.score || 0)) + " "));
+            scoreLine.appendChild(textNode("span", "text-xs font-semibold text-neutral-400", "/ " + maxLabel));
             scoreWrap.appendChild(scoreLine);
             foot.appendChild(scoreWrap);
-            var button = textNode("button", "text-xs font-bold " + (pending ? "bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-1.5 rounded-lg" : "text-loyola hover:underline"), pending ? "Revisar Examen" : "Ver Examen");
-            button.type = "button";
-            button.addEventListener("click", openStatsInGrading);
-            foot.appendChild(button);
+            var link = textNode("a", "text-xs font-bold " + (pending ? "bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-1.5 rounded-lg" : "text-loyola hover:underline"), pending ? "Revisar Examen" : "Ver Examen");
+            link.href = student.grade_url || getDirectGradingHref("ALL", "ALL");
+            link.setAttribute("data-direct-grade-link", "true");
+            foot.appendChild(link);
             card.appendChild(foot);
             container.appendChild(card);
         });
     }
 
-    function openStatsInGrading() {
-        switchTopView("evaluations");
-        switchEvalSubtab("grading");
+    function openStatsInGrading(gradeUrl) {
+        window.location.assign(typeof gradeUrl === "string" && gradeUrl ? gradeUrl : getDirectGradingHref("ALL", "ALL"));
     }
 
     function handleGradingSectionChange() {
@@ -2121,10 +2251,14 @@
     }
 
     function refreshCreatorSections(preserveLegacy) {
+        if (typeof window.creatorSyncSectionsForGrade === "function") {
+            window.creatorSyncSectionsForGrade();
+            return;
+        }
         var gradeSelect = byId("creator-grade");
         var sectionSelect = byId("creator-section");
-        var sectionsByGrade = readJson("creator-sections-by-grade");
-        if (!gradeSelect || !sectionSelect || !sectionsByGrade) {
+        var sectionsByGrade = readJson("creator-sections-by-grade") || {};
+        if (!gradeSelect || !sectionSelect) {
             return;
         }
         var selectedGrade = (gradeSelect.value || "").trim();
@@ -2139,7 +2273,11 @@
             sectionSelect.value = "";
             return;
         }
-        var allowed = Array.isArray(sectionsByGrade[selectedGrade]) ? sectionsByGrade[selectedGrade] : [];
+        var allowed = ["A", "B", "C"];
+        var configured = Array.isArray(sectionsByGrade[selectedGrade]) ? sectionsByGrade[selectedGrade] : [];
+        configured.forEach(function (sec) {
+            if (sec && allowed.indexOf(sec) < 0) allowed.push(sec);
+        });
         sectionSelect.disabled = allowed.length === 0;
         var placeholder = document.createElement("option");
         placeholder.value = "";
@@ -2151,6 +2289,10 @@
             opt.textContent = sec;
             sectionSelect.appendChild(opt);
         });
+        var allOpt = document.createElement("option");
+        allOpt.value = "TODAS";
+        allOpt.textContent = "Todas";
+        sectionSelect.appendChild(allOpt);
         sectionSelect.value = allowed.indexOf(current) >= 0 ? current : "";
     }
 
@@ -2218,7 +2360,7 @@
 
             if (!/^[0-9,]$/.test(evt.key)) {
                 evt.preventDefault();
-                setInlineScoreWarning(inp, "Solo números y coma decimal (máx. 2 enteros y 2 decimales).");
+                setInlineScoreWarning(inp, "Solo números y coma decimal (ej. 5,00).");
                 return;
             }
 
@@ -2228,18 +2370,18 @@
                 return;
             }
             var parts = candidate.split(",");
-            if (parts[0].length > 2 || (parts.length > 1 && parts[1].length > 2)) {
+            if (parts[0].length > 3 || (parts.length > 1 && parts[1].length > 2)) {
                 evt.preventDefault();
-                setInlineScoreWarning(inp, "Máximo 2 dígitos enteros y 2 decimales (ej. 3,50).");
+                setInlineScoreWarning(inp, "Máximo 3 dígitos enteros y 2 decimales (ej. 5,00).");
                 return;
             }
             var max = parseGradingNum(inp.getAttribute("data-max-points") || inp.getAttribute("max"));
             var candNum = parseGradingNum(candidate);
             if (max > 0 && candNum > max) {
                 evt.preventDefault();
-                inp.value = formatSpanishCompact(max);
-                setInlineScoreWarning(inp, "Máximo permitido: " + formatSpanishCompact(max) + " pts");
-                syncInlineFinalScore(inp, "Máximo permitido: " + formatSpanishCompact(max) + " pts");
+                inp.value = formatSpanishScore(max);
+                setInlineScoreWarning(inp, "Máximo permitido: " + formatSpanishScore(max) + " pts");
+                syncInlineFinalScore(inp, "Máximo permitido: " + formatSpanishScore(max) + " pts");
                 return;
             }
         });
@@ -2279,9 +2421,8 @@
         var params = new URLSearchParams(window.location.search);
         var view = params.get("view") || (initEl && initEl.getAttribute("data-active-view")) || "home";
         switchTopView(view);
-        var rawSubview = params.get("subview") || (initEl && initEl.getAttribute("data-active-subview")) || "list";
-        var subview = rawSubview === "history" ? "list" : rawSubview;
-        switchEvalSubtab(SUBTABS.indexOf(subview) >= 0 ? subview : "list");
+        var rawSubview = params.get("subview") || (initEl && initEl.getAttribute("data-active-subview")) || "monitor";
+        switchEvalSubtab(normalizeEvalSubtab(rawSubview));
         activeSummaryFilter = null;
         setSummaryBadgeVisual(null);
         var content = byId("home-inline-summary-content");
@@ -2304,13 +2445,39 @@
         } else {
             applyEvaluationsScope("ALL", "ALL", false);
         }
+        function hasStoredCreatorRecovery() {
+            if (typeof window.creatorHasRecovery === "function") {
+                try {
+                    return Boolean(window.creatorHasRecovery());
+                } catch (_) {}
+            }
+            try {
+                var builderRoot = byId("creator-builder");
+                var userKey = (builderRoot && builderRoot.dataset.userKey) || "anon";
+                var raw = window.localStorage.getItem("loyolaCreatorRecoveryDraft:" + userKey);
+                if (!raw) return false;
+                var parsed = JSON.parse(raw);
+                return Boolean(parsed && parsed.payload);
+            } catch (_) {
+                return false;
+            }
+        }
         if (view !== "evaluations" && !isEditingUrl && (urlGrade || urlSection || urlDate || urlSubject)) {
-            openCreatorWithContext({
-                subject: urlSubject,
-                grade: urlGrade,
-                section: urlSection,
-                date: urlDate
-            });
+            if (hasStoredCreatorRecovery()) {
+                switchTopView("creator", true);
+                if (window.history && typeof window.history.replaceState === "function") {
+                    try {
+                        window.history.replaceState({ educatorView: "creator" }, "", window.location.pathname + "?view=creator");
+                    } catch (_) {}
+                }
+            } else {
+                openCreatorWithContext({
+                    subject: urlSubject,
+                    grade: urlGrade,
+                    section: urlSection,
+                    date: urlDate
+                });
+            }
         }
         window._educatorInitDone = true;
     }
@@ -2325,9 +2492,21 @@
         } catch (_) {}
     });
 
+    function cleanupEducatorTimers() {
+        stopDashboardMonitorPolling();
+        if (gradingFeedbackTimer !== null) {
+            window.clearTimeout(gradingFeedbackTimer);
+            gradingFeedbackTimer = null;
+        }
+        if (creatorPastDateFeedbackTimer !== null) {
+            window.clearTimeout(creatorPastDateFeedbackTimer);
+            creatorPastDateFeedbackTimer = null;
+        }
+    }
+
     document.addEventListener("visibilitychange", syncDashboardMonitorLifecycle);
-    window.addEventListener("pagehide", stopDashboardMonitorPolling);
-    window.addEventListener("beforeunload", stopDashboardMonitorPolling);
+    window.addEventListener("pagehide", cleanupEducatorTimers);
+    window.addEventListener("beforeunload", cleanupEducatorTimers);
 
     document.addEventListener("click", function (event) {
         if (!event.target || !event.target.closest) return;

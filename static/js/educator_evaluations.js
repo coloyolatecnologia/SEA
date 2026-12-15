@@ -7,13 +7,14 @@
     const monitorPanel = document.querySelector('[data-eval-panel="monitor"]');
     const monitorUrl = monitorPanel && monitorPanel.dataset.monitorUrl;
     const activeBody = monitorPanel && monitorPanel.querySelector("[data-monitor-active-body]");
+    const historyBody = monitorPanel && monitorPanel.querySelector("[data-monitor-history-body]");
     const doneBody = monitorPanel && monitorPanel.querySelector("[data-monitor-done-body]");
     const legacyBody = monitorPanel && monitorPanel.querySelector("[data-monitor-body]");
     const activeEmpty = monitorPanel && monitorPanel.querySelector("[data-monitor-active-empty]");
+    const historyEmpty = monitorPanel && monitorPanel.querySelector("[data-monitor-history-empty]");
     const doneEmpty = monitorPanel && monitorPanel.querySelector("[data-monitor-done-empty]");
-    const listBody = document.querySelector("[data-list-submissions-body]");
 
-    let activeTab = "list";
+    let activeTab = "monitor";
     let monitorLoading = false;
     let monitorPollTimer = null;
     let elapsedTickTimer = null;
@@ -118,14 +119,12 @@
 
         existingMap.forEach((staleRow) => staleRow.remove());
 
-        // Remove any non-keyed placeholder rows when real rows exist
         if (desired.length > 0) {
             Array.from(body.children).forEach((child) => {
                 if (!child.hasAttribute(keyAttr)) child.remove();
             });
         }
 
-        // Reconcile order in place without moving nodes that are already positioned correctly
         desired.forEach((row, index) => {
             const currentAtIndex = body.children[index];
             if (currentAtIndex !== row) {
@@ -154,6 +153,101 @@
         const answered = Number(submission.answered_count || 0);
         setText(cells[4], total > 0 ? (answered + " / " + total) : String(answered));
         setText(cells[5], formatTime(submission.last_activity_at));
+    }
+
+    function updateHistoryRow(row, submission) {
+        row.className = "hover:bg-neutral-50/70";
+        const cells = ensureCells(row, 7, [
+            "px-4 py-2.5",
+            "px-3 py-2.5",
+            "px-3 py-2.5 text-neutral-500 whitespace-nowrap",
+            "px-3 py-2.5 text-neutral-500 whitespace-nowrap",
+            "px-3 py-2.5 text-neutral-500 whitespace-nowrap",
+            "px-3 py-2.5 font-bold text-neutral-800 whitespace-nowrap",
+            "px-4 py-2.5 text-right whitespace-nowrap",
+        ]);
+
+        const metaText = [
+            submission.id_number || "",
+            [submission.grade || "", submission.section || ""].filter(Boolean).join("-"),
+        ].filter(Boolean).join(" · ");
+        const studentSig = (submission.student || "") + "|" + metaText;
+        if (cells[0].dataset.sig !== studentSig) {
+            cells[0].dataset.sig = studentSig;
+            cells[0].innerHTML = "";
+            const strong = document.createElement("strong");
+            strong.className = "text-neutral-900 block";
+            strong.textContent = submission.student || "";
+            const sub = document.createElement("span");
+            sub.className = "block text-[10px] text-neutral-500";
+            sub.textContent = metaText;
+            cells[0].append(strong, sub);
+        }
+
+        const statusSig = (submission.status_label || "") + "|" + (submission.is_late ? "1" : "0");
+        if (cells[1].dataset.sig !== statusSig) {
+            cells[1].dataset.sig = statusSig;
+            cells[1].innerHTML = "";
+            const badge = document.createElement("span");
+            badge.className = "bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]";
+            badge.textContent = submission.status_label || submission.status || "";
+            cells[1].appendChild(badge);
+            if (submission.is_late) {
+                const late = document.createElement("span");
+                late.className = "block mt-1 text-[10px] font-bold text-loyola";
+                late.textContent = "Tardío";
+                cells[1].appendChild(late);
+            }
+        }
+
+        setText(cells[2], formatShortDateTime(submission.started_at));
+        setText(cells[3], submission.submitted_at ? formatShortDateTime(submission.submitted_at) : "—");
+        setText(cells[4], submission.last_activity_at ? formatDateTime(submission.last_activity_at) : "—");
+
+        const maxLabel = submission.max_points_es || "20,00";
+        const scoreLabel = submission.final_score_es != null
+            ? submission.final_score_es
+            : (submission.final_score != null ? Number(submission.final_score).toFixed(2).replace(".", ",") : null);
+        const scoreSig = scoreLabel != null
+            ? ("score:" + scoreLabel + "/" + maxLabel)
+            : ("st:" + (submission.status || ""));
+        if (cells[5].dataset.sig !== scoreSig) {
+            cells[5].dataset.sig = scoreSig;
+            cells[5].innerHTML = "";
+            if (scoreLabel != null) {
+                cells[5].textContent = scoreLabel + " / " + maxLabel;
+            } else if (submission.status === "in_progress") {
+                const span = document.createElement("span");
+                span.className = "text-neutral-400 font-semibold";
+                span.textContent = "En curso";
+                cells[5].appendChild(span);
+            } else {
+                const pill = document.createElement("span");
+                pill.className = "loyola-status-pill loyola-status-pill-pending inline-flex items-center rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold";
+                pill.textContent = "Pendiente";
+                cells[5].appendChild(pill);
+            }
+        }
+
+        const actSig = submission.status + "|" + (submission.grade_url || "");
+        if (cells[6].dataset.sig !== actSig) {
+            cells[6].dataset.sig = actSig;
+            cells[6].innerHTML = "";
+            if (submission.status === "in_progress") {
+                const span = document.createElement("span");
+                span.className = "text-neutral-400";
+                span.textContent = "En curso";
+                cells[6].appendChild(span);
+            } else if (submission.grade_url) {
+                const link = document.createElement("a");
+                link.className = "text-loyola font-bold underline";
+                link.href = submission.grade_url;
+                link.textContent = submission.status === "graded" ? "Revisar nota" : "Calificar";
+                cells[6].appendChild(link);
+            } else {
+                cells[6].textContent = "—";
+            }
+        }
     }
 
     function updateDoneRow(row, submission) {
@@ -198,88 +292,6 @@
                 dash.className = "text-neutral-400";
                 dash.textContent = "—";
                 actionCell.appendChild(dash);
-            }
-        }
-    }
-
-    function updateListRow(row, submission) {
-        row.className = "hover:bg-neutral-50/70";
-        const cells = ensureCells(row, 6, [
-            "px-4 py-2.5 truncate",
-            "px-3 py-2.5",
-            "px-3 py-2.5 text-neutral-500 whitespace-nowrap",
-            "px-3 py-2.5 text-neutral-500 whitespace-nowrap",
-            "px-3 py-2.5 font-bold text-neutral-800 whitespace-nowrap",
-            "px-4 py-2.5 text-right whitespace-nowrap",
-        ]);
-
-        const metaText = [
-            submission.id_number || "",
-            [submission.grade || "", submission.section || ""].filter(Boolean).join("-"),
-        ].filter(Boolean).join(" · ");
-        const studentSig = (submission.student || "") + "|" + metaText;
-        if (cells[0].dataset.sig !== studentSig) {
-            cells[0].dataset.sig = studentSig;
-            cells[0].innerHTML = "";
-            const strong = document.createElement("strong");
-            strong.className = "text-neutral-900 block truncate";
-            strong.textContent = submission.student || "";
-            const sub = document.createElement("span");
-            sub.className = "block text-[10px] text-neutral-500 truncate";
-            sub.textContent = metaText;
-            cells[0].append(strong, sub);
-        }
-
-        const statusSig = (submission.status_label || "") + "|" + (submission.is_late ? "1" : "0");
-        if (cells[1].dataset.sig !== statusSig) {
-            cells[1].dataset.sig = statusSig;
-            cells[1].innerHTML = "";
-            const badge = document.createElement("span");
-            badge.className = "bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]";
-            badge.textContent = submission.status_label || submission.status || "";
-            cells[1].appendChild(badge);
-            if (submission.is_late) {
-                const late = document.createElement("span");
-                late.className = "block mt-1 text-[10px] font-bold text-loyola";
-                late.textContent = "Tardío";
-                cells[1].appendChild(late);
-            }
-        }
-
-        setText(cells[2], formatShortDateTime(submission.started_at));
-        setText(cells[3], submission.submitted_at ? formatShortDateTime(submission.submitted_at) : "—");
-
-        const scoreSig = submission.final_score != null ? ("score:" + submission.final_score) : "pending";
-        if (cells[4].dataset.sig !== scoreSig) {
-            cells[4].dataset.sig = scoreSig;
-            cells[4].innerHTML = "";
-            if (submission.final_score != null) {
-                cells[4].textContent = submission.final_score + " / 20";
-            } else {
-                const pill = document.createElement("span");
-                pill.className = "loyola-status-pill loyola-status-pill-pending inline-flex items-center rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold";
-                pill.textContent = "Pendiente";
-                cells[4].appendChild(pill);
-            }
-        }
-
-        const actSig = submission.status + "|" + (submission.grade_url || "");
-        if (cells[5].dataset.sig !== actSig) {
-            cells[5].dataset.sig = actSig;
-            cells[5].innerHTML = "";
-            if (submission.status === "in_progress") {
-                const span = document.createElement("span");
-                span.className = "text-neutral-400";
-                span.textContent = "En curso";
-                cells[5].appendChild(span);
-            } else if (submission.grade_url) {
-                const link = document.createElement("a");
-                link.className = "text-loyola font-bold underline";
-                link.href = submission.grade_url;
-                link.textContent = submission.status === "graded" ? "Revisar nota" : "Calificar";
-                cells[5].appendChild(link);
-            } else {
-                cells[5].textContent = "—";
             }
         }
     }
@@ -334,8 +346,8 @@
         const scrollTargets = [
             document.getElementById("main-content"),
             activeBody && activeBody.closest(".overflow-x-auto"),
+            historyBody && historyBody.closest(".loyola-roster-scroll"),
             doneBody && doneBody.closest(".overflow-x-auto"),
-            listBody && listBody.closest(".loyola-roster-scroll"),
         ];
         const scrollSnapshots = captureScrollPositions(scrollTargets);
 
@@ -350,28 +362,21 @@
             setText(updated, Number.isNaN(date.getTime()) ? payload.updated_at : date.toLocaleTimeString());
         }
 
-        if (activeBody && doneBody) {
+        if (activeBody) {
             const active = submissions.filter((s) => s.status === "in_progress");
-            const done = submissions.filter((s) => s.status !== "in_progress");
             syncOrderedRows(activeBody, active, "data-monitor-row", updateActiveRow);
-            syncOrderedRows(doneBody, done, "data-monitor-row", updateDoneRow);
             if (activeEmpty) activeEmpty.classList.toggle("hidden", active.length > 0);
-            if (doneEmpty) doneEmpty.classList.toggle("hidden", done.length > 0);
-        } else {
-            renderLegacy(payload);
         }
 
-        if (listBody) {
-            syncOrderedRows(listBody, submissions, "data-list-row", updateListRow);
-            if (!submissions.length && !listBody.children.length) {
-                const tr = document.createElement("tr");
-                const td = document.createElement("td");
-                td.colSpan = 6;
-                td.className = "px-4 py-8 text-center text-neutral-500";
-                td.textContent = "Ningún estudiante ha iniciado esta evaluación.";
-                tr.appendChild(td);
-                listBody.appendChild(tr);
-            }
+        if (historyBody) {
+            syncOrderedRows(historyBody, submissions, "data-monitor-history-row", updateHistoryRow);
+            if (historyEmpty) historyEmpty.classList.toggle("hidden", submissions.length > 0);
+        } else if (doneBody) {
+            const done = submissions.filter((s) => s.status !== "in_progress");
+            syncOrderedRows(doneBody, done, "data-monitor-row", updateDoneRow);
+            if (doneEmpty) doneEmpty.classList.toggle("hidden", done.length > 0);
+        } else if (!activeBody) {
+            renderLegacy(payload);
         }
 
         restoreScrollPositions(scrollSnapshots);
@@ -445,19 +450,27 @@
         elapsedTickTimer = window.setInterval(tickElapsed, ELAPSED_TICK_INTERVAL_MS);
     }
 
+    function normalizeTab(rawTab) {
+        const cleaned = String(rawTab || "").trim().toLowerCase();
+        if (cleaned === "list" || cleaned === "history" || cleaned === "grading" || !cleaned) {
+            return "monitor";
+        }
+        return ["monitor", "content", "roster"].includes(cleaned) ? cleaned : "monitor";
+    }
+
     function switchTab(tab) {
-        activeTab = tab;
+        const normalized = normalizeTab(tab);
+        activeTab = normalized;
         document.querySelectorAll("[data-eval-panel]").forEach((panel) => {
-            panel.classList.toggle("hidden", panel.dataset.evalPanel !== tab);
+            panel.classList.toggle("hidden", panel.dataset.evalPanel !== normalized);
         });
         document.querySelectorAll("[data-eval-tab]").forEach((button) => {
-            const active = button.dataset.evalTab === tab;
-            const spanClass = button.dataset.evalTab === "roster" ? "col-span-2 " : "";
+            const active = button.dataset.evalTab === normalized;
             button.className = active
-                ? spanClass + "text-xs font-bold px-3.5 py-2.5 rounded-lg bg-charcoal text-white text-left"
-                : spanClass + "text-xs font-bold px-3.5 py-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 text-left";
+                ? "text-xs font-bold px-3.5 py-2.5 rounded-lg bg-charcoal text-white text-left flex items-center gap-2"
+                : "text-xs font-bold px-3.5 py-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 text-left flex items-center gap-2";
         });
-        if (tab === "monitor") {
+        if (normalized === "monitor") {
             startMonitorPolling();
         } else {
             stopMonitorPolling();
@@ -480,33 +493,129 @@
         window.addEventListener("beforeunload", stopMonitorPolling);
     }
 
-    const initialTab = window.location.hash.replace("#", "");
-    if (["list", "monitor", "grading", "content", "roster"].includes(initialTab)) {
-        switchTab(initialTab);
-    } else if (monitorPanel && !monitorPanel.classList.contains("hidden")) {
-        activeTab = "monitor";
-        startMonitorPolling();
+    function initExamTimeTracker() {
+        const tracker = document.querySelector("[data-exam-time-tracker]");
+        if (!tracker) return;
+        const countdownEl = tracker.querySelector("[data-exam-close-countdown]");
+        if (!countdownEl) return;
+
+        const deadlineIso = (tracker.dataset.deadlineIso || "").trim();
+        if (!deadlineIso) {
+            setText(countdownEl, "Sin cierre programado");
+            return;
+        }
+        const deadlineMs = new Date(deadlineIso).getTime();
+        if (Number.isNaN(deadlineMs)) {
+            setText(countdownEl, "Sin cierre programado");
+            return;
+        }
+        const serverNowIso = (tracker.dataset.serverNowIso || "").trim();
+        const serverNowMs = serverNowIso ? new Date(serverNowIso).getTime() : NaN;
+        const serverOffsetMs = Number.isNaN(serverNowMs) ? 0 : (serverNowMs - Date.now());
+        let trackerInterval = null;
+
+        const formatCountdown = (totalSeconds) => {
+            const secs = Math.max(0, Math.floor(totalSeconds));
+            const days = Math.floor(secs / 86400);
+            const hours = Math.floor((secs % 86400) / 3600);
+            const mins = Math.floor((secs % 3600) / 60);
+            const remSecs = secs % 60;
+            if (days > 0) {
+                return days + "d " + pad(hours) + ":" + pad(mins) + ":" + pad(remSecs);
+            }
+            if (hours > 0) {
+                return pad(hours) + ":" + pad(mins) + ":" + pad(remSecs);
+            }
+            return pad(mins) + ":" + pad(remSecs);
+        };
+
+        const stopTracker = () => {
+            if (trackerInterval !== null) {
+                window.clearInterval(trackerInterval);
+                trackerInterval = null;
+            }
+        };
+
+        const renderCountdown = () => {
+            const nowMs = Date.now() + serverOffsetMs;
+            const remainingSec = Math.ceil((deadlineMs - nowMs) / 1000);
+            if (remainingSec <= 0) {
+                setText(countdownEl, "Tiempo finalizado");
+                tracker.classList.remove("is-warning");
+                tracker.classList.add("is-expired");
+                countdownEl.classList.remove("text-loyola");
+                countdownEl.classList.add("text-neutral-500");
+                stopTracker();
+                return;
+            }
+            setText(countdownEl, formatCountdown(remainingSec));
+            const isWarning = remainingSec <= 300;
+            tracker.classList.toggle("is-warning", isWarning);
+            countdownEl.classList.toggle("text-loyola", isWarning);
+            countdownEl.classList.toggle("text-neutral-900", !isWarning);
+        };
+
+        renderCountdown();
+        if (!tracker.classList.contains("is-expired")) {
+            trackerInterval = window.setInterval(renderCountdown, ELAPSED_TICK_INTERVAL_MS);
+        }
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && !tracker.classList.contains("is-expired")) {
+                renderCountdown();
+            }
+        });
+        window.addEventListener("pagehide", stopTracker);
+        window.addEventListener("beforeunload", stopTracker);
     }
 
+    initExamTimeTracker();
+
+    const initialTab = normalizeTab(window.location.hash.replace("#", ""));
+    switchTab(initialTab);
+
     const rosterSearch = document.querySelector("[data-roster-search]");
-    if (rosterSearch) {
+    const rosterSecButtons = Array.from(document.querySelectorAll("[data-roster-sec-btn]"));
+    if (rosterSearch || rosterSecButtons.length) {
         const cards = Array.from(document.querySelectorAll("[data-roster-card]"));
         const emptyMsg = document.querySelector("[data-roster-search-empty]");
         const badge = document.querySelector("[data-roster-count-badge]");
         const total = Number((badge && badge.dataset.total) || cards.length);
-        rosterSearch.addEventListener("input", () => {
-            const q = (rosterSearch.value || "").trim().toLowerCase();
+        let activeRosterSec = "ALL";
+
+        const applyRosterFilters = () => {
+            const q = rosterSearch ? (rosterSearch.value || "").trim().toLowerCase() : "";
             let shown = 0;
             cards.forEach((card) => {
                 const hay = (card.dataset.search || "").toLowerCase();
-                const match = !q || hay.includes(q);
+                const cardSec = (card.dataset.rosterSection || "").trim();
+                const matchText = !q || hay.includes(q);
+                const matchSec = activeRosterSec === "ALL" || cardSec === activeRosterSec;
+                const match = matchText && matchSec;
                 card.classList.toggle("hidden", !match);
                 if (match) shown += 1;
             });
             if (emptyMsg) emptyMsg.classList.toggle("hidden", shown > 0);
             if (badge) {
-                badge.textContent = q ? (shown + " / " + total + " autorizados") : (total + " autorizados");
+                badge.textContent = (q || activeRosterSec !== "ALL")
+                    ? (shown + " / " + total + " estudiantes")
+                    : (total + " estudiantes");
             }
+        };
+
+        if (rosterSearch) {
+            rosterSearch.addEventListener("input", applyRosterFilters);
+        }
+        rosterSecButtons.forEach((btn) => {
+            btn.addEventListener("click", () => {
+                activeRosterSec = btn.dataset.rosterSecBtn || "ALL";
+                rosterSecButtons.forEach((other) => {
+                    const isAct = other === btn;
+                    other.className = isAct
+                        ? "text-[10px] font-bold px-2.5 py-1 rounded-md bg-charcoal text-white"
+                        : "text-[10px] font-bold px-2.5 py-1 rounded-md text-neutral-700 hover:bg-white";
+                });
+                applyRosterFilters();
+            });
         });
     }
 })();

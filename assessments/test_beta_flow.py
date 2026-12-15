@@ -220,8 +220,9 @@ class EducatorCrudTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Copiar enlace")
-        self.assertContains(response, "Material multimedia")
-        self.assertContains(response, "Estudiantes autorizados")
+        self.assertContains(response, 'data-readonly-preview="true"')
+        self.assertContains(response, "Nómina de estudiantes")
+        self.assertNotContains(response, "autorizados")
         self.assertContains(response, "Entrega tardía permitida")
 
     def test_classic_create_form_creates_exam(self):
@@ -284,7 +285,8 @@ class EducatorCrudTests(TestCase):
             reverse("assessments:educator_dashboard"),
             fetch_redirect_response=False,
         )
-        self.assertFalse(Exam.objects.filter(pk=self.exam.pk).exists())
+        self.assertFalse(Exam.objects.active().filter(pk=self.exam.pk).exists())
+        self.assertTrue(Exam.objects.in_trash().filter(pk=self.exam.pk).exists())
 
     def test_past_date_is_rejected_on_save_and_schedule_apis(self):
         import json
@@ -402,7 +404,8 @@ class EducatorCrudTests(TestCase):
         self.assertTrue(body_auto["autosaved"])
         auto_exam = Exam.objects.get(pk=body_auto["exam_id"])
         self.assertEqual(auto_exam.state, ExamState.DRAFT)
-        self.assertEqual(auto_exam.title, "Borrador sin título")
+        self.assertTrue(auto_exam.title.startswith("Borrador_temporal_"))
+        self.assertTrue(body_auto.get("is_temp_title"))
 
         # 4) Complete exam scheduled for today with publish=True -> published immediately
         resp_pub = self.client.post(
@@ -640,11 +643,11 @@ class LateGradingTests(TestCase):
             submission=submission,
             educator=educator,
             score=Decimal("1.00"),
-            feedback="Revisa la pregunta 2.",
+            feedback="Revisa la pregunta 2",
         )
         self.assertTrue(graded.is_late)
         self.assertEqual(graded.status, SubmissionStatus.GRADED)
-        self.assertEqual(graded.feedback, "Revisa la pregunta 2.")
+        self.assertEqual(graded.feedback, "Revisa la pregunta 2")
 
 
 class AdminRegistrationTests(TestCase):
@@ -703,7 +706,8 @@ class StudentMediaTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Documento de apoyo")
-        self.assertContains(response, "Abrir Documento")
+        self.assertContains(response, "question-media-frame is-pdf")
+        self.assertContains(response, "Abrir PDF en nueva pestaña")
 
 
 class BuilderPopupAndHistoryIsolationTests(TestCase):
@@ -883,7 +887,7 @@ class BuilderPopupAndHistoryIsolationTests(TestCase):
         self.assertContains(detail_resp, "Actualización automática cada 30 s")
         self.assertContains(detail_resp, 'data-monitor-count="in_progress"')
         self.assertContains(detail_resp, 'data-monitor-count="submitted"')
-        self.assertContains(detail_resp, "data-list-submissions-body")
+        self.assertContains(detail_resp, "data-monitor-history-body")
 
         dash_resp = self.client.get(
             f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=monitor"

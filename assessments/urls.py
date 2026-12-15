@@ -100,6 +100,11 @@ urlpatterns = [
         name="exam_delete",
     ),
     path(
+        "educator/exams/<int:pk>/restore/",
+        views.exam_restore,
+        name="exam_restore",
+    ),
+    path(
         "educator/exams/<int:pk>/lock/",
         views.exam_toggle_lock,
         name="exam_toggle_lock",
@@ -108,11 +113,6 @@ urlpatterns = [
         "educator/exams/<int:pk>/deploy/",
         views.exam_deploy,
         name="exam_deploy",
-    ),
-    path(
-        "educator/exams/<int:pk>/deploy-sections/",
-        views.exam_deploy_sections,
-        name="exam_deploy_sections",
     ),
     path(
         "educator/exams/<int:pk>/close/",
@@ -193,6 +193,16 @@ urlpatterns = [
         "educator/roster/<int:pk>/remove/",
         views.roster_remove,
         name="roster_remove",
+    ),
+    path(
+        "educator/grading/direct/",
+        views.educator_grade_direct,
+        name="educator_grade_direct",
+    ),
+    path(
+        "educator/exams/<int:pk>/grade/",
+        views.exam_grade_direct,
+        name="exam_grade_direct",
     ),
     path(
         "educator/exams/<int:pk>/submissions/<int:submission_id>/grade/",

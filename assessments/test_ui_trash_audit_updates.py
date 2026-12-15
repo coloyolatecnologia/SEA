@@ -1,0 +1,2236 @@
+import json
+import re
+from datetime import timedelta
+from decimal import Decimal
+
+from pathlib import Path
+
+from django.conf import settings
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from assessments.forms import ExamForm
+from assessments.models import (
+    TRASH_RETENTION_DAYS,
+    AcademicGroup,
+    Exam,
+    ExamAuditAction,
+    ExamAuditLog,
+    ExamList,
+    ExamSection,
+    ExamState,
+    Question,
+    QuestionType,
+    Student,
+    StudentAnswer,
+    Submission,
+    SubmissionStatus,
+    User,
+    UserRole,
+)
+from assessments.use_cases.authoring import (
+    create_exam,
+    deploy_exam,
+    expire_stale_trashed_exams,
+)
+from assessments.use_cases.content import create_section, update_section
+from assessments.use_cases.exceptions import InvalidExam, InvalidGrade
+from assessments.use_cases.grading import grade_submission
+
+
+class EducatorUIRefinementsAndTrashAuditTests(TestCase):
+    def setUp(self):
+        self.educator = User.objects.create_user(
+            email="docente.ui@loyola.edu",
+            password="Password123!",
+            first_name="Germán",
+            last_name="Damas",
+            role=UserRole.EDUCATOR,
+        )
+        self.other_educator = User.objects.create_user(
+            email="otro.docente@loyola.edu",
+            password="Password123!",
+            first_name="María",
+            last_name="Rodríguez",
+            role=UserRole.EDUCATOR,
+        )
+        self.student = Student.objects.create(
+            id_number="30555666",
+            first_name="Carlos",
+            last_name="Méndez",
+            grade="4to Año",
+            section="A",
+        )
+        now = timezone.now()
+        self.draft_exam = create_exam(
+            creator=self.educator,
+            title="Evaluación Integral Borrador",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now,
+            end_window=now + timedelta(hours=3),
+            duration_minutes=45,
+            questions=[
+                {
+                    "question_type": QuestionType.MULTIPLE_CHOICE,
+                    "prompt_content": "¿Cuál es la primera fase de un proyecto?",
+                    "max_points": Decimal("10.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "simple",
+                        "options": [
+                            {"key": "A", "text": "Diagnóstico"},
+                            {"key": "B", "text": "Cierre"},
+                        ],
+                        "answer": "A",
+                    },
+                },
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Un prototipo permite validar hipótesis.",
+                    "max_points": Decimal("10.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "truefalse",
+                        "answer": "true",
+                    },
+                },
+            ],
+        )
+        self.client.force_login(self.educator)
+
+    def test_exam_detail_decluttered_header_polished_link_monitoreo_and_readonly_content(self):
+        resp = self.client.get(reverse("assessments:exam_detail", args=[self.draft_exam.pk]))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+
+        # 1. Polished student link card hides raw URL, removes "Se activa al publicar", and groups copy & open actions cleanly
+        self.assertIn('id="student-link-card"', html)
+        self.assertIn('id="exam-link" class="hidden"', html)
+        self.assertIn('data-copy-target="exam-link"', html)
+        self.assertIn("data-student-link-actions", html)
+        self.assertNotIn("Se activa al publicar", html)
+        self.assertNotIn('<code id="exam-link"', html)
+
+        # 2. Historial consolidated into Monitoreo (no separate Historial tab/panel)
+        self.assertNotIn('data-eval-tab="list"', html)
+        self.assertNotIn('id="eval-subview-list"', html)
+        self.assertIn('data-eval-tab="monitor"', html)
+        self.assertIn('data-monitor-history-body', html)
+        # Monitoreo panel is visible by default (not hidden)
+        monitor_tag = re.search(r'<div[^>]+id="eval-subview-monitor"[^>]*>', html)
+        self.assertIsNotNone(monitor_tag)
+        self.assertNotIn("hidden", monitor_tag.group(0))
+
+        # 3. Action buttons relocated out of <header> into dedicated #exam-header-actions toolbar
+        header_end = html.index("</header>")
+        actions_pos = html.index('id="exam-header-actions"')
+        self.assertGreater(actions_pos, header_end)
+
+        # 4. Contenido is strictly read-only even for draft exams (zero edit forms inside panel)
+        content_start = html.index('id="eval-subview-content"')
+        roster_start = html.index('id="eval-subview-roster"')
+        content_block = html[content_start:roster_start]
+        self.assertIn('data-readonly-preview="true"', content_block)
+        self.assertIn("¿Cuál es la primera fase de un proyecto?", content_block)
+        self.assertIn("Diagnóstico", content_block)
+        self.assertNotIn("<form", content_block)
+        self.assertNotIn("Editar pregunta", content_block)
+        self.assertNotIn("Agregar pregunta", content_block)
+        self.assertNotIn("Editar sección", content_block)
+
+    def test_dashboard_consolidates_historial_into_monitoreo_and_hides_creator_token(self):
+        resp = self.client.get(reverse("assessments:educator_dashboard"))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+
+        # 2. Dashboard Evaluaciones removes separate Historial tab and exposes Monitoreo + Papelera
+        self.assertNotIn('id="subtab-btn-list"', html)
+        self.assertNotIn('id="eval-subview-list"', html)
+        self.assertIn('id="subtab-btn-monitor"', html)
+        self.assertIn('id="subtab-btn-trash"', html)
+        self.assertIn('id="eval-subview-trash"', html)
+        # Both evaluations table and live submissions table live inside eval-subview-monitor
+        # and the obsolete inline eval-subview-grading panel has been completely removed
+        self.assertNotIn('id="eval-subview-grading"', html)
+        monitor_start = html.index('id="eval-subview-monitor"')
+        trash_start = html.index('id="eval-subview-trash"')
+        monitor_block = html[monitor_start:trash_start]
+        self.assertIn('id="history-exams-tbody"', monitor_block)
+        self.assertIn('id="monitor-submissions-tbody"', monitor_block)
+
+        # 7. Internal TOKEN field is completely hidden on main exam creation form
+        self.assertNotIn('id="creator-token"', html)
+        self.assertNotIn('for="creator-token"', html)
+
+        # Creating a draft via API still generates an internal link_token behind the scenes
+        save_resp = self.client.post(
+            reverse("assessments:exam_save_api"),
+            data=json.dumps(
+                {
+                    "title": "Prueba con Token Interno",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": timezone.localdate().isoformat(),
+                    "duration": 30,
+                    "publish": False,
+                    "sections": [
+                        {
+                            "title": "Sección 1",
+                            "questions": [
+                                {
+                                    "type": "truefalse",
+                                    "prompt": "Token gestionado internamente.",
+                                    "points": 5,
+                                    "answer": True,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(save_resp.status_code, 200)
+        created = Exam.objects.get(pk=save_resp.json()["exam_id"])
+        self.assertTrue(bool(created.link_token))
+        self.assertGreaterEqual(len(created.link_token), 20)
+
+    def test_auto_dismiss_5000ms_banners_on_educator_and_student_exam_start(self):
+        # Educator action produces auto-dismissing 5000ms green notification banner
+        deploy_resp = self.client.post(
+            reverse("assessments:exam_deploy", args=[self.draft_exam.pk]),
+            follow=True,
+        )
+        self.assertEqual(deploy_resp.status_code, 200)
+        self.assertContains(deploy_resp, 'data-auto-dismiss="5000"')
+        self.assertContains(deploy_resp, "loyola-success-banner")
+
+        # Student starts exam -> green status banner has data-auto-dismiss="5000"
+        self.draft_exam.refresh_from_db()
+        student_client = self.client_class()
+        start_resp = student_client.post(
+            reverse("assessments:student_entry", args=[self.draft_exam.link_token]),
+            {"cedula": self.student.id_number},
+            follow=True,
+        )
+        self.assertEqual(start_resp.status_code, 200)
+        self.assertContains(start_resp, "Tu intento ha comenzado")
+        self.assertContains(start_resp, 'data-auto-dismiss="5000"')
+        self.assertContains(start_resp, "loyola-success-banner")
+
+    def test_14_day_trash_bin_restore_and_post_expiry_database_audit_retention(self):
+        exam = deploy_exam(exam=self.draft_exam, educator=self.educator)
+        sub = Submission.objects.create(
+            exam=exam,
+            student=self.student,
+            status=SubmissionStatus.IN_PROGRESS,
+        )
+        question_ids = list(exam.questions.values_list("pk", flat=True))
+
+        # 1. Delete moves exam to Trash for 14 days (does NOT hard-delete)
+        del_resp = self.client.post(
+            reverse("assessments:exam_delete", args=[exam.pk]),
+            follow=True,
+        )
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertContains(del_resp, "papelera")
+        self.assertContains(del_resp, 'data-auto-dismiss="5000"')
+
+        exam.refresh_from_db()
+        sub.refresh_from_db()
+        self.assertIsNotNone(exam.deleted_at)
+        self.assertEqual(exam.deleted_by_id, self.educator.pk)
+        self.assertIsNotNone(exam.trash_expires_at)
+        self.assertAlmostEqual(
+            (exam.trash_expires_at - exam.deleted_at).total_seconds(),
+            TRASH_RETENTION_DAYS * 86400,
+            delta=5,
+        )
+        self.assertTrue(exam.is_in_trash)
+        self.assertFalse(exam.is_active)
+        # Active in-progress attempt is cleanly closed when exam is trashed
+        self.assertNotEqual(sub.status, SubmissionStatus.IN_PROGRESS)
+        # Audit log created
+        self.assertTrue(
+            ExamAuditLog.objects.filter(
+                exam=exam, action=ExamAuditAction.TRASHED, actor=self.educator
+            ).exists()
+        )
+
+        # Hidden from active queries, detail view (404), and student link (404)
+        self.assertFalse(Exam.objects.active().filter(pk=exam.pk).exists())
+        self.assertTrue(Exam.objects.in_trash().filter(pk=exam.pk).exists())
+        self.assertEqual(
+            self.client.get(reverse("assessments:exam_detail", args=[exam.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("assessments:student_entry", args=[exam.link_token])
+            ).status_code,
+            404,
+        )
+
+        # Visible in Educator Papelera UI with Restore form
+        dash_resp = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash"
+        )
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertContains(dash_resp, f'data-trashed-exam-id="{exam.pk}"')
+        self.assertContains(
+            dash_resp, reverse("assessments:exam_restore", args=[exam.pk])
+        )
+
+        # Other educator cannot restore someone else's trashed exam
+        other_client = self.client_class()
+        other_client.force_login(self.other_educator)
+        self.assertEqual(
+            other_client.post(
+                reverse("assessments:exam_restore", args=[exam.pk])
+            ).status_code,
+            404,
+        )
+
+        # 2. Restore within 14 days brings exam back cleanly with all data intact
+        restore_resp = self.client.post(
+            reverse("assessments:exam_restore", args=[exam.pk]),
+            follow=True,
+        )
+        self.assertEqual(restore_resp.status_code, 200)
+        exam.refresh_from_db()
+        self.assertIsNone(exam.deleted_at)
+        self.assertIsNone(exam.trash_expires_at)
+        self.assertEqual(exam.restored_by_id, self.educator.pk)
+        self.assertIsNotNone(exam.restored_at)
+        self.assertTrue(Exam.objects.active().filter(pk=exam.pk).exists())
+        self.assertEqual(
+            list(exam.questions.values_list("pk", flat=True)), question_ids
+        )
+        self.assertTrue(
+            ExamAuditLog.objects.filter(
+                exam=exam, action=ExamAuditAction.RESTORED, actor=self.educator
+            ).exists()
+        )
+
+        # 3. Delete again and advance beyond 14-day window -> disappears from Trash & Active,
+        #    cannot be restored, yet ALL records stay preserved in DB for auditing
+        self.client.post(reverse("assessments:exam_delete", args=[exam.pk]))
+        past_deleted = timezone.now() - timedelta(days=TRASH_RETENTION_DAYS + 1)
+        past_expiry = past_deleted + timedelta(days=TRASH_RETENTION_DAYS)
+        Exam.objects.filter(pk=exam.pk).update(
+            deleted_at=past_deleted,
+            trash_expires_at=past_expiry,
+        )
+
+        expired_cnt = expire_stale_trashed_exams()
+        self.assertEqual(expired_cnt, 1)
+
+        exam.refresh_from_db()
+        self.assertIsNotNone(exam.purged_at)
+        self.assertTrue(exam.is_trash_expired)
+        self.assertFalse(Exam.objects.active().filter(pk=exam.pk).exists())
+        self.assertFalse(Exam.objects.in_trash().filter(pk=exam.pk).exists())
+        self.assertTrue(Exam.objects.expired_trash().filter(pk=exam.pk).exists())
+
+        # Not shown in Trash UI anymore
+        dash_after = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash"
+        )
+        self.assertNotContains(dash_after, f'data-trashed-exam-id="{exam.pk}"')
+
+        # Restore attempt after 14 days is rejected cleanly
+        late_restore = self.client.post(
+            reverse("assessments:exam_restore", args=[exam.pk]),
+            follow=True,
+        )
+        self.assertEqual(late_restore.status_code, 200)
+        self.assertContains(late_restore, "expiró")
+        exam.refresh_from_db()
+        self.assertIsNotNone(exam.deleted_at)
+
+        # Full database records & audit trail remain intact forever
+        self.assertTrue(Exam.objects.filter(pk=exam.pk).exists())
+        self.assertEqual(Question.objects.filter(exam_id=exam.pk).count(), len(question_ids))
+        self.assertEqual(Submission.objects.filter(exam_id=exam.pk).count(), 1)
+        self.assertTrue(
+            ExamAuditLog.objects.filter(
+                exam=exam, action=ExamAuditAction.TRASH_EXPIRED
+            ).exists()
+        )
+
+    def test_section_selector_todas_expansion_and_multisection_nomina_on_publish(self):
+        # Register high school and elementary catalog groups (A, B, C)
+        g_hs_a = AcademicGroup.objects.create(level="Educación Secundaria", grade="4to Año", section="A")
+        AcademicGroup.objects.create(level="Educación Secundaria", grade="4to Año", section="B")
+        AcademicGroup.objects.create(level="Educación Secundaria", grade="4to Año", section="C")
+        g_el_a = AcademicGroup.objects.create(level="Educación Primaria", grade="5to Grado", section="A")
+        AcademicGroup.objects.create(level="Educación Primaria", grade="5to Grado", section="B")
+        AcademicGroup.objects.create(level="Educación Primaria", grade="5to Grado", section="C")
+
+        # Even if educator is assigned one section in a grade, creator exposes A, B, C (and Todas) for that assigned grade
+        self.educator.academic_groups.add(g_hs_a, g_el_a)
+
+        # Create students in sections A, B, and C of 4to Año (plus one in 5to Grado B/C)
+        stu_a = self.student  # already in 4to Año A
+        stu_b = Student.objects.create(
+            id_number="30666777",
+            first_name="Lucía",
+            last_name="Paredes",
+            grade="4to Año",
+            section="B",
+        )
+        stu_c = Student.objects.create(
+            id_number="30777888",
+            first_name="Mateo",
+            last_name="Rojas",
+            grade="4to Año",
+            section="C",
+        )
+        stu_other = Student.objects.create(
+            id_number="30888999",
+            first_name="Sofía",
+            last_name="Silva",
+            grade="5to Grado",
+            section="B",
+        )
+
+        # Creator dashboard exposes A, B, C for both assigned high school year and elementary grade
+        dash_resp = self.client.get(reverse("assessments:educator_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        creator_map = dash_resp.context["creator_sections_by_year"]
+        self.assertEqual(creator_map["4to Año"][:3], ["A", "B", "C"])
+        self.assertEqual(creator_map["5to Grado"][:3], ["A", "B", "C"])
+        self.assertContains(dash_resp, 'id="creator-sections-chips"')
+
+        # Classic ExamForm also exposes A, B, C, and Todas
+        classic_resp = self.client.get(f"{reverse('assessments:exam_create')}?classic=1")
+        self.assertEqual(classic_resp.status_code, 200)
+        sec_choices = dict(classic_resp.context["exam_form"].fields["section"].choices)
+        self.assertIn("A", sec_choices)
+        self.assertIn("B", sec_choices)
+        self.assertIn("C", sec_choices)
+        self.assertEqual(sec_choices.get("TODAS"), "Todas")
+
+        # Save & publish exam with section="Todas" -> expands to "A,B,C" (never stored as "Todas")
+        save_resp = self.client.post(
+            reverse("assessments:exam_save_api"),
+            data=json.dumps(
+                {
+                    "title": "Evaluación General Todas las Secciones",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "Todas",
+                    "date": timezone.localdate().isoformat(),
+                    "duration": 45,
+                    "publish": True,
+                    "sections": [
+                        {
+                            "title": "Sección 1",
+                            "questions": [
+                                {
+                                    "type": "truefalse",
+                                    "prompt": "Aplica a las tres secciones.",
+                                    "points": 20,
+                                    "answer": True,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(save_resp.status_code, 200)
+        body = save_resp.json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["published"])
+        self.assertEqual(body["section"], "A,B,C")
+        self.assertEqual(body["section_list"], ["A", "B", "C"])
+        self.assertEqual(body["roster_count"], 3)
+
+        published_exam = Exam.objects.get(pk=body["exam_id"])
+        self.assertEqual(published_exam.state, ExamState.DEPLOYED)
+        self.assertEqual(published_exam.section, "A,B,C")
+        self.assertNotIn("Todas", published_exam.section)
+
+        # NÓMINA is populated with all students from sections A, B, and C (and excludes 5to Grado)
+        rostered_ids = set(
+            ExamList.objects.filter(exam=published_exam).values_list("cedula_id", flat=True)
+        )
+        self.assertEqual(rostered_ids, {stu_a.id_number, stu_b.id_number, stu_c.id_number})
+        self.assertNotIn(stu_other.id_number, rostered_ids)
+
+        # Detail page displays "Secciones A, B, C", lists all 3 students in NÓMINA,
+        # and has NO redundant post-publish deploying panel
+        detail_resp = self.client.get(
+            reverse("assessments:exam_detail", args=[published_exam.pk])
+        )
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, "Secciones A, B, C")
+        self.assertContains(detail_resp, stu_a.full_name)
+        self.assertContains(detail_resp, stu_b.full_name)
+        self.assertContains(detail_resp, stu_c.full_name)
+        self.assertContains(detail_resp, "data-roster-section-filter")
+        self.assertNotContains(detail_resp, 'id="exam-deploy-sections-panel"')
+        self.assertNotContains(detail_resp, "Desplegar a otras secciones")
+
+        # Students from A, B, and C can all enter using the published link
+        for stu in (stu_a, stu_b, stu_c):
+            stu_client = self.client_class()
+            entry_resp = stu_client.post(
+                reverse("assessments:student_entry", args=[published_exam.link_token]),
+                {"cedula": stu.id_number},
+            )
+            self.assertEqual(entry_resp.status_code, 302)
+
+    def test_student_take_view_framed_title_sidebar_meta_and_right_aligned_points(self):
+        deployed = deploy_exam(exam=self.draft_exam, educator=self.educator)
+        stu_client = self.client_class()
+        entry_resp = stu_client.post(
+            reverse("assessments:student_entry", args=[deployed.link_token]),
+            {"cedula": self.student.id_number},
+        )
+        self.assertEqual(entry_resp.status_code, 302)
+
+        take_resp = stu_client.get(
+            reverse("assessments:student_take", args=[deployed.link_token])
+        )
+        self.assertEqual(take_resp.status_code, 200)
+        html = take_resp.content.decode("utf-8")
+
+        # 1) Exam title lives inside its own dedicated framed container at the bottom of .exam-header
+        header_match = re.search(
+            r'<div class="exam-header">(.*?)<div class="exam-content">',
+            html,
+            re.S,
+        )
+        self.assertIsNotNone(header_match)
+        header_html = header_match.group(1)
+        self.assertIn("data-exam-title-frame", header_html)
+        self.assertIn("exam-title-heading", header_html)
+        self.assertIn(deployed.title, header_html)
+        # Secondary metadata (question count / total points) was moved OUT of the header
+        self.assertNotIn("pregunta", header_html)
+        self.assertNotIn("puntos", header_html)
+
+        # 2) Secondary metadata sits at the top of .sidebar-card directly above .timer-block
+        sidebar_idx = html.index('class="card sidebar-card"')
+        meta_idx = html.index("data-exam-sidebar-meta", sidebar_idx)
+        timer_idx = html.index('class="timer-block"', sidebar_idx)
+        self.assertLess(meta_idx, timer_idx)
+        meta_slice = html[meta_idx:timer_idx]
+        self.assertIn("2 preguntas", meta_slice)
+        self.assertIn("puntos", meta_slice)
+
+        # 3) Question card header places number + type badge on left and points-pill aligned on right
+        head_match = re.search(
+            r'<div class="question-card-head">(.*?)</div>\s*(?:<h2|<div class="question-prompt"|<div class="attached-media-inline")',
+            html,
+            re.S,
+        )
+        self.assertIsNotNone(head_match)
+        head_html = head_match.group(1)
+        self.assertIn('class="question-card-head-main"', head_html)
+        self.assertLess(
+            head_html.index('class="question-number"'),
+            head_html.index('class="question-type-badge"'),
+        )
+        self.assertLess(
+            head_html.index('class="question-type-badge"'),
+            head_html.index('class="points-pill"'),
+        )
+
+    def test_creator_merges_duplicate_or_similar_section_names(self):
+        AcademicGroup.objects.create(level="Educación Secundaria", grade="4to Año", section="A")
+        save_resp = self.client.post(
+            reverse("assessments:exam_save_api"),
+            data=json.dumps(
+                {
+                    "title": "Prueba Secciones Unificadas",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": timezone.localdate().isoformat(),
+                    "duration": 45,
+                    "sections": [
+                        {
+                            "title": "Comprensión Lectora",
+                            "media": [
+                                {"kind": "imagen", "url": "https://example.com/a.png", "title": "Img A"}
+                            ],
+                            "questions": [
+                                {"type": "truefalse", "prompt": "Pregunta 1", "points": 5, "answer": True}
+                            ],
+                        },
+                        {
+                            "title": "  comprension-lectora!  ",
+                            "media": [
+                                {"kind": "imagen", "url": "https://example.com/b.png", "title": "Img B"}
+                            ],
+                            "questions": [
+                                {"type": "truefalse", "prompt": "Pregunta 2", "points": 5, "answer": False}
+                            ],
+                        },
+                        {
+                            "title": "COMPRENSIÓN_LECTORA.",
+                            "questions": [
+                                {"type": "short", "prompt": "Pregunta 3", "points": 5, "answer": "Texto"}
+                            ],
+                        },
+                        {
+                            "title": "Parte 2",
+                            "questions": [
+                                {"type": "truefalse", "prompt": "Pregunta 4", "points": 5, "answer": True}
+                            ],
+                        },
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(save_resp.status_code, 200)
+        body = save_resp.json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["merged_sections"], 2)
+        self.assertEqual(body["sections"], ["Comprensión Lectora", "Parte 2"])
+
+        exam = Exam.objects.get(pk=body["exam_id"])
+        sections = list(exam.sections.order_by("order_index", "pk"))
+        self.assertEqual(len(sections), 2)
+        self.assertEqual(sections[0].questions.count(), 3)
+        self.assertEqual(sections[0].media.count(), 2)
+        self.assertEqual(sections[1].questions.count(), 1)
+
+        # Direct use cases (create_section / update_section) also unify similar section names
+        reused = create_section(
+            exam=exam,
+            educator=self.educator,
+            title="  COMPRENSION   LECTORA? ",
+        )
+        self.assertEqual(reused.pk, sections[0].pk)
+        self.assertEqual(exam.sections.count(), 2)
+
+        merged_on_rename = update_section(
+            section=sections[1],
+            educator=self.educator,
+            title="comprension_lectora",
+        )
+        self.assertEqual(merged_on_rename.pk, sections[0].pk)
+        self.assertEqual(exam.sections.count(), 1)
+        self.assertEqual(sections[0].questions.count(), 4)
+
+    def test_exam_title_allows_only_letters_accents_digits_spaces_underscore_period(self):
+        AcademicGroup.objects.create(level="Educación Secundaria", grade="4to Año", section="A")
+        save_url = reverse("assessments:exam_save_api")
+        today_iso = timezone.localdate().isoformat()
+        valid_title = "Evaluación_Unidad_4.2 Ñandú 2026"
+
+        # Valid title with accents, ñ, digits, spaces, underscore, period succeeds
+        ok_resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": valid_title,
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 45,
+                    "sections": [
+                        {
+                            "title": "Bloque 1",
+                            "questions": [
+                                {"type": "truefalse", "prompt": "Enunciado", "points": 5, "answer": True}
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertEqual(ok_resp.json()["title"], valid_title)
+
+        # Invalid special characters are rejected across API, use case, and ExamForm
+        for bad_title in (
+            "Examen - Unidad 1",
+            "Evaluación (ITP)",
+            "Prueba #1!",
+            "Tema: Redes / Web",
+            "Examen @2026 & más",
+        ):
+            bad_resp = self.client.post(
+                save_url,
+                data=json.dumps(
+                    {
+                        "title": bad_title,
+                        "subject": "ITP",
+                        "grade": "4to Año",
+                        "section": "A",
+                        "date": today_iso,
+                        "duration": 45,
+                        "sections": [
+                            {
+                                "title": "Bloque 1",
+                                "questions": [
+                                    {"type": "truefalse", "prompt": "Enunciado", "points": 5, "answer": True}
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(bad_resp.status_code, 400, f"Should reject {bad_title!r}")
+            self.assertIn("guion bajo (_)", bad_resp.json().get("error", ""))
+
+            with self.assertRaises(InvalidExam):
+                create_exam(
+                    creator=self.educator,
+                    title=bad_title,
+                    subject="ITP",
+                    grade="4to Año",
+                    section="A",
+                    start_window=timezone.now(),
+                    end_window=timezone.now() + timedelta(hours=2),
+                    duration_minutes=30,
+                    questions=[
+                        {
+                            "question_type": QuestionType.TRUE_FALSE,
+                            "prompt_content": "P1",
+                            "max_points": Decimal("5.00"),
+                            "correct_answer_payload": {"answer": "true"},
+                        }
+                    ],
+                )
+
+            form = ExamForm(
+                data={
+                    "title": bad_title,
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "start_window": timezone.localtime(timezone.now()).strftime("%Y-%m-%dT%H:%M"),
+                    "end_window": timezone.localtime(timezone.now() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+                    "duration_minutes": "45",
+                }
+            )
+            self.assertFalse(form.is_valid())
+            self.assertIn("title", form.errors)
+
+        # Autosave sanitizes disallowed chars cleanly rather than returning 400
+        auto_resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "autosave": True,
+                    "title": "Borrador (Prueba) #1!",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 45,
+                    "sections": [],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(auto_resp.status_code, 200)
+        self.assertEqual(auto_resp.json()["title"], "Borrador Prueba 1")
+
+    def test_question_points_spinners_hidden_in_css_and_creator_markup(self):
+        base_css = (Path(settings.BASE_DIR) / "static" / "css" / "base.css").read_text(encoding="utf-8")
+        self.assertIn("input[type=\"number\"][data-points]::-webkit-inner-spin-button", base_css)
+        self.assertIn("input[type=\"number\"][data-points]::-webkit-outer-spin-button", base_css)
+        self.assertIn("appearance: textfield;", base_css)
+
+        builder_js = (Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js").read_text(encoding="utf-8")
+        self.assertIn("no-number-spinner", builder_js)
+
+        dash_resp = self.client.get(reverse("assessments:educator_dashboard") + "?view=creator")
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertContains(dash_resp, "-webkit-inner-spin-button")
+        self.assertContains(dash_resp, "appearance: textfield")
+
+    def test_auto_graded_questions_locked_and_dynamic_point_ceiling_below_20(self):
+        now = timezone.now()
+        # 3 questions x 5 pts = 15 pts total (below 20-pt cap)
+        exam_15 = create_exam(
+            creator=self.educator,
+            title="Evaluacion_15_Puntos.1",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=40,
+            max_score=Decimal("15.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.MULTIPLE_CHOICE,
+                    "prompt_content": "Selección simple 5 pts",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "simple",
+                        "options": [
+                            {"key": "A", "text": "HTTP"},
+                            {"key": "B", "text": "HTTPS"},
+                        ],
+                        "answer": "B",
+                    },
+                },
+                {
+                    "question_type": QuestionType.ESSAY,
+                    "prompt_content": "Emparejamiento 5 pts",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "matching",
+                        "pairs": [
+                            {"left": "CPU", "right": "Procesador"},
+                            {"left": "RAM", "right": "Memoria"},
+                        ],
+                    },
+                },
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "Respuesta corta abierta 5 pts",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "short",
+                        "answer": "Explicación esperada",
+                    },
+                },
+            ],
+        )
+        q_mc, q_matching, q_short = list(exam_15.questions.order_by("order_index", "pk"))
+        exam_15 = deploy_exam(exam=exam_15, educator=self.educator)
+
+        sub = Submission.objects.create(
+            exam=exam_15,
+            student=self.student,
+            status=SubmissionStatus.SUBMITTED,
+            started_at=now - timedelta(minutes=15),
+            submitted_at=now - timedelta(minutes=2),
+        )
+        # Student gets MC right (+5), Matching wrong (+0), Short answer pending manual
+        StudentAnswer.objects.create(
+            submission=sub,
+            question=q_mc,
+            student_response_payload={"value": "B"},
+        )
+        StudentAnswer.objects.create(
+            submission=sub,
+            question=q_matching,
+            student_response_payload={"value": json.dumps({"a1": "b2", "a2": "b1"})},
+        )
+        StudentAnswer.objects.create(
+            submission=sub,
+            question=q_short,
+            student_response_payload={"value": "Respuesta abierta del estudiante"},
+        )
+
+        # Detailed grading screen keeps auto-graded questions non-editable without developer lock labels,
+        # shows Calificación Final EXACTLY ONCE above the score box (no duplicate heading), and renames Retroalimentación to Nota
+        grade_url = reverse("assessments:submission_grade", args=[exam_15.pk, sub.pk])
+        grade_resp = self.client.get(grade_url)
+        self.assertEqual(grade_resp.status_code, 200)
+        grade_html = grade_resp.content.decode("utf-8")
+        aside_match = re.search(r'<aside[^>]*lg:sticky[^>]*>(.*?)</aside>', grade_html, re.S)
+        self.assertIsNotNone(aside_match)
+        self.assertEqual(aside_match.group(1).lower().count("calificación final"), 1)
+        self.assertContains(grade_resp, ">Calificación Final</label>")
+        self.assertNotContains(grade_resp, ">Calificación Final</h3>")
+        self.assertNotContains(grade_resp, "Calificación Final (/20)")
+        self.assertNotContains(grade_resp, "Calificación Final (/15)")
+        self.assertNotContains(grade_resp, "Auto-calificada · Bloqueada")
+        self.assertNotContains(grade_resp, "Auto-calificado (bloqueado)")
+        self.assertNotContains(grade_resp, "Preguntas manuales")
+        self.assertNotContains(grade_resp, "Puntaje máximo de esta evaluación")
+        self.assertNotContains(grade_resp, "Máximo de esta evaluación")
+        self.assertNotContains(grade_resp, "Calculada automáticamente")
+        self.assertNotContains(grade_resp, "Retroalimentación")
+        self.assertContains(grade_resp, ">Nota</label>")
+        self.assertContains(grade_resp, 'data-autograded-question="true"')
+        self.assertContains(grade_resp, 'data-locked-final-score="true"')
+        self.assertContains(grade_resp, 'readonly="readonly"')
+        self.assertContains(grade_resp, f'name="manual_score_{q_short.pk}"')
+        self.assertNotContains(grade_resp, f'name="manual_score_{q_mc.pk}"')
+        self.assertNotContains(grade_resp, f'name="manual_score_{q_matching.pk}"')
+
+        # Attempting to manually override an auto-graded question via use case or API is rejected
+        for auto_q in (q_mc, q_matching):
+            with self.assertRaises(InvalidGrade):
+                grade_submission(
+                    submission=sub,
+                    educator=self.educator,
+                    manual_scores={str(auto_q.pk): "5.00", str(q_short.pk): "4.00"},
+                )
+            bad_api = self.client.post(
+                reverse("assessments:submission_grade_api", args=[sub.pk]),
+                data=json.dumps({"manual_scores": {str(auto_q.pk): "5.00", str(q_short.pk): "4.00"}}),
+                content_type="application/json",
+            )
+            self.assertEqual(bad_api.status_code, 400)
+            self.assertIn("bloqueadas", bad_api.json().get("error", ""))
+
+        # Cannot exceed actual 15-pt ceiling or undercut locked 5 auto-graded pts
+        with self.assertRaises(InvalidGrade):
+            grade_submission(submission=sub, educator=self.educator, score=Decimal("16.00"))
+        with self.assertRaises(InvalidGrade):
+            grade_submission(submission=sub, educator=self.educator, score=Decimal("3.00"))
+
+        # Valid manual grading of the open-ended question (5 auto + 4.5 manual = 9.50 / 15,00)
+        ok_api = self.client.post(
+            reverse("assessments:submission_grade_api", args=[sub.pk]),
+            data=json.dumps({"manual_scores": {str(q_short.pk): "4,50"}}),
+            content_type="application/json",
+        )
+        self.assertEqual(ok_api.status_code, 200)
+        ok_body = ok_api.json()
+        self.assertTrue(ok_body["ok"])
+        self.assertEqual(ok_body["score"], "9.50")
+        self.assertEqual(ok_body["effective_max_points_es"], "15,00")
+
+        # Detail, dashboard (Monitor/Grading/Stats), and classic Stats all display standardized two-decimal 15,00
+        detail_resp = self.client.get(reverse("assessments:exam_detail", args=[exam_15.pk]))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, "15,00 pts · Escala 15,00")
+        self.assertContains(detail_resp, "9,50 / 15,00")
+        self.assertNotContains(detail_resp, "Edición bloqueada")
+        self.assertNotContains(detail_resp, "Se activa al publicar")
+        # Calificar Exámenes on exam_detail links directly to detailed submission_grade view (short/summary tab removed)
+        self.assertContains(detail_resp, f'href="{grade_url}"')
+        self.assertContains(detail_resp, 'data-direct-grade-link="true"')
+        self.assertNotContains(detail_resp, 'id="eval-subview-grading"')
+
+        # Direct exam_grade_direct route redirects straight to detailed submission_grade view
+        direct_resp = self.client.get(reverse("assessments:exam_grade_direct", args=[exam_15.pk]))
+        self.assertRedirects(direct_resp, grade_url, fetch_redirect_response=False)
+
+        # Already-graded detailed view omits the old "Esta entrega fue calificada con..." clutter box
+        graded_detail_resp = self.client.get(grade_url)
+        self.assertEqual(graded_detail_resp.status_code, 200)
+        self.assertNotContains(graded_detail_resp, "Esta entrega fue calificada con")
+        self.assertNotContains(graded_detail_resp, "Guardar de nuevo actualiza")
+
+        # Evaluaciones "Calificar Exámenes" links directly to detailed submission_grade view (no inline subview)
+        eval_resp = self.client.get(
+            reverse("assessments:educator_dashboard") + "?view=evaluations"
+        )
+        self.assertEqual(eval_resp.status_code, 200)
+        eval_html = eval_resp.content.decode("utf-8")
+        self.assertNotIn('id="eval-subview-grading"', eval_html)
+        grading_btn_match = re.search(r'<a[^>]+id="subtab-btn-grading"[^>]*>', eval_html)
+        self.assertIsNotNone(grading_btn_match)
+        self.assertIn(f'href="{grade_url}"', grading_btn_match.group(0))
+        self.assertIn('data-direct-grade-link="true"', grading_btn_match.group(0))
+        self.assertNotIn("switchEvalSubtab('grading')", eval_html)
+
+        # Direct educator_grade_direct route and legacy ?subview=grading redirect straight to detailed submission_grade
+        direct_eval_resp = self.client.get(reverse("assessments:educator_grade_direct"))
+        self.assertRedirects(direct_eval_resp, grade_url, fetch_redirect_response=False)
+        legacy_grading_resp = self.client.get(
+            reverse("assessments:educator_dashboard") + "?view=evaluations&subview=grading",
+            follow=True,
+        )
+        self.assertEqual(legacy_grading_resp.status_code, 200)
+        self.assertEqual(legacy_grading_resp.request["PATH_INFO"], grade_url)
+
+        stats_resp = self.client.get(
+            f"{reverse('assessments:educator_stats')}?classic=1&exam={exam_15.pk}"
+        )
+        self.assertEqual(stats_resp.status_code, 200)
+        self.assertContains(stats_resp, "/ 15,00")
+
+        # 100% auto-graded 15-pt raw exam on default 20,00 scale: rejects manual score override
+        # 2 correct (+10,00) out of 15,00 raw -> normalized proportionally to (10/15)*20 = 13,33 / 20,00
+        exam_auto = create_exam(
+            creator=self.educator,
+            title="Auto_15_Puntos",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            questions=[
+                {
+                    "question_type": QuestionType.MULTIPLE_CHOICE,
+                    "prompt_content": "Selección múltiple",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "multiple",
+                        "options": [
+                            {"key": "A", "text": "Uno", "correct": True},
+                            {"key": "B", "text": "Dos", "correct": True},
+                            {"key": "C", "text": "Tres", "correct": False},
+                        ],
+                        "correct_keys": ["A", "B"],
+                        "answer": "A",
+                    },
+                },
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Verdadero o falso",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "La __________ es clave.",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "fill",
+                        "answer": "práctica",
+                        "options": [
+                            {"text": "práctica", "correct": True},
+                            {"text": "duda", "correct": False},
+                        ],
+                    },
+                },
+            ],
+        )
+        qa1, qa2, qa3 = list(exam_auto.questions.order_by("order_index", "pk"))
+        exam_auto = deploy_exam(exam=exam_auto, educator=self.educator)
+        sub_auto = Submission.objects.create(
+            exam=exam_auto,
+            student=self.student,
+            status=SubmissionStatus.SUBMITTED,
+            started_at=now - timedelta(minutes=10),
+            submitted_at=now - timedelta(minutes=1),
+        )
+        # 2 correct (+10,00) and 1 wrong (+0,00) out of 15,00 raw -> 13,33 / 20,00 locked
+        StudentAnswer.objects.create(submission=sub_auto, question=qa1, student_response_payload={"value": ["A", "B"]})
+        StudentAnswer.objects.create(submission=sub_auto, question=qa2, student_response_payload={"value": "true"})
+        StudentAnswer.objects.create(submission=sub_auto, question=qa3, student_response_payload={"value": "duda"})
+
+        tamper_resp = self.client.post(
+            reverse("assessments:submission_grade_api", args=[sub_auto.pk]),
+            data=json.dumps({"score": "15.00"}),
+            content_type="application/json",
+        )
+        self.assertEqual(tamper_resp.status_code, 400)
+        self.assertIn("bloqueado", tamper_resp.json().get("error", ""))
+
+        # Feedback-only save preserves locked auto-graded normalized 13,33 score and valid NOTA characters
+        fb_resp = self.client.post(
+            reverse("assessments:submission_grade", args=[exam_auto.pk, sub_auto.pk]),
+            {"final_score": "15,00", "feedback": "Buen trabajo en selección múltiple, niño_1"},
+        )
+        self.assertEqual(fb_resp.status_code, 302)
+        sub_auto.refresh_from_db()
+        self.assertEqual(sub_auto.status, SubmissionStatus.GRADED)
+        self.assertEqual(sub_auto.final_score, Decimal("13.33"))
+        self.assertEqual(sub_auto.raw_earned_points, Decimal("10.00"))
+        self.assertEqual(sub_auto.raw_max_points, Decimal("15.00"))
+        self.assertEqual(sub_auto.target_max_score, Decimal("20.00"))
+        self.assertEqual(sub_auto.feedback, "Buen trabajo en selección múltiple, niño_1")
+
+    def test_multimedia_section_has_prominent_add_resource_two_inputs_file_explorer_and_no_redundant_dropzone(self):
+        builder_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js"
+        ).read_text(encoding="utf-8")
+        # Section-level multimedia box does NOT render the duplicate large dropzone alongside "+ Añadir recurso"
+        sec_markup_match = re.search(
+            r"function sectionMediaMarkup\(\)\s*\{(.*?)\n    \}",
+            builder_js,
+            re.S,
+        )
+        self.assertIsNotNone(sec_markup_match)
+        sec_markup = sec_markup_match.group(1)
+        self.assertIn('data-action="add-section-media"', sec_markup)
+        self.assertIn("Añadir recurso", sec_markup)
+        self.assertNotIn('data-dropzone-scope="section"', sec_markup)
+        self.assertNotIn("Arrastra y suelta archivos multimedia aquí", sec_markup)
+
+        # Clicking "+ Añadir recurso" builds a resource entry with two visible inputs + file explorer button
+        row_fn_match = re.search(
+            r"function addSectionMediaRow\([^\)]*\)\s*\{(.*?)\n    \}",
+            builder_js,
+            re.S,
+        )
+        self.assertIsNotNone(row_fn_match)
+        row_markup = row_fn_match.group(1)
+        self.assertIn("data-media-title", row_markup)
+        self.assertIn("data-media-url", row_markup)
+        self.assertIn('data-action="upload-section-media-row"', row_markup)
+        self.assertIn("Explorar archivo", row_markup)
+        self.assertIn("fa-folder-open", row_markup)
+        # No third visible select cluttering the two-field entry
+        self.assertNotIn("<select", row_markup)
+
+    def test_roster_removes_autorizados_and_dashboard_relocates_tabs_with_animated_papelera(self):
+        # 1) Roster view removes "autorizados" / "Estudiantes autorizados" labels
+        detail_resp = self.client.get(
+            reverse("assessments:exam_detail", args=[self.draft_exam.pk])
+        )
+        self.assertEqual(detail_resp.status_code, 200)
+        detail_html = detail_resp.content.decode("utf-8")
+        self.assertIn("Nómina de estudiantes", detail_html)
+        self.assertNotIn("Estudiantes autorizados", detail_html)
+        self.assertNotIn("autorizados", detail_html.lower())
+
+        evals_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "educator_evaluations.js"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("autorizados", evals_js.lower())
+
+        # 2) Dashboard Evaluaciones removes Catálogo académico completely, keeps ONLY
+        #    "Crear nueva evaluación" at top, and relocates Monitoreo, Calificar Exámenes,
+        #    and animated Papelera graphic into #eval-subnav-bar
+        dash_resp = self.client.get(
+            reverse("assessments:educator_dashboard") + "?view=evaluations"
+        )
+        self.assertEqual(dash_resp.status_code, 200)
+        html = dash_resp.content.decode("utf-8")
+
+        self.assertNotIn("Catálogo académico", html)
+        self.assertNotIn('id="subtab-btn-sections"', html)
+        self.assertNotIn('id="eval-subview-sections"', html)
+
+        top_actions_match = re.search(
+            r'<div id="eval-top-actions"[^>]*>(.*?)</div>',
+            html,
+            re.S,
+        )
+        self.assertIsNotNone(top_actions_match)
+        top_actions_html = top_actions_match.group(1)
+        self.assertIn("Crear nueva evaluación", top_actions_html)
+        self.assertEqual(len(re.findall(r"<button\b", top_actions_html)), 1)
+        self.assertNotIn("Monitoreo", top_actions_html)
+        self.assertNotIn("Calificar Exámenes", top_actions_html)
+        self.assertNotIn("Papelera", top_actions_html)
+
+        subnav_match = re.search(
+            r'<div id="eval-subnav-bar"[^>]*>(.*?)<div id="eval-subview-monitor"',
+            html,
+            re.S,
+        )
+        self.assertIsNotNone(subnav_match)
+        subnav_html = subnav_match.group(1)
+        self.assertIn('id="subtab-btn-monitor"', subnav_html)
+        self.assertIn('id="subtab-btn-grading"', subnav_html)
+        self.assertIn('id="subtab-btn-trash"', subnav_html)
+        self.assertIn('data-animated-trash-bin="true"', subnav_html)
+        self.assertIn("trash-bin-svg", subnav_html)
+        self.assertIn("trash-bin-lid", subnav_html)
+
+        # Legacy subview=sections safely maps to monitor
+        legacy_sec_resp = self.client.get(
+            reverse("assessments:educator_dashboard") + "?view=evaluations&subview=sections"
+        )
+        self.assertEqual(legacy_sec_resp.status_code, 200)
+        self.assertEqual(legacy_sec_resp.context["active_subview"], "monitor")
+
+    def test_save_as_draft_goes_to_top_of_evaluations_list_and_publish_goes_to_detail(self):
+        AcademicGroup.objects.create(level="Educación Secundaria", grade="4to Año", section="A")
+        save_url = reverse("assessments:exam_save_api")
+        today_iso = timezone.localdate().isoformat()
+
+        # 1) Save as draft -> redirect_url points to evaluations list view with ?draft=<id>
+        draft_resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Borrador_Prioritario_Top",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 35,
+                    "publish": False,
+                    "sections": [
+                        {
+                            "title": "Bloque 1",
+                            "questions": [
+                                {"type": "truefalse", "prompt": "P1", "points": 10, "answer": True}
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(draft_resp.status_code, 200)
+        draft_data = draft_resp.json()
+        self.assertTrue(draft_data["ok"])
+        self.assertFalse(draft_data["published"])
+        self.assertTrue(draft_data["saved_as_draft"])
+        self.assertIn("view=evaluations", draft_data["redirect_url"])
+        self.assertIn(f"draft={draft_data['exam_id']}", draft_data["redirect_url"])
+
+        # Create a newer published exam so an edited older draft must still appear at top via ?draft=<id>
+        pub_resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Evaluacion_Publicada_Detalle",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 35,
+                    "publish": True,
+                    "sections": [
+                        {
+                            "title": "Bloque 1",
+                            "questions": [
+                                {"type": "truefalse", "prompt": "P1", "points": 10, "answer": True}
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(pub_resp.status_code, 200)
+        pub_data = pub_resp.json()
+        self.assertTrue(pub_data["ok"])
+        self.assertTrue(pub_data["published"])
+        self.assertEqual(pub_data["redirect_url"], pub_data["detail_url"])
+
+        # Re-saving the older draft redirects to evaluations list with that draft pinned at row #1
+        edit_draft_resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "exam_id": draft_data["exam_id"],
+                    "title": "Borrador_Prioritario_Top_Editado",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 40,
+                    "publish": False,
+                    "sections": [
+                        {
+                            "title": "Bloque 1",
+                            "questions": [
+                                {"type": "truefalse", "prompt": "P1 actualizada", "points": 10, "answer": True}
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(edit_draft_resp.status_code, 200)
+        edit_data = edit_draft_resp.json()
+        self.assertIn("view=evaluations", edit_data["redirect_url"])
+
+        list_resp = self.client.get(edit_data["redirect_url"])
+        self.assertEqual(list_resp.status_code, 200)
+        history_exams = list_resp.context["history_exams"]
+        self.assertGreaterEqual(len(history_exams), 2)
+        self.assertEqual(history_exams[0].pk, draft_data["exam_id"])
+        self.assertEqual(history_exams[0].state, ExamState.DRAFT)
+        list_html = list_resp.content.decode("utf-8")
+        first_row_match = re.search(
+            r'<tbody id="history-exams-tbody"[^>]*>\s*<tr([^>]*)>(.*?)</tr>',
+            list_html,
+            re.S,
+        )
+        self.assertIsNotNone(first_row_match)
+        self.assertIn(f'data-exam-id="{draft_data["exam_id"]}"', first_row_match.group(1))
+        self.assertIn('data-highlighted-draft="true"', first_row_match.group(1))
+        self.assertIn("Borrador", first_row_match.group(2))
+
+    def test_grading_view_selected_student_card_has_green_outline_styles(self):
+        portal_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "educator_portal.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("grading-row-selected", portal_js)
+        self.assertIn("border-emerald-600", portal_js)
+        self.assertIn("data-selected-student", portal_js)
+
+        base_css = (
+            Path(settings.BASE_DIR) / "static" / "css" / "base.css"
+        ).read_text(encoding="utf-8")
+        self.assertIn(".grading-submission-row.grading-row-selected", base_css)
+        self.assertIn("#16a34a", base_css)
+        self.assertIn(".animated-trash-bin", base_css)
+        self.assertIn("border: 0 !important;", base_css)
+        self.assertIn("background: transparent !important;", base_css)
+        self.assertIn("color: #b42318;", base_css)
+        self.assertIn("loyolaTrashWiggle", base_css)
+        self.assertIn(".grading-score-pill", base_css)
+        self.assertIn("flex-shrink: 0;", base_css)
+
+    def test_proportional_normalization_engine_exact_decimal_high_and_low_weights(self):
+        from assessments.use_cases.attempts import close_attempt
+        from assessments.use_cases.grading import (
+            calculate_proportional_grade,
+            calculate_submission_grade,
+        )
+
+        # Exact Decimal ROUND_HALF_UP edge cases
+        self.assertEqual(
+            calculate_proportional_grade(Decimal("240.00"), Decimal("300.00"), Decimal("20.00")),
+            Decimal("16.00"),
+        )
+        self.assertEqual(
+            calculate_proportional_grade(Decimal("12.00"), Decimal("15.00"), Decimal("20.00")),
+            Decimal("16.00"),
+        )
+        self.assertEqual(
+            calculate_proportional_grade(Decimal("1.00"), Decimal("3.00"), Decimal("20.00")),
+            Decimal("6.67"),
+        )
+        # Midpoint 0.005 rounds UP to 0.01 (ROUND_HALF_UP)
+        self.assertEqual(
+            calculate_proportional_grade(Decimal("1.00"), Decimal("200.00"), Decimal("1.00")),
+            Decimal("0.01"),
+        )
+        # Zero raw_max guard
+        self.assertEqual(
+            calculate_proportional_grade(Decimal("5.00"), Decimal("0.00"), Decimal("20.00")),
+            Decimal("0.00"),
+        )
+        # Identity when raw_max == max_score
+        self.assertEqual(
+            calculate_proportional_grade(Decimal("14.75"), Decimal("20.00"), Decimal("20.00")),
+            Decimal("14.75"),
+        )
+
+        # Scalable 50-question exam at 6,00 pts each (raw_max = 300,00 -> normalized onto default 20,00)
+        now = timezone.now()
+        questions_50 = [
+            {
+                "question_type": QuestionType.TRUE_FALSE,
+                "prompt_content": f"Pregunta multimedia {idx}",
+                "max_points": Decimal("6.00"),
+                "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+            }
+            for idx in range(1, 51)
+        ]
+        exam_300 = create_exam(
+            creator=self.educator,
+            title="Examen_50_Preguntas.1",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=60,
+            questions=questions_50,
+        )
+        self.assertEqual(exam_300.max_score, Decimal("20.00"))
+        exam_300 = deploy_exam(exam=exam_300, educator=self.educator)
+
+        sub_300 = Submission.objects.create(
+            exam=exam_300,
+            student=self.student,
+            status=SubmissionStatus.IN_PROGRESS,
+            started_at=now - timedelta(minutes=5),
+        )
+        ordered_qs = list(exam_300.questions.order_by("order_index", "pk"))
+        # Answer 40 of 50 correctly -> 240,00 / 300,00 raw -> 16,00 / 20,00 normalized
+        StudentAnswer.objects.bulk_create(
+            [
+                StudentAnswer(
+                    submission=sub_300,
+                    question=q,
+                    student_response_payload={"value": "true" if i < 40 else "false"},
+                )
+                for i, q in enumerate(ordered_qs)
+            ]
+        )
+        close_attempt(sub_300, moment=now)
+        sub_300.refresh_from_db()
+        self.assertEqual(sub_300.status, SubmissionStatus.GRADED)
+        self.assertEqual(sub_300.raw_earned_points, Decimal("240.00"))
+        self.assertEqual(sub_300.raw_max_points, Decimal("300.00"))
+        self.assertEqual(sub_300.target_max_score, Decimal("20.00"))
+        self.assertEqual(sub_300.final_score, Decimal("16.00"))
+
+        # Historical audit immutability: changing exam.max_score later does not alter historical submission
+        Exam.objects.filter(pk=exam_300.pk).update(max_score=Decimal("100.00"))
+        sub_300.refresh_from_db()
+        sub_300.exam.refresh_from_db()
+        historical = calculate_submission_grade(sub_300, persist=False)
+        self.assertEqual(historical["max_score"], Decimal("20.00"))
+        self.assertEqual(historical["raw_earned"], Decimal("240.00"))
+        self.assertEqual(historical["raw_max"], Decimal("300.00"))
+        self.assertEqual(historical["final_grade"], Decimal("16.00"))
+
+    def test_configurable_exam_max_score_via_api_and_form(self):
+        from assessments.forms import ExamForm
+
+        today_iso = timezone.localdate().isoformat()
+        save_url = reverse("assessments:exam_save_api")
+        resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Escala_100_Personalizada",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 45,
+                    "max_score": "100,00",
+                    "publish": True,
+                    "sections": [
+                        {
+                            "title": "Bloque Único",
+                            "questions": [
+                                {"type": "truefalse", "prompt": "Auto 15 pts", "points": "15,00", "answer": True},
+                                {"type": "short", "prompt": "Manual 10 pts", "points": "10,00", "answer": "Criterio"},
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["max_score"], "100.00")
+        self.assertEqual(body["max_score_es"], "100,00")
+        self.assertEqual(body["raw_total_points_es"], "25,00")
+
+        exam_100 = Exam.objects.get(pk=body["exam_id"])
+        self.assertEqual(exam_100.max_score, Decimal("100.00"))
+        q_auto, q_manual = list(exam_100.questions.order_by("order_index", "pk"))
+        now = timezone.now()
+        sub = Submission.objects.create(
+            exam=exam_100,
+            student=self.student,
+            status=SubmissionStatus.SUBMITTED,
+            started_at=now - timedelta(minutes=10),
+            submitted_at=now - timedelta(minutes=1),
+        )
+        StudentAnswer.objects.create(submission=sub, question=q_auto, student_response_payload={"value": "true"})
+        StudentAnswer.objects.create(submission=sub, question=q_manual, student_response_payload={"value": "Explicacion"})
+
+        # 15 auto + 5 manual = 20 / 25 raw -> 80,00 / 100,00 normalized
+        grade_api_resp = self.client.post(
+            reverse("assessments:submission_grade_api", args=[sub.pk]),
+            data=json.dumps({"manual_scores": {str(q_manual.pk): "5,00"}}),
+            content_type="application/json",
+        )
+        self.assertEqual(grade_api_resp.status_code, 200)
+        g_body = grade_api_resp.json()
+        self.assertEqual(g_body["score"], "80.00")
+        self.assertEqual(g_body["score_es"], "80,00")
+        self.assertEqual(g_body["raw_earned_es"], "20,00")
+        self.assertEqual(g_body["raw_max_es"], "25,00")
+        self.assertEqual(g_body["max_score_es"], "100,00")
+
+        # ExamForm accepts Spanish comma max_score and defaults cleanly to 20.00 when omitted
+        form_custom = ExamForm(
+            data={
+                "title": "Formulario_Escala_50",
+                "subject": "ITP",
+                "grade": "4to Año",
+                "section": "A",
+                "start_window": (now + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M"),
+                "end_window": (now + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+                "duration_minutes": 45,
+                "max_score": "50,00",
+            },
+            allowed_subjects=["ITP"],
+        )
+        self.assertTrue(form_custom.is_valid(), form_custom.errors)
+        self.assertEqual(form_custom.cleaned_data["max_score"], Decimal("50.00"))
+
+    def test_grading_note_special_character_restriction_frontend_and_backend(self):
+        from assessments.forms import GradeSubmissionForm
+
+        now = timezone.now()
+        exam = create_exam(
+            creator=self.educator,
+            title="Validacion_Nota_1",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            questions=[
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "Explica el proceso",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "short", "answer": "Criterio"},
+                },
+            ],
+        )
+        q_short = exam.questions.first()
+        exam = deploy_exam(exam=exam, educator=self.educator)
+        sub = Submission.objects.create(
+            exam=exam,
+            student=self.student,
+            status=SubmissionStatus.SUBMITTED,
+            started_at=now - timedelta(minutes=10),
+            submitted_at=now - timedelta(minutes=1),
+        )
+        StudentAnswer.objects.create(submission=sub, question=q_short, student_response_payload={"value": "Respuesta"})
+
+        # Disallowed special characters rejected in form, use case, view POST, and API
+        for bad_note in (
+            "Bien hecho*",
+            "Nota - baja",
+            "Punto + extra",
+            "Con punto final.",
+            "Excelente!",
+            "correo@ejemplo",
+            "Nota #1",
+            "10/20",
+        ):
+            form_bad = GradeSubmissionForm(
+                data={"final_score": "16.00", "feedback": bad_note},
+                max_score=Decimal("20.00"),
+            )
+            self.assertFalse(form_bad.is_valid(), f"Form should reject {bad_note!r}")
+            self.assertIn("feedback", form_bad.errors)
+
+            with self.assertRaises(InvalidGrade, msg=f"Use case should reject {bad_note!r}"):
+                grade_submission(
+                    submission=sub,
+                    educator=self.educator,
+                    manual_scores={str(q_short.pk): "4,00"},
+                    feedback=bad_note,
+                )
+
+            api_bad = self.client.post(
+                reverse("assessments:submission_grade_api", args=[sub.pk]),
+                data=json.dumps(
+                    {"manual_scores": {str(q_short.pk): "4,00"}, "feedback": bad_note}
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(api_bad.status_code, 400, f"API should reject {bad_note!r}")
+
+        # Allowed characters: letters (including accents/ñ), numbers, spaces, newlines, underscore (_), comma (,)
+        valid_note = "Excelente_análisis, niño_1, muy bien\nNota_2, aprobado"
+        grade_url = reverse("assessments:submission_grade", args=[exam.pk, sub.pk])
+        get_resp = self.client.get(grade_url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, 'id="feedback-note-error"')
+        self.assertContains(get_resp, "NOTE_ALLOWED_CHAR_RE")
+        self.assertContains(get_resp, "NOTE_DISALLOWED_RE")
+
+        ok_post = self.client.post(
+            grade_url,
+            {
+                f"manual_score_{q_short.pk}": "4,00",
+                "final_score": "16,00",
+                "feedback": valid_note,
+            },
+        )
+        self.assertEqual(ok_post.status_code, 302)
+        sub.refresh_from_db()
+        self.assertEqual(sub.feedback, valid_note)
+        self.assertEqual(sub.final_score, Decimal("16.00"))
+
+    def test_standardized_two_decimal_formatting_across_authoring_student_and_grading(self):
+        from assessments.use_cases.attempts import close_attempt
+
+        now = timezone.now()
+        exam = create_exam(
+            creator=self.educator,
+            title="Formato_Decimal_1",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=40,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Auto 5 puntos",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "Abierta 5 puntos",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "short", "answer": "Criterio"},
+                },
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Auto 5 puntos extra",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "false"},
+                },
+            ],
+        )
+        q1, q2, q3 = list(exam.questions.order_by("order_index", "pk"))
+        exam = deploy_exam(exam=exam, educator=self.educator)
+
+        # Student take page shows two-decimal Spanish formatting (5,00 pts and 15,00 puntos)
+        student_client = self.client_class()
+        entry_resp = student_client.post(
+            reverse("assessments:student_entry", args=[exam.link_token]),
+            {"cedula": self.student.id_number},
+        )
+        self.assertEqual(entry_resp.status_code, 302)
+        take_resp = student_client.get(reverse("assessments:student_take", args=[exam.link_token]))
+        self.assertEqual(take_resp.status_code, 200)
+        self.assertContains(take_resp, "5,00 pts")
+        self.assertContains(take_resp, "15,00 puntos")
+
+        sub = Submission.objects.get(exam=exam, student=self.student)
+        StudentAnswer.objects.create(submission=sub, question=q1, student_response_payload={"value": "true"})
+        StudentAnswer.objects.create(submission=sub, question=q2, student_response_payload={"value": "Desarrollo"})
+        StudentAnswer.objects.create(submission=sub, question=q3, student_response_payload={"value": "true"})
+        close_attempt(sub, moment=now)
+
+        # Detailed grading view formats all points uniformly as two-decimal comma strings (5,00 / 5,00, 0,00 / 5,00, / 5,00)
+        grade_url = reverse("assessments:submission_grade", args=[exam.pk, sub.pk])
+        grade_resp = self.client.get(grade_url)
+        self.assertEqual(grade_resp.status_code, 200)
+        self.assertContains(grade_resp, "+5,00 / 5,00 pts")
+        self.assertContains(grade_resp, "0,00 / 5,00 pts")
+        self.assertContains(grade_resp, "Máx 5,00 pts")
+        self.assertContains(grade_resp, "/ 5,00</span>")
+        self.assertContains(grade_resp, 'data-raw-max-points="15.00"')
+        self.assertContains(grade_resp, 'data-max-score="20.00"')
+        self.assertContains(grade_resp, "calculateProportionalGrade")
+        self.assertNotContains(grade_resp, "formatCompactComma")
+
+        # Save manual 7/15 -> wait q2 max is 5,00: award 4,00 -> raw 9/15 -> normalized 12,00 / 20,00
+        self.client.post(
+            grade_url,
+            {f"manual_score_{q2.pk}": "4", "final_score": "12,00", "feedback": "Muy_bien, sigue así"},
+        )
+        sub.refresh_from_db()
+        self.assertEqual(sub.final_score, Decimal("12.00"))
+        complete_resp = student_client.get(reverse("assessments:student_complete", args=[exam.link_token]))
+        self.assertEqual(complete_resp.status_code, 200)
+        self.assertContains(complete_resp, "12,00")
+        self.assertContains(complete_resp, "de 20,00")
+
+        # Authoring creator_builder.js uses standardized two-decimal text inputs for [data-points]
+        builder_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn('data-points type="text" inputmode="decimal"', builder_js)
+        self.assertIn("toFixed(2).replace(\".\", \",\")", builder_js)
+        self.assertIn("creator-max-score", builder_js)
+
+    def test_student_portal_header_removed_and_post_submission_back_guard(self):
+        from assessments.use_cases.attempts import close_attempt
+
+        now = timezone.now()
+        exam = create_exam(
+            creator=self.educator,
+            title="Examen_Sin_Header.1",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=40,
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "¿Pregunta de control?",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                }
+            ],
+        )
+        exam = deploy_exam(exam=exam, educator=self.educator)
+        entry_url = reverse("assessments:student_entry", args=[exam.link_token])
+        take_url = reverse("assessments:student_take", args=[exam.link_token])
+        complete_url = reverse("assessments:student_complete", args=[exam.link_token])
+
+        student_client = self.client_class()
+        entry_resp = student_client.get(entry_url)
+        self.assertEqual(entry_resp.status_code, 200)
+        self.assertNotContains(entry_resp, '<header class="site-header">')
+        self.assertIn("no-store", entry_resp.get("Cache-Control", ""))
+        self.assertEqual(entry_resp.get("Pragma"), "no-cache")
+        self.assertEqual(entry_resp.get("Expires"), "0")
+
+        post_resp = student_client.post(entry_url, {"cedula": self.student.id_number})
+        self.assertRedirects(post_resp, take_url, fetch_redirect_response=False)
+
+        take_resp = student_client.get(take_url)
+        self.assertEqual(take_resp.status_code, 200)
+        self.assertNotContains(take_resp, '<header class="site-header">')
+        self.assertIn("no-store", take_resp.get("Cache-Control", ""))
+        self.assertContains(take_resp, f'data-exam-token="{exam.link_token}"')
+
+        sub = Submission.objects.get(exam=exam, student=self.student)
+        close_attempt(sub, moment=now)
+
+        # Revisiting entry or take after submission redirects immediately to complete
+        revisit_entry = student_client.get(entry_url)
+        self.assertRedirects(revisit_entry, complete_url, fetch_redirect_response=False)
+        revisit_take = student_client.get(take_url)
+        self.assertRedirects(revisit_take, complete_url, fetch_redirect_response=False)
+
+        complete_resp = student_client.get(complete_url)
+        self.assertEqual(complete_resp.status_code, 200)
+        self.assertNotContains(complete_resp, '<header class="site-header">')
+        self.assertIn("no-store", complete_resp.get("Cache-Control", ""))
+        self.assertContains(complete_resp, 'id="back-blocked-notice"')
+        self.assertContains(complete_resp, "window.history.replaceState")
+        self.assertContains(complete_resp, "window.history.pushState")
+        self.assertContains(complete_resp, "popstate")
+
+        student_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "student_exam.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("window.location.replace(", student_js)
+        self.assertIn("examSubmitted:", student_js)
+        self.assertIn("pageshow", student_js)
+
+    def test_multimedia_pdf_and_image_upload_serving_and_rendering(self):
+        from django.core.files.storage import default_storage
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from assessments.models import ExamMedia
+
+        upload_url = reverse("assessments:media_upload_api")
+        saved_paths = []
+        try:
+            # 1) Reject unsafe MIME type even when filename has .pdf extension
+            bad_file = SimpleUploadedFile(
+                "malicious.pdf",
+                b"<html><script>alert(1)</script></html>",
+                content_type="text/html",
+            )
+            bad_resp = self.client.post(upload_url, {"file": bad_file})
+            self.assertEqual(bad_resp.status_code, 400)
+
+            # 2) Accept PDF with Windows/browser MIME variant (application/x-pdf)
+            pdf_bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+            pdf_file = SimpleUploadedFile(
+                "Guia Examen 1.pdf",
+                pdf_bytes,
+                content_type="application/x-pdf",
+            )
+            pdf_resp = self.client.post(upload_url, {"file": pdf_file})
+            self.assertEqual(pdf_resp.status_code, 200)
+            pdf_body = pdf_resp.json()
+            self.assertTrue(pdf_body["ok"])
+            self.assertEqual(pdf_body["kind"], "document")
+            saved_paths.append(pdf_body["file_path"])
+
+            # 3) Accept PNG with browser MIME variant (image/x-png)
+            png_bytes = (
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+                b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+            )
+            png_file = SimpleUploadedFile(
+                "Diagrama_1.png",
+                png_bytes,
+                content_type="image/x-png",
+            )
+            png_resp = self.client.post(upload_url, {"file": png_file})
+            self.assertEqual(png_resp.status_code, 200)
+            png_body = png_resp.json()
+            self.assertTrue(png_body["ok"])
+            self.assertEqual(png_body["kind"], "imagen")
+            saved_paths.append(png_body["file_path"])
+
+            # 4) Serve uploaded files with reliable MIME types and SAMEORIGIN framing
+            pdf_serve = self.client.get(pdf_body["url"])
+            self.assertEqual(pdf_serve.status_code, 200)
+            self.assertEqual(pdf_serve["Content-Type"], "application/pdf")
+            self.assertEqual(pdf_serve.get("X-Frame-Options"), "SAMEORIGIN")
+            pdf_serve.close()
+
+            png_serve = self.client.get(png_body["url"])
+            self.assertEqual(png_serve.status_code, 200)
+            self.assertEqual(png_serve["Content-Type"], "image/png")
+            self.assertEqual(png_serve.get("X-Frame-Options"), "SAMEORIGIN")
+            png_serve.close()
+
+            # 5) Save and publish exam attaching PDF (section) + PNG (question)
+            today_iso = timezone.localdate().isoformat()
+            save_resp = self.client.post(
+                reverse("assessments:exam_save_api"),
+                data=json.dumps(
+                    {
+                        "title": "Examen_Multimedia_PDF_IMG",
+                        "subject": "ITP",
+                        "grade": "4to Año",
+                        "section": "A",
+                        "date": today_iso,
+                        "duration": 45,
+                        "publish": True,
+                        "sections": [
+                            {
+                                "title": "Sección Multimedia",
+                                "type": "multimedia",
+                                "media": [
+                                    {
+                                        "kind": "document",
+                                        "url": pdf_body["url"],
+                                        "file_path": pdf_body["file_path"],
+                                        "title": "Guía de estudio PDF",
+                                    }
+                                ],
+                                "questions": [
+                                    {
+                                        "type": "short",
+                                        "prompt": "Analiza el diagrama y el PDF.",
+                                        "points": "5,00",
+                                        "answer": "Respuesta esperada",
+                                        "media": {
+                                            "kind": "imagen",
+                                            "url": png_body["url"],
+                                            "file_path": png_body["file_path"],
+                                            "title": "Diagrama adjunto",
+                                        },
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(save_resp.status_code, 200)
+            exam = Exam.objects.get(pk=save_resp.json()["exam_id"])
+            media_items = list(ExamMedia.objects.filter(exam=exam).order_by("order_index", "pk"))
+            self.assertEqual(len(media_items), 2)
+            pdf_media = [m for m in media_items if m.is_pdf][0]
+            img_media = [m for m in media_items if not m.is_pdf][0]
+            self.assertEqual(pdf_media.render_mode, "iframe")
+            self.assertEqual(img_media.render_mode, "image")
+
+            # Educator Contenido renders inline PDF iframe and PNG image
+            detail_resp = self.client.get(reverse("assessments:exam_detail", args=[exam.pk]))
+            self.assertEqual(detail_resp.status_code, 200)
+            self.assertContains(detail_resp, "<iframe")
+            self.assertContains(detail_resp, pdf_media.source)
+            self.assertContains(detail_resp, img_media.source)
+
+            # Student exam view renders inline PDF iframe + PNG image
+            student_client = self.client_class()
+            student_client.post(
+                reverse("assessments:student_entry", args=[exam.link_token]),
+                {"cedula": self.student.id_number},
+            )
+            take_resp = student_client.get(reverse("assessments:student_take", args=[exam.link_token]))
+            self.assertEqual(take_resp.status_code, 200)
+            self.assertContains(take_resp, "question-media-frame is-pdf")
+            self.assertContains(take_resp, "Abrir PDF en nueva pestaña")
+            self.assertContains(take_resp, img_media.source)
+
+            builder_js = (
+                Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js"
+            ).read_text(encoding="utf-8")
+            self.assertIn("getCsrfToken()", builder_js)
+            self.assertIn("xhr.withCredentials = true;", builder_js)
+            self.assertIn("renderMediaPreviewInto(", builder_js)
+            self.assertNotIn('data-media-url type="url"', builder_js)
+        finally:
+            for stored in saved_paths:
+                if stored and default_storage.exists(stored):
+                    default_storage.delete(stored)
+
+    def test_exam_title_placeholder_removed_and_outage_temp_title_recovery(self):
+        from assessments.forms import ExamForm
+        from assessments.use_cases.authoring import (
+            get_exam_publish_blocker,
+            is_temporary_draft_title,
+            is_valid_exam_title,
+        )
+
+        # 1) Placeholder text below TÍTULO DEL EXAMEN is completely removed
+        form = ExamForm()
+        self.assertNotIn("placeholder", form.fields["title"].widget.attrs)
+        creator_tpl = (
+            Path(settings.BASE_DIR) / "templates" / "educator" / "_view_creator.html"
+        ).read_text(encoding="utf-8")
+        title_input_match = re.search(r'<input[^>]*id="creator-title"[^>]*>', creator_tpl, re.S)
+        self.assertIsNotNone(title_input_match)
+        self.assertNotIn("placeholder=", title_input_match.group(0))
+
+        # 2) Explicit educator save without title still fails validation
+        save_url = reverse("assessments:exam_save_api")
+        explicit_resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "autosave": False,
+                    "publish": False,
+                    "sections": [
+                        {
+                            "title": "Tema 1",
+                            "questions": [{"type": "short", "prompt": "Pregunta 1", "points": "5,00"}],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(explicit_resp.status_code, 400)
+        self.assertIn("título", explicit_resp.json()["error"].lower())
+
+        # 3) Outage/background autosave without title assigns a valid temporary draft title
+        autosave_resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "autosave": True,
+                    "publish": False,
+                    "sections": [
+                        {
+                            "title": "Tema 1",
+                            "questions": [{"type": "short", "prompt": "Avance antes de corte", "points": "5,00"}],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(autosave_resp.status_code, 200)
+        auto_body = autosave_resp.json()
+        self.assertTrue(auto_body["ok"])
+        self.assertTrue(auto_body["is_temp_title"])
+        temp_exam = Exam.objects.get(pk=auto_body["exam_id"])
+        self.assertTrue(is_temporary_draft_title(temp_exam.title))
+        self.assertTrue(is_valid_exam_title(temp_exam.title))
+        self.assertEqual(temp_exam.state, ExamState.DRAFT)
+        self.assertIsNotNone(get_exam_publish_blocker(temp_exam))
+
+        # 4) Once educator provides a real title, draft updates cleanly and clears temp flag
+        rename_resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "exam_id": temp_exam.pk,
+                    "title": "Examen_Recuperado_Unidad_2",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "autosave": False,
+                    "publish": False,
+                    "sections": [
+                        {
+                            "title": "Tema 1",
+                            "questions": [{"type": "short", "prompt": "Avance antes de corte", "points": "5,00"}],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(rename_resp.status_code, 200)
+        self.assertFalse(rename_resp.json()["is_temp_title"])
+        temp_exam.refresh_from_db()
+        self.assertEqual(temp_exam.title, "Examen_Recuperado_Unidad_2")
+        self.assertFalse(is_temporary_draft_title(temp_exam.title))
+
+        # 5) Frontend recovery hooks & reload-preservation guard exist in creator_builder.js & educator_portal.js
+        builder_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js"
+        ).read_text(encoding="utf-8")
+        portal_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "educator_portal.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("generateTemporaryDraftTitle", builder_js)
+        self.assertIn("keepEmptySections", builder_js)
+        self.assertIn('window.addEventListener("offline"', builder_js)
+        self.assertIn('window.addEventListener("online"', builder_js)
+        self.assertIn('window.addEventListener("beforeunload"', builder_js)
+        self.assertIn('window.addEventListener("pagehide"', builder_js)
+        self.assertIn("hasStoredCreatorRecovery", portal_js)
+        self.assertIn("window.creatorWriteRecovery", portal_js)
+
+    def test_expired_exam_cannot_be_unlocked_and_row_buttons_stay_aligned_and_publish_is_red(self):
+        from assessments.use_cases.authoring import set_exam_lock
+        from assessments.use_cases.exceptions import OperationNotAllowed
+
+        now = timezone.now()
+        # 1) Publishable draft -> Publicar button on exam_detail uses institutional red (bg-loyola)
+        draft_exam = create_exam(
+            creator=self.educator,
+            title="Borrador_Publicar_Rojo",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "¿Pregunta válida?",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                }
+            ],
+        )
+        draft_detail = self.client.get(reverse("assessments:exam_detail", args=[draft_exam.pk]))
+        self.assertEqual(draft_detail.status_code, 200)
+        draft_html = draft_detail.content.decode("utf-8")
+        pub_btn = re.search(r'<button[^>]+id="exam-publish-btn"[^>]*>', draft_html)
+        self.assertIsNotNone(pub_btn)
+        self.assertIn("bg-loyola", pub_btn.group(0))
+        self.assertIn("hover:bg-red-800", pub_btn.group(0))
+        self.assertIn("text-white", pub_btn.group(0))
+        self.assertNotIn("bg-charcoal", pub_btn.group(0))
+
+        # 2) Expired locked exam CANNOT be unlocked (use-case, HTML POST, and AJAX JSON POST)
+        expired_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Vencido_Bloqueado",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(hours=3),
+            end_window=now - timedelta(minutes=15),
+            duration_minutes=45,
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "¿Pregunta expirada?",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                }
+            ],
+        )
+        expired_exam.state = ExamState.DEPLOYED
+        expired_exam.is_manually_locked = True
+        expired_exam.save(update_fields=["state", "is_manually_locked"])
+        self.assertTrue(expired_exam.is_expired)
+        self.assertFalse(expired_exam.can_unlock)
+
+        with self.assertRaises(OperationNotAllowed):
+            set_exam_lock(exam=expired_exam, actor=self.educator, locked=False)
+
+        toggle_url = reverse("assessments:exam_toggle_lock", args=[expired_exam.pk])
+        post_resp = self.client.post(toggle_url, follow=True)
+        self.assertEqual(post_resp.status_code, 200)
+        expired_exam.refresh_from_db()
+        self.assertTrue(expired_exam.is_manually_locked)
+        self.assertContains(post_resp, "su tiempo ya venció")
+
+        ajax_resp = self.client.post(
+            toggle_url,
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(ajax_resp.status_code, 400)
+        self.assertFalse(ajax_resp.json()["ok"])
+        expired_exam.refresh_from_db()
+        self.assertTrue(expired_exam.is_manually_locked)
+
+        # 3) Active (unexpired) locked exam CAN still be unlocked and keeps aligned single-line slot
+        unexpired_locked = create_exam(
+            creator=self.educator,
+            title="Examen_Vigente_Bloqueado",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "¿Pregunta vigente?",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                }
+            ],
+        )
+        unexpired_locked = deploy_exam(exam=unexpired_locked, educator=self.educator)
+        unexpired_locked.is_manually_locked = True
+        unexpired_locked.save(update_fields=["is_manually_locked"])
+        self.assertFalse(unexpired_locked.is_expired)
+        self.assertTrue(unexpired_locked.can_unlock)
+
+        # Evaluaciones table keeps flex-nowrap single-line actions and fixed w-[6.5rem] slot across all rows
+        eval_resp = self.client.get(reverse("assessments:educator_dashboard") + "?view=evaluations")
+        self.assertEqual(eval_resp.status_code, 200)
+        eval_html = eval_resp.content.decode("utf-8")
+        self.assertIn("flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap", eval_html)
+        self.assertIn('data-lock-action-btn="lock"', eval_html)
+        self.assertIn('data-lock-action-btn="unlock"', eval_html)
+        self.assertIn('data-lock-action-btn="expired"', eval_html)
+        self.assertIn("w-[6.5rem]", eval_html)
+
+        # Exam detail also disables Desbloquear when expired
+        exp_detail = self.client.get(reverse("assessments:exam_detail", args=[expired_exam.pk]))
+        self.assertEqual(exp_detail.status_code, 200)
+        self.assertContains(exp_detail, 'data-lock-action-btn="expired"')
+        self.assertContains(exp_detail, "disabled")
+
+        # Unlocking unexpired exam still works cleanly
+        unlock_ok = self.client.post(reverse("assessments:exam_toggle_lock", args=[unexpired_locked.pk]))
+        self.assertEqual(unlock_ok.status_code, 302)
+        unexpired_locked.refresh_from_db()
+        self.assertFalse(unexpired_locked.is_manually_locked)
+
+    def test_student_portal_hierarchy_sidebar_course_details_dragdrop_fit_and_completion_footer(self):
+        from assessments.models import ExamSection
+        from assessments.use_cases.attempts import close_attempt
+
+        now = timezone.now()
+        exam = create_exam(
+            creator=self.educator,
+            title="Examen_Jerarquia_Estudiante",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "¿La jerarquía visual destaca primero la sección y luego la pregunta?",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                }
+            ],
+        )
+        exam.sections.update(title="Unidad 1 · Fundamentos")
+        exam = deploy_exam(exam=exam, educator=self.educator)
+        entry_url = reverse("assessments:student_entry", args=[exam.link_token])
+        take_url = reverse("assessments:student_take", args=[exam.link_token])
+        complete_url = reverse("assessments:student_complete", args=[exam.link_token])
+
+        student_client = self.client_class()
+
+        # 1) Entry page moves "«Dios está en los detalles»" out of intro header to quiet bottom footer
+        entry_resp = student_client.get(entry_url)
+        self.assertEqual(entry_resp.status_code, 200)
+        entry_html = entry_resp.content.decode("utf-8")
+        intro_match = re.search(r'<div class="exam-intro-header">(.*?)</div>', entry_html, re.S)
+        self.assertIsNotNone(intro_match)
+        self.assertNotIn("«Dios está en los detalles»", intro_match.group(1))
+        self.assertIn("student-bottom-quote-bar", entry_html)
+        self.assertIn("student-footer-quote", entry_html)
+        self.assertGreater(
+            entry_html.index("«Dios está en los detalles»"),
+            entry_html.index("Comenzar evaluación"),
+        )
+
+        # 2) Take page: uncluttered title header, course/evaluation details in timer panel,
+        #    section-first -> prominent question order, quote moved to bottom
+        student_client.post(entry_url, {"cedula": self.student.id_number})
+        take_resp = student_client.get(take_url)
+        self.assertEqual(take_resp.status_code, 200)
+        take_html = take_resp.content.decode("utf-8")
+
+        header_match = re.search(r'<div class="exam-header">(.*?)<div class="exam-content">', take_html, re.S)
+        self.assertIsNotNone(header_match)
+        self.assertIn(exam.title, header_match.group(1))
+        self.assertNotIn("Evaluación en curso", header_match.group(1))
+        self.assertNotIn("«Dios está en los detalles»", header_match.group(1))
+
+        sidebar_idx = take_html.index('class="card sidebar-card"')
+        timer_idx = take_html.index('class="timer-block"', sidebar_idx)
+        sidebar_meta_slice = take_html[sidebar_idx:timer_idx]
+        self.assertIn("Evaluación en curso", sidebar_meta_slice)
+        self.assertIn("ITP", sidebar_meta_slice)
+        self.assertIn("4to Año", sidebar_meta_slice)
+        self.assertIn("Sección A", sidebar_meta_slice)
+
+        card_match = re.search(r'<article class="question-card[^"]*"[^>]*>(.*?)</article>', take_html, re.S)
+        self.assertIsNotNone(card_match)
+        card_html = card_match.group(1)
+        sec_pos = card_html.index('data-question-section')
+        head_pos = card_html.index('class="question-card-head"')
+        prompt_pos = card_html.index('class="question-prompt"')
+        self.assertLess(sec_pos, head_pos)
+        self.assertLess(head_pos, prompt_pos)
+
+        self.assertGreater(
+            take_html.index("«Dios está en los detalles»"),
+            take_html.index("Enviar evaluación"),
+        )
+
+        # 3) Complete page: combined single-line closing sentence + quiet bottom quote after card
+        sub = Submission.objects.get(exam=exam, student=self.student)
+        close_attempt(sub, moment=now)
+        comp_resp = student_client.get(complete_url)
+        self.assertEqual(comp_resp.status_code, 200)
+        comp_html = comp_resp.content.decode("utf-8")
+        self.assertIn(
+            "Contacta a tu profesor si tienes alguna duda. Ya puedes cerrar esta ventana.",
+            comp_html,
+        )
+        self.assertNotIn('class="completion-closing-notes"', comp_html)
+        self.assertGreater(
+            comp_html.index("«Dios está en los detalles»"),
+            comp_html.index("Ya puedes cerrar esta ventana."),
+        )
+
+        # 4) Drag-and-drop full-fit CSS & non-shrinking flight animation
+        base_css = (Path(settings.BASE_DIR) / "static" / "css" / "base.css").read_text(encoding="utf-8")
+        self.assertIn("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);", base_css)
+        self.assertIn("flex: 1 1 100%;", base_css)
+        self.assertIn("transform: none !important;", base_css)
+        self.assertIn(".student-footer-quote", base_css)
+        student_js = (Path(settings.BASE_DIR) / "static" / "js" / "student_exam.js").read_text(encoding="utf-8")
+        self.assertNotIn("scale(0.94)", student_js)
+
+        # 5) Published active exam detail view shows harmonious live time tracker with duration + close countdown
+        detail_resp = self.client.get(reverse("assessments:exam_detail", args=[exam.pk]))
+        self.assertEqual(detail_resp.status_code, 200)
+        detail_html = detail_resp.content.decode("utf-8")
+        self.assertIn('id="exam-live-time-tracker"', detail_html)
+        self.assertIn('data-exam-time-tracker', detail_html)
+        self.assertIn('data-duration-minutes="45"', detail_html)
+        self.assertIn("Duración:", detail_html)
+        self.assertIn("45 min", detail_html)
+        self.assertIn("Cierre en:", detail_html)
+        self.assertIn("data-exam-close-countdown", detail_html)
+        self.assertIsNotNone(detail_resp.context["closing_deadline"])
+        self.assertIsNotNone(detail_resp.context["closing_remaining_seconds"])
+        eval_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "educator_evaluations.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("initExamTimeTracker", eval_js)
+        self.assertIn("Sin cierre programado", eval_js)
+        self.assertIn("Tiempo finalizado", eval_js)
+
+    def test_restore_working_exams_command_restores_all_exams_idempotently(self):
+        from io import StringIO
+        from django.core.management import call_command
+
+        out1 = StringIO()
+        call_command("restore_working_exams", "--refresh-windows", stdout=out1)
+        self.assertIn("7 creados, 0 ya presentes, 12 entregas restauradas", out1.getvalue())
+        self.assertTrue(
+            Exam.objects.filter(title="Bases de la ITP en Venezuela").exists()
+        )
+        self.assertTrue(
+            Exam.objects.filter(
+                title="Everyday Communication & Reading Comprehension Assessment"
+            ).exists()
+        )
+        self.assertTrue(
+            Exam.objects.filter(
+                title="Evaluación Completa · Todos los Tipos de Pregunta (ITP)"
+            ).exists()
+        )
+
+        # Second invocation is strictly idempotent (0 duplicates created)
+        out2 = StringIO()
+        call_command("restore_working_exams", stdout=out2)
+        self.assertIn("0 creados, 7 ya presentes, 0 entregas restauradas", out2.getvalue())
+
+
+
+
+
+
+
+

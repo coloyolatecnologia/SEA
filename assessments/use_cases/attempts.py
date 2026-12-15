@@ -164,6 +164,9 @@ def start_attempt(*, exam, cedula, session):
         locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
         now = timezone.now()
 
+        if locked_exam.deleted_at is not None:
+            raise ExamUnavailable("Esta evaluación no está disponible.")
+
         if locked_exam.state != ExamState.DEPLOYED:
             raise ExamUnavailable(
                 "Esta evaluación no ha sido publicada o ya fue cerrada."
@@ -257,6 +260,8 @@ def seconds_remaining(submission, moment=None):
 def attempt_is_open(submission, moment=None):
     if submission.status != SubmissionStatus.IN_PROGRESS:
         return False
+    if submission.exam.deleted_at is not None:
+        return False
     if submission.exam.is_manually_locked:
         return False
     moment = moment or timezone.now()
@@ -268,36 +273,21 @@ def _normalize_objective_answer(value):
 
 
 def _auto_grade_submission(submission, moment):
-    questions = list(submission.exam.questions.all())
-    if not questions:
+    if not submission.exam.questions.exists():
         return
-    answers_by_qid = {
-        ans.question_id: ans
-        for ans in submission.answers.select_related("question").all()
-    }
-    auto_score = Decimal("0.00")
-    has_manual_questions = False
+    from assessments.use_cases.grading import calculate_submission_grade
 
-    for q in questions:
-        ans = answers_by_qid.get(q.id)
-        ans_payload = (
-            (ans.student_response_payload or {})
-            if ans is not None and isinstance(ans.student_response_payload, dict)
-            else {}
-        )
-        result = evaluate_question_answer(
-            q.question_type,
-            q.correct_answer_payload,
-            ans_payload,
-            q.max_points,
-        )
-        if result["auto_graded"]:
-            auto_score += result["earned_points"] or Decimal("0.00")
-        else:
-            has_manual_questions = True
-
-    submission.final_score = auto_score.quantize(Decimal("0.01"))
-    if not has_manual_questions:
+    result = calculate_submission_grade(
+        submission,
+        persist=False,
+        moment=moment,
+        use_snapshot_max_score=False,
+    )
+    submission.final_score = result["final_grade"]
+    submission.raw_earned_points = result["raw_earned"]
+    submission.raw_max_points = result["raw_max"]
+    submission.target_max_score = result["max_score"]
+    if result["manual_question_count"] == 0:
         submission.status = SubmissionStatus.GRADED
         submission.graded_at = moment
 
@@ -315,7 +305,17 @@ def close_attempt(submission, moment=None):
         submission.last_activity_at = submitted_at
         _auto_grade_submission(submission, submitted_at)
         submission.save(
-            update_fields=["status", "submitted_at", "is_late", "last_activity_at", "final_score", "graded_at"]
+            update_fields=[
+                "status",
+                "submitted_at",
+                "is_late",
+                "last_activity_at",
+                "final_score",
+                "raw_earned_points",
+                "raw_max_points",
+                "target_max_score",
+                "graded_at",
+            ]
         )
     return submission
 

@@ -18,8 +18,8 @@
         {% if submission.status == "graded" %}
             <p class="lead">Tu entrega ha sido calificada.</p>
             <div class="score-display">
-                <span>{{ submission.final_score }}</span>
-                <small>de {{ total_points }}</small>
+                <span>{{ final_score_es|default:submission.final_score }}</span>
+                <small>de {{ max_score_es|default:total_points_es|default:total_points }}</small>
             </div>
             <div class="receipt-row">
                 <span>Estado</span>
@@ -46,12 +46,15 @@
                 <strong style="white-space: pre-line; text-align: right;">{{ submission.feedback }}</strong>
             </div>
         {% endif %}
-        <blockquote class="loyola-detail-quote" style="margin: 0.9rem auto 0; text-align: left; display: inline-block;">«Dios está en los detalles»</blockquote>
-        <div class="completion-closing-notes">
-            <p class="small-note">Contacta a tu profesor si tienes alguna duda.</p>
-            <p class="small-note">Ya puedes cerrar esta ventana.</p>
+        <div id="back-blocked-notice" class="notice" hidden role="status" aria-live="polite" style="margin-top:0.85rem;border-color:#fca5a5;background:#fef2f2;color:#991b1b;">
+            <strong>Evaluación finalizada</strong>
+            <p style="margin:0.2rem 0 0;">Tu entrega ya fue registrada. No es posible volver al examen anterior.</p>
         </div>
+        <p class="small-note completion-closing-note">Contacta a tu profesor si tienes alguna duda. Ya puedes cerrar esta ventana.</p>
     </section>
+    <footer class="student-bottom-quote-bar">
+        <blockquote class="loyola-detail-quote student-footer-quote">«Dios está en los detalles»</blockquote>
+    </footer>
 </div>
 {% endblock %}
 
@@ -78,6 +81,52 @@
             second: "2-digit",
         });
     }
+})();
+(() => {
+    const examToken = "{{ exam.link_token|escapejs }}";
+    const submissionId = "{{ submission.pk|escapejs }}";
+    try {
+        if (examToken) {
+            window.sessionStorage.setItem("examSubmitted:" + examToken, "1");
+        }
+        if (submissionId) {
+            window.localStorage.removeItem("examDraft:" + submissionId);
+            window.sessionStorage.setItem("examSubmitted:sub:" + submissionId, "1");
+        }
+    } catch (_) {}
+
+    const notice = document.getElementById("back-blocked-notice");
+    let noticeTimer = null;
+    const showBlockedNotice = () => {
+        if (!notice) return;
+        notice.hidden = false;
+        if (noticeTimer) window.clearTimeout(noticeTimer);
+        noticeTimer = window.setTimeout(() => {
+            notice.hidden = true;
+            noticeTimer = null;
+        }, 5000);
+    };
+
+    const lockHistory = () => {
+        if (!window.history || typeof window.history.pushState !== "function") return;
+        try {
+            window.history.replaceState({ examCompleted: true, step: "root" }, "", window.location.href);
+            window.history.pushState({ examCompleted: true, step: "locked" }, "", window.location.href);
+        } catch (_) {}
+    };
+
+    lockHistory();
+    window.addEventListener("popstate", () => {
+        try {
+            window.history.pushState({ examCompleted: true, step: "locked" }, "", window.location.href);
+        } catch (_) {}
+        showBlockedNotice();
+    });
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) {
+            lockHistory();
+        }
+    });
 })();
 </script>
 {% endblock %}

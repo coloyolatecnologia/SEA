@@ -67,6 +67,28 @@ def ensure_runtime_schema(*, force=False):
                             )
                         added_any_column = True
 
+                needs_assessments_migrate = "assessments_examauditlog" not in existing_tables
+                if not needs_assessments_migrate and "assessments_exam" in existing_tables:
+                    exam_cols = {
+                        col.name
+                        for col in connection.introspection.get_table_description(
+                            cursor, "assessments_exam"
+                        )
+                    }
+                    if "max_score" not in exam_cols:
+                        needs_assessments_migrate = True
+                if not needs_assessments_migrate and "assessments_submission" in existing_tables:
+                    sub_cols = {
+                        col.name
+                        for col in connection.introspection.get_table_description(
+                            cursor, "assessments_submission"
+                        )
+                    }
+                    if "raw_earned_points" not in sub_cols or "target_max_score" not in sub_cols:
+                        needs_assessments_migrate = True
+                if needs_assessments_migrate:
+                    call_command("migrate", "assessments", interactive=False, verbosity=0)
+
                 if "django_migrations" in existing_tables:
                     cursor.execute(
                         "SELECT 1 FROM django_migrations "

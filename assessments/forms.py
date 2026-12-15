@@ -1,4 +1,4 @@
-﻿from decimal import Decimal
+﻿from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 from django import forms
@@ -15,6 +15,23 @@ from assessments.domain.question_payloads import (
 )
 from assessments.domain.student_ids import normalize_id_number
 from assessments.domain.subjects import SUBJECT_NAMES
+from assessments.use_cases.authoring import (
+    ALL_SECTIONS_SENTINEL,
+    DEFAULT_MAX_SCORE,
+    EXAM_TITLE_INVALID_ERROR,
+    MAX_QUESTION_WEIGHT,
+    MAX_TARGET_SCORE,
+    MIN_QUESTION_POINTS,
+    STANDARD_SECTIONS,
+    expand_exam_sections,
+    format_exam_sections,
+    is_valid_exam_title,
+)
+from assessments.use_cases.exceptions import InvalidGrade
+from assessments.use_cases.grading import (
+    format_spanish_score,
+    validate_grading_note,
+)
 from assessments.models import (
     AcademicGroup,
     Exam,
@@ -27,10 +44,14 @@ from assessments.models import (
 )
 
 MEDIA_ALLOWED_EXTENSIONS = {
+    ".aac",
+    ".bmp",
     ".gif",
+    ".jfif",
     ".jpeg",
     ".jpg",
     ".m4a",
+    ".mov",
     ".mp3",
     ".mp4",
     ".ogg",
@@ -42,28 +63,55 @@ MEDIA_ALLOWED_EXTENSIONS = {
     ".webp",
 }
 MEDIA_ALLOWED_CONTENT_TYPES = {
+    "application/acrobat",
+    "application/download",
+    "application/force-download",
+    "application/octet-stream",
     "application/pdf",
+    "application/x-pdf",
+    "applications/vnd.pdf",
+    "audio/aac",
+    "audio/m4a",
+    "audio/mp3",
     "audio/mp4",
     "audio/mpeg",
     "audio/ogg",
     "audio/wav",
+    "audio/wave",
     "audio/webm",
     "audio/x-m4a",
+    "audio/x-mpeg",
+    "audio/x-pn-wav",
     "audio/x-wav",
+    "binary/octet-stream",
+    "image/bmp",
     "image/gif",
     "image/jpeg",
     "image/jpg",
     "image/pjpeg",
     "image/png",
     "image/webp",
+    "image/x-ms-bmp",
+    "image/x-png",
     "text/plain",
     "video/mp4",
     "video/ogg",
+    "video/quicktime",
     "video/webm",
 }
+MEDIA_DISALLOWED_CONTENT_TYPES = {
+    "application/javascript",
+    "application/x-httpd-php",
+    "application/x-javascript",
+    "application/x-msdownload",
+    "application/x-sh",
+    "image/svg+xml",
+    "text/html",
+    "text/javascript",
+}
 MEDIA_ACCEPT_ATTR = (
-    ".jpg,.jpeg,.png,.webp,.gif,.mp3,.wav,.ogg,.m4a,.mp4,.webm,.pdf,.txt,"
-    "image/jpeg,image/png,image/webp,image/gif,audio/*,video/*,application/pdf,text/plain"
+    ".jpg,.jpeg,.jfif,.png,.webp,.gif,.bmp,.mp3,.wav,.ogg,.m4a,.aac,.mp4,.webm,.mov,.pdf,.txt,"
+    "image/jpeg,image/png,image/webp,image/gif,image/bmp,audio/*,video/*,application/pdf,text/plain"
 )
 MEDIA_MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB (supports > 1 GB uploads)
 
@@ -279,6 +327,20 @@ class ExamForm(forms.ModelForm):
     )
     grade = forms.ChoiceField(label="Grado")
     section = forms.ChoiceField(label="Sección")
+    max_score = forms.CharField(
+        label="Nota máxima",
+        required=False,
+        initial="20,00",
+        widget=forms.TextInput(
+            attrs={
+                "inputmode": "decimal",
+                "autocomplete": "off",
+                "placeholder": "20,00",
+                "class": "no-number-spinner",
+            }
+        ),
+        help_text="Escala objetivo sobre la cual se normaliza la calificación final (por defecto 20,00).",
+    )
 
     def __init__(self, *args, **kwargs):
         allowed_subjects = kwargs.pop("allowed_subjects", None)
@@ -298,7 +360,7 @@ class ExamForm(forms.ModelForm):
         ] + [(name, name) for name in subject_names]
         if self.allowed_groups:
             allowed_levels = {}
-            allowed_sections = []
+            allowed_sections = list(STANDARD_SECTIONS)
             seen_grades = set()
             for level, grade, section in self.allowed_groups:
                 if grade and grade not in seen_grades:
@@ -311,14 +373,22 @@ class ExamForm(forms.ModelForm):
             grade_choices = [("", "Seleccione un año")] + list(
                 allowed_levels.items()
             )
-            section_choices = [("", "Seleccione una sección")] + [
-                (section, section) for section in allowed_sections
-            ]
+            section_choices = (
+                [("", "Seleccione una sección")]
+                + [(section, section) for section in allowed_sections]
+                + [(ALL_SECTIONS_SENTINEL, "Todas")]
+            )
         else:
             grade_choices = [("", "Seleccione un año")] + academic_grade_choices()
-            section_choices = [
-                ("", "Seleccione una sección")
-            ] + academic_section_choices()
+            base_sections = list(STANDARD_SECTIONS)
+            for sec_val, _sec_label in academic_section_choices():
+                if sec_val and sec_val not in base_sections:
+                    base_sections.append(sec_val)
+            section_choices = (
+                [("", "Seleccione una sección")]
+                + [(section, section) for section in base_sections]
+                + [(ALL_SECTIONS_SENTINEL, "Todas")]
+            )
         current_values = {
             "grade": [getattr(self.instance, "grade", None)],
             "section": [getattr(self.instance, "section", None)],
@@ -326,8 +396,13 @@ class ExamForm(forms.ModelForm):
         if self.is_bound:
             for field_name in ("grade", "section"):
                 posted = self.data.get(self.add_prefix(field_name))
-                if posted and posted == getattr(self.instance, field_name, None):
-                    current_values[field_name].append(posted)
+                if posted:
+                    if field_name == "section" and (
+                        "," in str(posted) or str(posted).strip().upper() == ALL_SECTIONS_SENTINEL
+                    ):
+                        current_values[field_name].append(posted)
+                    elif posted == getattr(self.instance, field_name, None):
+                        current_values[field_name].append(posted)
         for field_name, choices in (
             ("grade", grade_choices),
             ("section", section_choices),
@@ -335,12 +410,18 @@ class ExamForm(forms.ModelForm):
             known = choice_values(choices)
             for value in current_values[field_name]:
                 if value and value not in known:
-                    choices.append((value, value))
+                    label = ", ".join(expand_exam_sections(value)) if field_name == "section" else value
+                    choices.append((value, label or value))
                     known.add(value)
             self.fields[field_name].choices = choices
         min_dt = timezone.localtime(timezone.now()).strftime("%Y-%m-%dT00:00")
         self.fields["start_window"].widget.attrs["min"] = min_dt
         self.fields["end_window"].widget.attrs["min"] = min_dt
+        if not self.is_bound:
+            inst_max = getattr(self.instance, "max_score", None)
+            self.initial["max_score"] = format_spanish_score(
+                inst_max if inst_max is not None else DEFAULT_MAX_SCORE
+            )
 
     class Meta:
         model = Exam
@@ -353,12 +434,11 @@ class ExamForm(forms.ModelForm):
             "start_window",
             "end_window",
             "duration_minutes",
+            "max_score",
             "allow_late_submissions",
         ]
         widgets = {
-            "title": forms.TextInput(
-                attrs={"placeholder": "Evaluación de la Unidad 4"}
-            ),
+            "title": forms.TextInput(),
             "start_window": forms.DateTimeInput(
                 attrs={"type": "datetime-local", "step": "60"},
                 format="%Y-%m-%dT%H:%M",
@@ -384,28 +464,62 @@ class ExamForm(forms.ModelForm):
             "allow_late_submissions": "Un intento iniciado a tiempo podrá terminar después del cierre; se marcará como tardío.",
         }
 
+    def clean_title(self):
+        title = (self.cleaned_data.get("title") or "").strip()
+        if not title:
+            raise ValidationError("El título es obligatorio.")
+        if not is_valid_exam_title(title):
+            raise ValidationError(EXAM_TITLE_INVALID_ERROR)
+        return title
+
+    def clean_max_score(self):
+        raw = str(self.cleaned_data.get("max_score") or "").strip()
+        if not raw:
+            return DEFAULT_MAX_SCORE
+        try:
+            val = Decimal(raw.replace(",", ".")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValidationError("Ingresa una nota máxima válida (ej. 20,00).") from exc
+        if val < MIN_QUESTION_POINTS:
+            raise ValidationError("La nota máxima debe ser al menos 0,10 puntos.")
+        if val > MAX_TARGET_SCORE:
+            raise ValidationError("La nota máxima no puede superar 999,99 puntos.")
+        return val
+
     def clean(self):
         cleaned_data = super().clean()
         grade = cleaned_data.get("grade")
         section = cleaned_data.get("section")
         if grade and section:
+            catalog_for_grade = academic_sections_by_grade().get(grade, [])
+            valid_sections = list(dict.fromkeys(list(STANDARD_SECTIONS) + list(catalog_for_grade)))
             if self.allowed_groups:
-                valid_sections = [
-                    grp_section
-                    for _lvl, grp_grade, grp_section in self.allowed_groups
-                    if grp_grade == grade
-                ]
-            else:
-                valid_sections = academic_sections_by_grade().get(grade, [])
+                assigned_grades = {
+                    grp_grade for _lvl, grp_grade, _grp_section in self.allowed_groups if grp_grade
+                }
+                if grade not in assigned_grades:
+                    self.add_error(
+                        "grade",
+                        "El año seleccionado no está asignado a tu perfil.",
+                    )
+                for _lvl, grp_grade, grp_section in self.allowed_groups:
+                    if grp_grade == grade and grp_section and grp_section not in valid_sections:
+                        valid_sections.append(grp_section)
+            expanded_sections = expand_exam_sections(section, available_sections=valid_sections)
+            canonical_section = format_exam_sections(expanded_sections, available_sections=valid_sections)
             legacy_pair = (
                 grade == getattr(self.instance, "grade", None)
                 and section == getattr(self.instance, "section", None)
             )
-            if section not in valid_sections and not legacy_pair:
+            if (not expanded_sections or any(part not in valid_sections for part in expanded_sections)) and not legacy_pair:
                 self.add_error(
                     "section",
                     "Selecciona una sección válida para el año elegido.",
                 )
+            else:
+                cleaned_data["section"] = canonical_section
 
         start_window = cleaned_data.get("start_window")
         end_window = cleaned_data.get("end_window")
@@ -456,13 +570,15 @@ class QuestionForm(forms.Form):
         label="Puntos",
         max_digits=6,
         decimal_places=2,
-        min_value=Decimal("0.10"),
-        max_value=Decimal("20.00"),
+        min_value=MIN_QUESTION_POINTS,
+        max_value=MAX_QUESTION_WEIGHT,
         error_messages={
-            "min_value": "Cada pregunta debe tener una puntuación mínima de 0,1 puntos.",
-            "max_value": "La puntuación de cada pregunta no puede superar los 20,00 puntos.",
+            "min_value": "Cada pregunta debe tener una puntuación mínima de 0,10 puntos.",
+            "max_value": "La puntuación de cada pregunta no puede superar los 999,99 puntos.",
         },
-        widget=forms.NumberInput(attrs={"min": "0.1", "max": "20", "step": "0.1"}),
+        widget=forms.NumberInput(
+            attrs={"min": "0.10", "max": "999.99", "step": "0.50", "class": "no-number-spinner"}
+        ),
     )
     options_text = forms.CharField(
         label="Opciones de respuesta",
@@ -599,20 +715,6 @@ class BaseQuestionFormSet(forms.BaseFormSet):
         super().clean()
         if any(self.errors):
             return
-        total = Decimal("0.00")
-        count = 0
-        for form in self.forms:
-            cleaned = getattr(form, "cleaned_data", None) or {}
-            if not cleaned or cleaned.get("DELETE"):
-                continue
-            pts = cleaned.get("max_points")
-            if pts is not None:
-                total += Decimal(str(pts))
-                count += 1
-        if count and total > Decimal("20.00"):
-            raise ValidationError(
-                "La puntuación total de la evaluación no puede superar los 20,00 puntos."
-            )
 
 
 QuestionFormSet = forms.formset_factory(
@@ -625,7 +727,7 @@ QuestionFormSet = forms.formset_factory(
 
 class GradeSubmissionForm(forms.Form):
     final_score = forms.DecimalField(
-        label="Calificación final",
+        label="Calificación Final",
         max_digits=7,
         decimal_places=2,
         min_value=Decimal("0"),
@@ -638,23 +740,35 @@ class GradeSubmissionForm(forms.Form):
         ),
     )
     feedback = forms.CharField(
-        label="Retroalimentación",
+        label="Nota",
         required=False,
-        widget=forms.Textarea(attrs={"rows": 3}),
+        widget=forms.Textarea(
+            attrs={"rows": 3, "placeholder": "Escribe una nota u observación opcional..."}
+        ),
     )
 
 
-    def __init__(self, *args, max_score=None, **kwargs):
-        cap = Decimal("20.00")
+    def __init__(self, *args, max_score=None, readonly_final=True, allow_zero_auto=False, **kwargs):
         if max_score is not None:
-            effective = min(Decimal(str(max_score)), cap).quantize(Decimal("0.01"))
+            effective = Decimal(str(max_score)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
         else:
-            effective = cap
+            effective = DEFAULT_MAX_SCORE
         self.max_score = effective
+        self.readonly_final = bool(readonly_final)
+        self.allow_zero_auto = bool(allow_zero_auto)
         super().__init__(*args, **kwargs)
-        max_es = f"{effective:.2f}".replace(".", ",")
-        self.fields["final_score"].help_text = f"Máximo: {max_es} / 20,00 pts"
+        self.fields["final_score"].help_text = ""
         self.fields["final_score"].widget.attrs["max"] = str(effective)
+        if self.readonly_final:
+            self.fields["final_score"].widget.attrs["readonly"] = "readonly"
+            self.fields["final_score"].widget.attrs["data-locked-final-score"] = "true"
+            self.fields["final_score"].widget.attrs["aria-readonly"] = "true"
+            self.fields["final_score"].widget.attrs["class"] = (
+                "grading-score-input w-full text-right text-base font-black border border-neutral-300 "
+                "rounded-lg px-3 py-2 bg-neutral-100 text-neutral-900 cursor-default select-none"
+            )
 
     def clean_final_score(self):
         raw_val = str(self.data.get(self.add_prefix("final_score"), "") or "").strip()
@@ -663,16 +777,23 @@ class GradeSubmissionForm(forms.Form):
                 "La calificación solo admite números y coma decimal."
             )
         score = self.cleaned_data["final_score"]
-        if score < Decimal("0.10"):
+        if not self.allow_zero_auto and score < Decimal("0.10"):
             raise ValidationError(
-                "No se puede guardar una calificación con 0 o 0,00. Asigna al menos 0,1 puntos (por ejemplo 0,1 o 0,2)."
+                "No se puede guardar una calificación con 0 o 0,00. Asigna al menos 0,10 puntos (por ejemplo 0,10 o 0,20)."
             )
         if self.max_score is not None and score > self.max_score:
-            max_es = f"{self.max_score:.2f}".replace(".", ",")
+            max_es = format_spanish_score(self.max_score)
             raise ValidationError(
                 f"La calificación no puede superar {max_es}."
             )
         return score
+
+    def clean_feedback(self):
+        raw = self.cleaned_data.get("feedback") or ""
+        try:
+            return validate_grading_note(raw)
+        except InvalidGrade as exc:
+            raise ValidationError(str(exc)) from exc
 
 
 class CedulaForm(forms.Form):
@@ -818,11 +939,7 @@ class ExamMediaForm(forms.Form):
                 f"El archivo no puede superar los {format_upload_size_limit(max_bytes)}."
             )
         content_type = (getattr(uploaded, "content_type", "") or "").split(";")[0].strip().lower()
-        if (
-            content_type
-            and content_type != "application/octet-stream"
-            and content_type not in MEDIA_ALLOWED_CONTENT_TYPES
-        ):
+        if content_type in MEDIA_DISALLOWED_CONTENT_TYPES:
             raise ValidationError("Este tipo de contenido no está permitido.")
         return uploaded
 

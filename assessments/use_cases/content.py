@@ -1,10 +1,9 @@
 from decimal import Decimal
 from pathlib import PurePosixPath
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Sum
 
 from assessments.models import (
     Exam,
@@ -16,7 +15,10 @@ from assessments.models import (
     StudentAnswer,
     UserRole,
 )
-from assessments.use_cases.authoring import MAX_EXAM_POINTS, _normalize_question
+from assessments.use_cases.authoring import (
+    _normalize_question,
+    normalize_section_merge_key,
+)
 from assessments.use_cases.exceptions import InvalidExam, OperationNotAllowed
 
 
@@ -28,6 +30,10 @@ def _owned_exam(exam, educator):
 
 def _editable_owned_exam(exam, educator):
     _owned_exam(exam, educator)
+    if exam.deleted_at is not None:
+        raise OperationNotAllowed(
+            "Esta evaluación se encuentra en la papelera. Restáurala antes de editarla."
+        )
     if exam.state != ExamState.DRAFT:
         raise OperationNotAllowed(
             "No se puede editar el contenido de una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios."
@@ -52,6 +58,15 @@ def create_section(*, exam, educator, title, description=""):
     title = (title or "").strip()
     if not title:
         raise InvalidExam("El título de la sección es obligatorio.")
+    merge_key = normalize_section_merge_key(title)
+    if merge_key:
+        for existing in ExamSection.objects.filter(exam=exam).order_by("order_index", "pk"):
+            if normalize_section_merge_key(existing.title) == merge_key:
+                desc = (description or "").strip()
+                if desc and not (existing.description or "").strip():
+                    existing.description = desc
+                    existing.save(update_fields=["description"])
+                return existing
     next_order = ExamSection.objects.filter(exam=exam).count() + 1
     return ExamSection.objects.create(
         exam=exam,
@@ -62,10 +77,39 @@ def create_section(*, exam, educator, title, description=""):
 
 
 def update_section(*, section, educator, title, description=""):
-    _editable_owned_exam(section.exam, educator)
+    exam = _editable_owned_exam(section.exam, educator)
     title = (title or "").strip()
     if not title:
         raise InvalidExam("El título de la sección es obligatorio.")
+    merge_key = normalize_section_merge_key(title)
+    if merge_key:
+        target = next(
+            (
+                other
+                for other in ExamSection.objects.filter(exam=exam)
+                .exclude(pk=section.pk)
+                .order_by("order_index", "pk")
+                if normalize_section_merge_key(other.title) == merge_key
+            ),
+            None,
+        )
+        if target is not None:
+            with transaction.atomic():
+                Question.objects.filter(section=section).update(section=target)
+                ExamMedia.objects.filter(section=section).update(section=target)
+                desc = (description or "").strip()
+                if desc and not (target.description or "").strip():
+                    target.description = desc
+                    target.save(update_fields=["description"])
+                section.delete()
+                for index, remaining in enumerate(
+                    ExamSection.objects.filter(exam=exam).order_by("order_index", "pk"),
+                    start=1,
+                ):
+                    if remaining.order_index != index:
+                        remaining.order_index = index
+                        remaining.save(update_fields=["order_index"])
+            return target
     section.title = title
     section.description = (description or "").strip()
     section.save(update_fields=["title", "description"])
@@ -124,14 +168,6 @@ def create_question(*, exam, educator, section, question_data):
         raise InvalidExam("Selecciona una sección válida.")
     next_order = Question.objects.filter(exam=exam).count() + 1
     fields = _normalize_question(question_data, next_order)
-    existing_total = (
-        Question.objects.filter(exam=exam).aggregate(total=Sum("max_points"))["total"]
-        or Decimal("0.00")
-    )
-    if existing_total + fields["max_points"] > MAX_EXAM_POINTS:
-        raise InvalidExam(
-            "La puntuación total de la evaluación no puede superar los 20,00 puntos."
-        )
     return Question.objects.create(exam=exam, section=section, **fields)
 
 
@@ -141,16 +177,6 @@ def update_question(*, question, educator, section, question_data):
     if section is None:
         raise InvalidExam("Selecciona una sección válida.")
     fields = _normalize_question(question_data, question.order_index)
-    other_total = (
-        Question.objects.filter(exam=exam)
-        .exclude(pk=question.pk)
-        .aggregate(total=Sum("max_points"))["total"]
-        or Decimal("0.00")
-    )
-    if other_total + fields["max_points"] > MAX_EXAM_POINTS:
-        raise InvalidExam(
-            "La puntuación total de la evaluación no puede superar los 20,00 puntos."
-        )
     for field, value in fields.items():
         if field != "order_index":
             setattr(question, field, value)
@@ -222,7 +248,9 @@ def _normalize_media_url(url):
 
 
 def _normalize_uploaded_file_path(file_path):
-    raw = str(file_path or "").strip().replace("\\", "/").lstrip("/")
+    raw = unquote(str(file_path or "")).strip().replace("\\", "/").lstrip("/")
+    if raw.startswith("media/"):
+        raw = raw[6:].lstrip("/")
     if not raw:
         return ""
     parts = PurePosixPath(raw).parts

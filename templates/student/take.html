@@ -12,6 +12,7 @@
     data-heartbeat-url="{{ heartbeat_url }}"
     data-submit-url="{{ submit_url }}"
     data-complete-url="{{ complete_url }}"
+    data-exam-token="{{ exam.link_token }}"
     data-remaining-seconds="{{ remaining_seconds }}"
     data-deadline-iso="{{ deadline|date:'c' }}"
     data-server-now-iso="{{ server_now|date:'c' }}"
@@ -21,10 +22,9 @@
 >
     <div class="exam-header">
         <div class="exam-header-copy">
-            <p class="eyebrow">Evaluación en curso</p>
-            <h1>{{ exam.title }}</h1>
-            <p class="muted">{{ question_count }} pregunta{{ question_count|pluralize }} &middot; {{ total_points }} puntos</p>
-            <blockquote class="loyola-detail-quote">«Dios está en los detalles»</blockquote>
+            <div class="exam-title-frame" data-exam-title-frame>
+                <h1 class="exam-title-heading">{{ exam.title }}</h1>
+            </div>
         </div>
     </div>
 
@@ -54,14 +54,20 @@
                     {% endif %}
 
                     <article class="question-card{% if row.in_media_group %} question-card-attached{% endif %}" data-question-id="{{ row.id }}" data-question-type="{{ row.type }}" {% if row.ui_type %}data-ui-type="{{ row.ui_type }}"{% endif %}>
-                        <div class="question-card-head">
-                            <span class="question-number">{{ row.number }}</span>
-                            <span class="points-pill">{{ row.max_points }} pts</span>
-                            <span class="question-type-badge"><i class="{{ row.type|question_type_icon }} mr-1.5 text-loyola" aria-hidden="true"></i>{{ row.type_display }}</span>
-                        </div>
                         {% if row.section_title and row.section_title != "General" %}
-                            <h2 class="question-topic-title">{{ row.section_title }}</h2>
+                            <div class="question-section-banner" data-question-section>
+                                <span class="question-section-kicker">Sección</span>
+                                <h2 class="question-topic-title">{{ row.section_title }}</h2>
+                            </div>
                         {% endif %}
+                        <div class="question-card-head">
+                            <div class="question-card-head-main">
+                                <span class="question-number">{{ row.number }}</span>
+                                <span class="question-type-badge"><i class="{{ row.type|question_type_icon }} mr-1.5 text-loyola" aria-hidden="true"></i>{{ row.type_display }}</span>
+                            </div>
+                            <span class="points-pill">{{ row.max_points_es|default:row.max_points }} pts</span>
+                        </div>
+                        <div class="question-prompt{% if row.type == 'short_answer' and row.ui_type == 'fill' %} fill-source-prompt{% endif %}" {% if row.type == "short_answer" and row.ui_type == "fill" %}data-fill-prompt{% endif %}>{{ row.prompt|linebreaksbr }}</div>
                         {% if row.media %}
                             <div class="attached-media-inline">
                                 <div class="attached-media-header">
@@ -78,7 +84,6 @@
                                 </div>
                             </div>
                         {% endif %}
-                        <div class="question-prompt{% if row.type == 'short_answer' and row.ui_type == 'fill' %} fill-source-prompt{% endif %}" {% if row.type == "short_answer" and row.ui_type == "fill" %}data-fill-prompt{% endif %}>{{ row.prompt|linebreaksbr }}</div>
 
                         {% if row.type == "multiple_choice" and row.ui_type == "multiple" %}
                             <div class="choice-list">
@@ -280,6 +285,31 @@
 
         <aside class="exam-sidebar">
             <div class="card sidebar-card">
+                <div class="exam-sidebar-meta" data-exam-sidebar-meta>
+                    <div class="exam-sidebar-status-row">
+                        <span class="exam-sidebar-live-pill">Evaluación en curso</span>
+                    </div>
+                    {% if exam.subject or exam.grade or exam.section %}
+                        <div class="exam-sidebar-course-details" data-exam-course-details>
+                            {% if exam.subject %}<p class="exam-sidebar-subject">{{ exam.subject }}</p>{% endif %}
+                            {% if exam.grade or exam.section %}
+                                <p class="exam-sidebar-meta-context">
+                                    {% if exam.grade %}{{ exam.grade }}{% endif %}{% if exam.grade and exam.section %} &middot; {% endif %}{% if exam.section %}Sección {{ exam.section }}{% endif %}
+                                </p>
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                    <div class="exam-sidebar-meta-grid">
+                        <div class="exam-sidebar-meta-item">
+                            <i class="fa-solid fa-list-ol" aria-hidden="true"></i>
+                            <span>{{ question_count }} pregunta{{ question_count|pluralize }}</span>
+                        </div>
+                        <div class="exam-sidebar-meta-item">
+                            <i class="fa-solid fa-star" aria-hidden="true"></i>
+                            <span>{{ total_points_es|default:total_points }} puntos</span>
+                        </div>
+                    </div>
+                </div>
                 <div class="timer-block">
                     <span class="stat-label">Tiempo restante</span>
                     <strong class="timer timer-large" data-timer>--:--</strong>
@@ -300,6 +330,10 @@
         </aside>
     </div>
 
+    <footer class="student-bottom-quote-bar">
+        <blockquote class="loyola-detail-quote student-footer-quote">«Dios está en los detalles»</blockquote>
+    </footer>
+
     <noscript>
         <div class="alert alert-warning">
             Se necesita JavaScript para guardar y enviar la evaluación. Habilítalo antes de continuar.
@@ -309,5 +343,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/student_exam.js' %}?v=20261214b" defer></script>
+<script src="{% static 'js/student_exam.js' %}?v=20261215h" defer></script>
 {% endblock %}

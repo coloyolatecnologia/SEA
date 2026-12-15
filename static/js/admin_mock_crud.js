@@ -375,6 +375,16 @@ function focusAdminElement(id) {
     }
 }
 
+const adminToastTimers = new Map();
+function clearAdminToastTimers() {
+    adminToastTimers.forEach(function (timerId) {
+        window.clearTimeout(timerId);
+    });
+    adminToastTimers.clear();
+}
+window.addEventListener("pagehide", clearAdminToastTimers);
+window.addEventListener("beforeunload", clearAdminToastTimers);
+
 function showAdminToast(message, tone) {
     let host = document.getElementById("admin-mock-toast");
     if (!host) {
@@ -385,9 +395,11 @@ function showAdminToast(message, tone) {
     const palette = tone === "error" ? "bg-charcoal border-l-4 border-loyola" : "bg-charcoal border-l-4 border-white";
     const toast = adminMockElement("div", palette + " text-white text-xs font-bold px-4 py-3 rounded shadow-lg modal-animate", message);
     host.appendChild(toast);
-    window.setTimeout(function () {
+    const timerId = window.setTimeout(function () {
+        adminToastTimers.delete(toast);
         toast.remove();
-    }, 2800);
+    }, 5000);
+    adminToastTimers.set(toast, timerId);
 }
 
 function ensureAdminMockModal() {

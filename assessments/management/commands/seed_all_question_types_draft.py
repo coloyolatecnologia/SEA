@@ -365,7 +365,7 @@ class Command(BaseCommand):
         replace = bool(options["replace"])
 
         existing = (
-            Exam.objects.filter(creator=educator, title=title)
+            Exam.objects.active().filter(creator=educator, title=title)
             .order_by("pk")
             .first()
         )

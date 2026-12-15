@@ -1,11 +1,17 @@
-from decimal import Decimal, InvalidOperation
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import unicodedata
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from assessments.domain.subjects import SUBJECT_NAMES
 from assessments.models import (
+    TRASH_RETENTION_DAYS,
     Exam,
+    ExamAuditAction,
+    ExamAuditLog,
     ExamList,
     ExamMedia,
     ExamSection,
@@ -20,8 +26,121 @@ from assessments.models import (
 )
 
 MIN_QUESTION_POINTS = Decimal("0.10")
-MAX_EXAM_POINTS = Decimal("20.00")
+DEFAULT_MAX_SCORE = Decimal("20.00")
+MAX_EXAM_POINTS = DEFAULT_MAX_SCORE
+MAX_TARGET_SCORE = Decimal("999.99")
+MAX_QUESTION_WEIGHT = Decimal("999.99")
 RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título"
+TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_"
+STANDARD_SECTIONS = ("A", "B", "C")
+ALL_SECTIONS_SENTINEL = "TODAS"
+_ALL_SECTIONS_TOKENS = {"todas", "all", "todas las secciones"}
+EXAM_TITLE_INVALID_ERROR = (
+    "El título del examen solo permite letras (incluyendo tildes y ñ), "
+    "números, espacios, guion bajo (_) y punto (.)."
+)
+
+
+def is_temporary_draft_title(title):
+    clean = str(title or "").strip().lower()
+    return (
+        not clean
+        or clean == RAW_DRAFT_PLACEHOLDER_TITLE
+        or clean.startswith(TEMP_DRAFT_TITLE_PREFIX)
+    )
+
+
+def generate_temporary_draft_title(moment=None):
+    local_now = timezone.localtime(moment or timezone.now())
+    return f"Borrador_temporal_{local_now:%Y%m%d_%H%M}"
+
+
+def is_valid_exam_title(title):
+    text = str(title or "").strip()
+    if not text:
+        return False
+    return all(
+        ch.isalpha() or ch.isdigit() or ch in (" ", "_", ".")
+        for ch in text
+    )
+
+
+def sanitize_exam_title(title):
+    cleaned = "".join(
+        ch for ch in str(title or "")
+        if ch.isalpha() or ch.isdigit() or ch in (" ", "_", ".")
+    )
+    return " ".join(cleaned.split()).strip()
+
+
+def validate_exam_title(title):
+    cleaned = (title or "").strip()
+    if not cleaned:
+        raise InvalidExam("El título es obligatorio.")
+    if not is_valid_exam_title(cleaned):
+        raise InvalidExam(EXAM_TITLE_INVALID_ERROR)
+    return cleaned
+
+
+def normalize_section_merge_key(title):
+    """Normalize a section title for duplicate/near-duplicate detection (case, accents, punctuation, whitespace)."""
+    text = unicodedata.normalize("NFKD", str(title or ""))
+    without_marks = "".join(ch for ch in text if not unicodedata.combining(ch))
+    alnum_spaced = "".join(ch.lower() if ch.isalnum() else " " for ch in without_marks)
+    return " ".join(alnum_spaced.split())
+
+
+def expand_exam_sections(raw_section, *, available_sections=None):
+    """Resolve section input (including 'Todas') into deduplicated individual section codes (e.g. ['A', 'B', 'C'])."""
+    pool = list(dict.fromkeys(list(STANDARD_SECTIONS) + [
+        str(s).strip() for s in (available_sections or []) if str(s).strip()
+    ]))
+    if raw_section is None:
+        return []
+    if isinstance(raw_section, (list, tuple, set)):
+        raw_tokens = [str(item or "").strip() for item in raw_section]
+    else:
+        text = str(raw_section or "").strip()
+        if not text:
+            return []
+        if text.lower() in _ALL_SECTIONS_TOKENS:
+            return list(pool)
+        raw_tokens = [part.strip() for part in text.replace(";", ",").split(",")]
+
+    expanded = []
+    for token in raw_tokens:
+        if not token:
+            continue
+        cleaned = token.strip()
+        lower = cleaned.lower()
+        if lower.startswith("sección "):
+            cleaned = cleaned[8:].strip()
+            lower = cleaned.lower()
+        elif lower.startswith("seccion "):
+            cleaned = cleaned[8:].strip()
+            lower = cleaned.lower()
+        if lower in _ALL_SECTIONS_TOKENS:
+            return list(pool)
+        if len(cleaned) == 1 and cleaned.isalpha():
+            cleaned = cleaned.upper()
+        if cleaned and cleaned not in expanded:
+            expanded.append(cleaned)
+
+    order_index = {sec: idx for idx, sec in enumerate(pool)}
+    expanded.sort(key=lambda sec: (order_index.get(sec, len(order_index)), sec))
+    return expanded
+
+
+def format_exam_sections(raw_section, *, available_sections=None):
+    """Return canonical comma-joined individual sections ('A' or 'A,B,C'), never 'Todas'."""
+    parts = expand_exam_sections(raw_section, available_sections=available_sections)
+    return ",".join(parts)
+
+
+def display_exam_sections(raw_section, *, available_sections=None):
+    """Return human-readable individual sections ('A' or 'A, B, C'), never 'Todas'."""
+    parts = expand_exam_sections(raw_section, available_sections=available_sections)
+    return ", ".join(parts)
 from assessments.use_cases.attempts import close_attempt
 from assessments.use_cases.exceptions import (
     InvalidExam,
@@ -36,6 +155,10 @@ def _owned_exam(exam, educator):
 
 
 def _ensure_exam_editable(exam):
+    if exam.deleted_at is not None:
+        raise OperationNotAllowed(
+            "Esta evaluación se encuentra en la papelera. Restáurala antes de editarla."
+        )
     if exam.state != ExamState.DRAFT:
         raise OperationNotAllowed(
             "No se puede editar una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios."
@@ -43,14 +166,18 @@ def _ensure_exam_editable(exam):
     return exam
 
 
+def _ensure_exam_active_record(exam):
+    if exam.deleted_at is not None:
+        raise OperationNotAllowed(
+            "Esta evaluación se encuentra en la papelera. Restáurala antes de administrarla."
+        )
+    return exam
+
+
 def sync_exam_roster(exam, *, prune_unused_mismatched=False):
-    """Ensure ExamList entries exist for all active, id-bearing students in the exam's grade and section(s)."""
+    """Ensure ExamList entries exist for all active, id-bearing students in all selected section(s) of the exam."""
     grade = (exam.grade or "").strip()
-    section_parts = [
-        part.strip()
-        for part in (exam.section or "").split(",")
-        if part and part.strip()
-    ]
+    section_parts = expand_exam_sections(exam.section)
     if not grade or not section_parts:
         return 0
 
@@ -62,7 +189,7 @@ def sync_exam_roster(exam, *, prune_unused_mismatched=False):
         )
         .exclude(id_number__isnull=True)
         .exclude(id_number="")
-        .order_by("last_name", "first_name", "pk")
+        .order_by("section", "last_name", "first_name", "pk")
     )
 
     if prune_unused_mismatched:
@@ -87,6 +214,21 @@ def sync_exam_roster(exam, *, prune_unused_mismatched=False):
     return len(to_create)
 
 
+def _normalize_max_score(raw_max_score, *, default=DEFAULT_MAX_SCORE):
+    if raw_max_score in (None, ""):
+        return Decimal(str(default)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    try:
+        text = str(raw_max_score).strip().replace(",", ".")
+        val = Decimal(text).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise InvalidExam("La nota máxima de la evaluación es inválida.") from exc
+    if val < MIN_QUESTION_POINTS:
+        raise InvalidExam("La nota máxima de la evaluación debe ser al menos 0,10 puntos.")
+    if val > MAX_TARGET_SCORE:
+        raise InvalidExam("La nota máxima de la evaluación no puede superar 999,99 puntos.")
+    return val
+
+
 def _normalize_question(question_data, order_index, *, allow_incomplete=False):
     question_type = question_data.get("question_type")
     if question_type not in QuestionType.values:
@@ -100,7 +242,9 @@ def _normalize_question(question_data, order_index, *, allow_incomplete=False):
         raise InvalidExam("Cada pregunta necesita un enunciado.")
 
     try:
-        max_points = Decimal(str(question_data.get("max_points")).replace(",", "."))
+        max_points = Decimal(str(question_data.get("max_points")).replace(",", ".")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
     except (InvalidOperation, TypeError, ValueError) as exc:
         if allow_incomplete:
             max_points = Decimal("1.00")
@@ -111,14 +255,14 @@ def _normalize_question(question_data, order_index, *, allow_incomplete=False):
             max_points = Decimal("1.00")
         else:
             raise InvalidExam(
-                "Cada pregunta debe tener una puntuación mínima de 0,1 puntos."
+                "Cada pregunta debe tener una puntuación mínima de 0,10 puntos."
             )
-    if max_points > MAX_EXAM_POINTS:
+    if max_points > MAX_QUESTION_WEIGHT:
         if allow_incomplete:
-            max_points = MAX_EXAM_POINTS
+            max_points = MAX_QUESTION_WEIGHT
         else:
             raise InvalidExam(
-                "La puntuación de cada pregunta no puede superar los 20,00 puntos."
+                "La puntuación de cada pregunta no puede superar los 999,99 puntos."
             )
 
     payload = question_data.get("correct_answer_payload") or {}
@@ -152,7 +296,9 @@ def _subject_catalog():
 def _normalize_exam_metadata(subject, grade, section, educator=None):
     subject = (subject or "").strip()
     grade = (grade or "").strip()
-    section = (section or "").strip()
+    raw_section = (section or "").strip()
+    expanded_sections = expand_exam_sections(raw_section)
+    section = ",".join(expanded_sections)
     if subject and subject not in _subject_catalog():
         raise InvalidExam("La materia seleccionada no es parte del catálogo.")
     if subject and educator is not None:
@@ -166,37 +312,38 @@ def _normalize_exam_metadata(subject, grade, section, educator=None):
             educator.academic_groups.values_list("grade", "section")
         )
         if assigned_groups:
-            if not grade or not section:
+            if not grade or not expanded_sections:
                 raise InvalidExam(
                     "Selecciona uno de tus años y secciones asignados."
                 )
-            allowed_sections = {
+            assigned_grades = {
+                grp_grade for grp_grade, _grp_section in assigned_groups if grp_grade
+            }
+            if grade not in assigned_grades:
+                raise InvalidExam(
+                    "El año o la sección seleccionados no están asignados a tu perfil."
+                )
+            allowed_sections = set(STANDARD_SECTIONS) | {
                 grp_section
                 for grp_grade, grp_section in assigned_groups
-                if grp_grade == grade
+                if grp_grade == grade and grp_section
             }
-            requested_sections = [
-                part.strip() for part in section.split(",") if part.strip()
-            ]
-            if not allowed_sections or not requested_sections or any(
-                part not in allowed_sections for part in requested_sections
-            ):
+            if any(part not in allowed_sections for part in expanded_sections):
                 raise InvalidExam(
                     "El año o la sección seleccionados no están asignados a tu perfil."
                 )
     return subject, grade, section
 
 
-def create_exam(*, creator, title, subject="", grade="", section="", start_window, end_window, duration_minutes, questions, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False):
+def create_exam(*, creator, title, subject="", grade="", section="", start_window, end_window, duration_minutes, questions, max_score=None, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False):
     if creator.role != UserRole.EDUCATOR:
         raise OperationNotAllowed("Solo los docentes pueden crear evaluaciones.")
 
-    title = (title or "").strip()
+    title = validate_exam_title(title)
     subject, grade, section = _normalize_exam_metadata(
         subject, grade, section, educator=creator
     )
-    if not title:
-        raise InvalidExam("El título es obligatorio.")
+    resolved_max_score = _normalize_max_score(max_score, default=DEFAULT_MAX_SCORE)
     if timezone.localtime(start_window).date() < timezone.localdate():
         raise InvalidExam("La fecha de la evaluación no puede ser anterior a hoy.")
     if end_window <= start_window:
@@ -216,6 +363,7 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
             start_window=start_window,
             end_window=end_window,
             duration_minutes=duration_minutes,
+            max_score=resolved_max_score,
             allow_late_submissions=bool(allow_late_submissions),
         )
         default_section = ExamSection.objects.create(
@@ -246,29 +394,28 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
         )
         if not allow_empty_questions and total_points < MIN_QUESTION_POINTS:
             raise InvalidExam(
-                "La evaluación debe tener al menos 0,1 puntos en total."
-            )
-        if not allow_incomplete_questions and total_points > MAX_EXAM_POINTS:
-            raise InvalidExam(
-                "La puntuación total de la evaluación no puede superar los 20,00 puntos."
+                "La evaluación debe tener al menos 0,10 puntos en total."
             )
         sync_exam_roster(exam)
 
     return exam
 
 
-def update_exam(*, exam, educator, title, subject=None, grade=None, section=None, start_window, end_window, duration_minutes, questions=None, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False):
+def update_exam(*, exam, educator, title, subject=None, grade=None, section=None, start_window, end_window, duration_minutes, questions=None, max_score=None, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False):
     _owned_exam(exam, educator)
 
-    title = (title or "").strip()
+    title = validate_exam_title(title)
     subject, grade, section = _normalize_exam_metadata(
         exam.subject if subject is None else subject,
         exam.grade if grade is None else grade,
         exam.section if section is None else section,
         educator=educator,
     )
-    if not title:
-        raise InvalidExam("El título es obligatorio.")
+    resolved_max_score = (
+        _normalize_max_score(max_score, default=exam.max_score or DEFAULT_MAX_SCORE)
+        if max_score is not None
+        else (exam.max_score or DEFAULT_MAX_SCORE)
+    )
     if timezone.localtime(start_window).date() < timezone.localdate():
         raise InvalidExam("La fecha de la evaluación no puede ser anterior a hoy.")
     if end_window <= start_window:
@@ -295,6 +442,7 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
         locked_exam.start_window = start_window
         locked_exam.end_window = end_window
         locked_exam.duration_minutes = duration_minutes
+        locked_exam.max_score = resolved_max_score
         locked_exam.allow_late_submissions = bool(allow_late_submissions)
         locked_exam.save(
             update_fields=[
@@ -305,6 +453,7 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
                 "start_window",
                 "end_window",
                 "duration_minutes",
+                "max_score",
                 "allow_late_submissions",
             ]
         )
@@ -336,11 +485,7 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
             )
             if not allow_empty_questions and total_points < MIN_QUESTION_POINTS:
                 raise InvalidExam(
-                    "La evaluación debe tener al menos 0,1 puntos en total."
-                )
-            if not allow_incomplete_questions and total_points > MAX_EXAM_POINTS:
-                raise InvalidExam(
-                    "La puntuación total de la evaluación no puede superar los 20,00 puntos."
+                    "La evaluación debe tener al menos 0,10 puntos en total."
                 )
 
         scope_changed = (
@@ -355,7 +500,7 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
 def get_exam_publish_blocker(exam):
     """Return a Spanish reason string if an exam is still an unfinished/invalid draft, or None when ready to publish."""
     title_clean = (exam.title or "").strip()
-    if not title_clean or title_clean.lower() == RAW_DRAFT_PLACEHOLDER_TITLE:
+    if is_temporary_draft_title(title_clean):
         return "Completa y guarda un título definitivo en el editor antes de publicar este borrador."
     if not (exam.subject or "").strip():
         return "Selecciona una materia y guarda la evaluación antes de publicar."
@@ -388,15 +533,18 @@ def get_exam_publish_blocker(exam):
                 sec_name = (sec.title or "Sección").strip()
                 return f'La sección "{sec_name}" aún no tiene preguntas. Edita y guarda el borrador antes de publicar.'
 
+    if exam.max_score is None or Decimal(str(exam.max_score)) < MIN_QUESTION_POINTS:
+        return "La nota máxima de la evaluación debe ser al menos 0,10 puntos."
+
     total_points = Decimal("0.00")
     for idx, question in enumerate(questions, start=1):
         if not (question.prompt_content or "").strip():
             return f"La pregunta {idx} no tiene enunciado."
         if question.max_points is None or Decimal(str(question.max_points)) < MIN_QUESTION_POINTS:
-            return f"La pregunta {idx} debe tener una puntuación mínima de 0,1 puntos."
+            return f"La pregunta {idx} debe tener una puntuación mínima de 0,10 puntos."
         q_pts = Decimal(str(question.max_points))
-        if q_pts > MAX_EXAM_POINTS:
-            return f"La pregunta {idx} supera el máximo permitido de 20,00 puntos."
+        if q_pts > MAX_QUESTION_WEIGHT:
+            return f"La pregunta {idx} supera el máximo permitido de 999,99 puntos."
         total_points += q_pts
 
         payload = question.correct_answer_payload or {}
@@ -440,14 +588,12 @@ def get_exam_publish_blocker(exam):
                 return f"La pregunta {idx} necesita al menos un par completo antes de publicar."
 
     if total_points < MIN_QUESTION_POINTS:
-        return "La evaluación debe tener al menos 0,1 puntos totales antes de publicar."
-    if total_points > MAX_EXAM_POINTS:
-        return "La puntuación total de la evaluación no puede superar los 20,00 puntos antes de publicar."
+        return "La evaluación debe tener al menos 0,10 puntos totales antes de publicar."
     return None
 
 
 def _validate_exam_for_publish(exam):
-    """Ensure an exam has all required fields, valid current-day schedule, questions, enunciates, criteria, and <= 20 pts before publishing."""
+    """Ensure an exam has all required fields, valid current-day schedule, questions, enunciates, and valid weights before publishing."""
     blocker = get_exam_publish_blocker(exam)
     if blocker:
         raise InvalidExam(blocker)
@@ -458,6 +604,7 @@ def deploy_exam(*, exam, educator):
 
     with transaction.atomic():
         locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        _ensure_exam_active_record(locked_exam)
         _validate_exam_for_publish(locked_exam)
 
         locked_exam.state = ExamState.DEPLOYED
@@ -466,7 +613,7 @@ def deploy_exam(*, exam, educator):
         locked_exam.save(
             update_fields=["state", "deployed_at", "is_manually_locked"]
         )
-        sync_exam_roster(locked_exam)
+        sync_exam_roster(locked_exam, prune_unused_mismatched=True)
 
     return locked_exam
 
@@ -476,6 +623,7 @@ def close_exam(*, exam, educator):
 
     with transaction.atomic():
         locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        _ensure_exam_active_record(locked_exam)
         locked_exam.state = ExamState.CLOSED
         locked_exam.is_manually_locked = True
         locked_exam.save(update_fields=["state", "is_manually_locked"])
@@ -493,83 +641,169 @@ def close_exam(*, exam, educator):
     return locked_exam, closed_count
 
 
-def deploy_exam_to_sections(*, exam, educator, sections):
-    """Clone a published exam to one or more additional sections in the same grade."""
-    _owned_exam(exam, educator)
-    if exam.state != ExamState.DEPLOYED:
-        raise InvalidExam("Solo puedes desplegar a otras secciones una evaluación ya publicada.")
-    if not exam.grade:
-        raise InvalidExam("La evaluación debe tener un año/grado asignado.")
-
-    target_sections = [
-        s.strip() for s in (sections or [])
-        if s and s.strip() and s.strip() != (exam.section or "").strip()
-    ]
-    if not target_sections:
-        raise InvalidExam("Selecciona al menos una sección adicional diferente.")
-
-    source_sections = list(exam.sections.order_by("order_index", "pk"))
-    source_questions = list(exam.questions.order_by("order_index", "pk"))
-    source_media = list(exam.media.order_by("order_index", "pk"))
-
-    created_exams = []
-    with transaction.atomic():
-        for sec in target_sections:
-            _subject, norm_grade, norm_section = _normalize_exam_metadata(
-                exam.subject, exam.grade, sec, educator=educator
-            )
-            cloned = Exam.objects.create(
-                creator=educator,
-                title=exam.title,
-                subject=exam.subject,
-                grade=norm_grade,
-                section=norm_section,
-                start_window=exam.start_window,
-                end_window=exam.end_window,
-                duration_minutes=exam.duration_minutes,
-                allow_late_submissions=exam.allow_late_submissions,
-                state=ExamState.DEPLOYED,
-                deployed_at=timezone.now(),
-            )
-            section_map = {}
-            for src_sec in source_sections:
-                section_map[src_sec.pk] = ExamSection.objects.create(
-                    exam=cloned,
-                    title=src_sec.title,
-                    description=src_sec.description,
-                    order_index=src_sec.order_index,
-                )
-            question_map = {}
-            for q in source_questions:
-                question_map[q.pk] = Question.objects.create(
-                    exam=cloned,
-                    section=section_map.get(q.section_id),
-                    question_type=q.question_type,
-                    prompt_content=q.prompt_content,
-                    max_points=q.max_points,
-                    correct_answer_payload=q.correct_answer_payload,
-                    order_index=q.order_index,
-                )
-            for media in source_media:
-                ExamMedia.objects.create(
-                    exam=cloned,
-                    section=section_map.get(media.section_id),
-                    question=question_map.get(media.question_id),
-                    media_type=media.media_type,
-                    title=media.title,
-                    url=media.url,
-                    file=media.file.name if media.file else "",
-                    order_index=media.order_index,
-                )
-            sync_exam_roster(cloned)
-            created_exams.append(cloned)
-    return created_exams
-
-
 def delete_exam(*, exam, educator):
+    """Soft-delete an exam or draft into the 14-day Trash Bin while preserving full DB audit records."""
     _owned_exam(exam, educator)
     with transaction.atomic():
-        exam.delete()
+        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        if locked_exam.deleted_at is not None:
+            return locked_exam
+
+        now = timezone.now()
+        expires_at = now + timedelta(days=TRASH_RETENTION_DAYS)
+        previous_locked = bool(locked_exam.is_manually_locked)
+        previous_state = locked_exam.state
+
+        in_progress = list(
+            Submission.objects.select_for_update().filter(
+                exam=locked_exam, status=SubmissionStatus.IN_PROGRESS
+            )
+        )
+        for sub in in_progress:
+            sub.exam = locked_exam
+            close_attempt(sub, now)
+
+        locked_exam.deleted_at = now
+        locked_exam.deleted_by = educator
+        locked_exam.trash_expires_at = expires_at
+        locked_exam.purged_at = None
+        locked_exam.is_manually_locked = True
+        locked_exam.save(
+            update_fields=[
+                "deleted_at",
+                "deleted_by",
+                "trash_expires_at",
+                "purged_at",
+                "is_manually_locked",
+            ]
+        )
+
+        ExamAuditLog.objects.create(
+            exam=locked_exam,
+            action=ExamAuditAction.TRASHED,
+            actor=educator,
+            occurred_at=now,
+            metadata={
+                "title": locked_exam.title,
+                "previous_state": previous_state,
+                "previous_locked": previous_locked,
+                "trash_expires_at": expires_at.isoformat(),
+                "retention_days": TRASH_RETENTION_DAYS,
+                "closed_in_progress": len(in_progress),
+            },
+        )
+        return locked_exam
+
+
+def expire_stale_trashed_exams(*, moment=None):
+    """Mark exams past their 14-day Trash window as expired/archived while retaining all DB rows for auditing."""
+    now = moment or timezone.now()
+    cutoff = now - timedelta(days=TRASH_RETENTION_DAYS)
+    expired_count = 0
+    with transaction.atomic():
+        stale_exams = list(
+            Exam.objects.select_for_update()
+            .filter(deleted_at__isnull=False, purged_at__isnull=True)
+            .filter(
+                Q(trash_expires_at__lte=now)
+                | Q(trash_expires_at__isnull=True, deleted_at__lte=cutoff)
+            )
+        )
+        for stale in stale_exams:
+            stale.purged_at = now
+            stale.save(update_fields=["purged_at"])
+            ExamAuditLog.objects.create(
+                exam=stale,
+                action=ExamAuditAction.TRASH_EXPIRED,
+                actor=None,
+                occurred_at=now,
+                metadata={
+                    "title": stale.title,
+                    "deleted_at": stale.deleted_at.isoformat() if stale.deleted_at else None,
+                    "trash_expires_at": (
+                        stale.trash_expires_at.isoformat()
+                        if stale.trash_expires_at
+                        else None
+                    ),
+                    "retained_for_audit": True,
+                },
+            )
+            expired_count += 1
+    return expired_count
+
+
+def restore_exam(*, exam, educator):
+    """Restore an exam or draft from the Trash Bin if still within its 14-day retention window."""
+    _owned_exam(exam, educator)
+    with transaction.atomic():
+        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        if locked_exam.deleted_at is None:
+            raise OperationNotAllowed("Esta evaluación no está en la papelera.")
+
+        now = timezone.now()
+        expires_at = locked_exam.effective_trash_expires_at
+        if locked_exam.purged_at is not None or (expires_at and expires_at <= now):
+            if locked_exam.purged_at is None:
+                locked_exam.purged_at = now
+                locked_exam.save(update_fields=["purged_at"])
+                ExamAuditLog.objects.create(
+                    exam=locked_exam,
+                    action=ExamAuditAction.TRASH_EXPIRED,
+                    actor=None,
+                    occurred_at=now,
+                    metadata={
+                        "title": locked_exam.title,
+                        "retained_for_audit": True,
+                    },
+                )
+            raise OperationNotAllowed(
+                f"El período de {TRASH_RETENTION_DAYS} días en la papelera expiró. "
+                "La evaluación se conserva únicamente como registro histórico de auditoría."
+            )
+
+        last_trash_log = (
+            ExamAuditLog.objects.filter(
+                exam=locked_exam, action=ExamAuditAction.TRASHED
+            )
+            .order_by("-occurred_at", "-pk")
+            .first()
+        )
+        restored_locked = False
+        if last_trash_log and isinstance(last_trash_log.metadata, dict):
+            restored_locked = bool(last_trash_log.metadata.get("previous_locked", False))
+        elif locked_exam.state == ExamState.CLOSED:
+            restored_locked = True
+
+        locked_exam.deleted_at = None
+        locked_exam.trash_expires_at = None
+        locked_exam.purged_at = None
+        locked_exam.restored_at = now
+        locked_exam.restored_by = educator
+        locked_exam.is_manually_locked = restored_locked
+        locked_exam.save(
+            update_fields=[
+                "deleted_at",
+                "trash_expires_at",
+                "purged_at",
+                "restored_at",
+                "restored_by",
+                "is_manually_locked",
+            ]
+        )
+
+        ExamAuditLog.objects.create(
+            exam=locked_exam,
+            action=ExamAuditAction.RESTORED,
+            actor=educator,
+            occurred_at=now,
+            metadata={
+                "title": locked_exam.title,
+                "state": locked_exam.state,
+                "is_manually_locked": restored_locked,
+            },
+        )
+        sync_exam_roster(locked_exam)
+        return locked_exam
 
 
 def set_exam_lock(*, exam, actor, locked):
@@ -577,12 +811,22 @@ def set_exam_lock(*, exam, actor, locked):
 
     with transaction.atomic():
         locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        _ensure_exam_active_record(locked_exam)
+        now = timezone.now()
+        if not locked:
+            if locked_exam.end_window and now >= locked_exam.end_window:
+                raise OperationNotAllowed(
+                    "No se puede desbloquear esta evaluación porque su tiempo ya venció."
+                )
+            if locked_exam.state == ExamState.CLOSED:
+                raise OperationNotAllowed(
+                    "No se puede desbloquear una evaluación que ya fue cerrada."
+                )
         locked_exam.is_manually_locked = locked
         locked_exam.save(update_fields=["is_manually_locked"])
 
         closed_count = 0
         if locked:
-            now = timezone.now()
             in_progress = list(
                 Submission.objects.select_for_update()
                 .filter(exam=locked_exam, status=SubmissionStatus.IN_PROGRESS)

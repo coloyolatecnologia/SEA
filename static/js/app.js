@@ -1,11 +1,107 @@
 (() => {
+    const AUTO_DISMISS_DEFAULT_MS = 5000;
+    const DISMISS_FADE_MS = 260;
+    const activeDismissTimers = new Map();
+    const activeFadeTimers = new Map();
+    const activeCopyTimers = new Map();
+
+    const cancelAutoDismiss = (element) => {
+        if (!element) return;
+        const timerId = activeDismissTimers.get(element);
+        if (timerId !== undefined) {
+            window.clearTimeout(timerId);
+            activeDismissTimers.delete(element);
+        }
+        const fadeId = activeFadeTimers.get(element);
+        if (fadeId !== undefined) {
+            window.clearTimeout(fadeId);
+            activeFadeTimers.delete(element);
+        }
+        element.classList.remove("loyola-alert-dismissing");
+    };
+
+    const cleanupEmptyMessageContainer = (container) => {
+        if (!container) return;
+        if (!container.querySelector(".alert")) {
+            container.remove();
+        }
+    };
+
+    const dismissAlert = (element, onDismiss) => {
+        if (!element) return;
+        cancelAutoDismiss(element);
+        const finalize = () => {
+            activeFadeTimers.delete(element);
+            if (typeof onDismiss === "function") {
+                onDismiss(element);
+                return;
+            }
+            const container = element.closest("[data-messages-container], .messages");
+            element.remove();
+            cleanupEmptyMessageContainer(container);
+        };
+        if (element.classList.contains("hidden")) {
+            finalize();
+            return;
+        }
+        element.classList.add("loyola-alert-dismissing");
+        const fadeTimer = window.setTimeout(finalize, DISMISS_FADE_MS);
+        activeFadeTimers.set(element, fadeTimer);
+    };
+
+    const scheduleAutoDismiss = (element, delayMs, onDismiss) => {
+        if (!element) return;
+        cancelAutoDismiss(element);
+        const parsedDelay = Number(delayMs);
+        const timeoutMs = Number.isFinite(parsedDelay) && parsedDelay > 0 ? parsedDelay : AUTO_DISMISS_DEFAULT_MS;
+        const timerId = window.setTimeout(() => {
+            activeDismissTimers.delete(element);
+            dismissAlert(element, onDismiss);
+        }, timeoutMs);
+        activeDismissTimers.set(element, timerId);
+    };
+
+    const clearAllNotificationTimers = () => {
+        activeDismissTimers.forEach((timerId) => window.clearTimeout(timerId));
+        activeDismissTimers.clear();
+        activeFadeTimers.forEach((timerId) => window.clearTimeout(timerId));
+        activeFadeTimers.clear();
+        activeCopyTimers.forEach((timerId) => window.clearTimeout(timerId));
+        activeCopyTimers.clear();
+    };
+
+    window.loyolaScheduleAutoDismiss = scheduleAutoDismiss;
+    window.loyolaCancelAutoDismiss = cancelAutoDismiss;
+    window.loyolaDismissAlert = dismissAlert;
+
+    window.addEventListener("pagehide", clearAllNotificationTimers);
+    window.addEventListener("beforeunload", clearAllNotificationTimers);
+
     document.querySelectorAll("[data-dismiss]").forEach((button) => {
         button.addEventListener("click", () => {
-            const alert = button.closest(".alert");
+            const alert = button.closest(".alert, [data-auto-dismiss]");
             if (alert) {
-                alert.remove();
+                dismissAlert(alert);
             }
         });
+    });
+
+    document.querySelectorAll(".alert[data-auto-dismiss], [data-auto-dismiss]").forEach((banner) => {
+        if (banner.classList.contains("hidden")) {
+            return;
+        }
+        const delayAttr = banner.getAttribute("data-auto-dismiss");
+        const delayMs = delayAttr ? parseInt(delayAttr, 10) : AUTO_DISMISS_DEFAULT_MS;
+        scheduleAutoDismiss(banner, delayMs);
+    });
+
+    document.querySelectorAll(".alert").forEach((banner) => {
+        if (banner.hasAttribute("data-auto-dismiss") || banner.classList.contains("hidden")) {
+            return;
+        }
+        if (banner.querySelector("[data-dismiss]")) {
+            scheduleAutoDismiss(banner, AUTO_DISMISS_DEFAULT_MS);
+        }
     });
 
     const copyText = async (text) => {
@@ -32,17 +128,32 @@
                 return;
             }
 
-            const originalLabel = button.textContent;
+            const existingTimer = activeCopyTimers.get(button);
+            if (existingTimer !== undefined) {
+                window.clearTimeout(existingTimer);
+                activeCopyTimers.delete(button);
+            }
+
+            if (!button.dataset.copyOriginalHtml) {
+                button.dataset.copyOriginalHtml = button.innerHTML;
+            }
             try {
-                await copyText(target.textContent.trim());
-                button.textContent = "Copiado";
+                const rawCopy = typeof target.value === "string" && target.value.trim()
+                    ? target.value.trim()
+                    : (target.textContent || "").trim();
+                await copyText(rawCopy);
+                button.innerHTML = '<i class="fa-solid fa-check text-[11px]" aria-hidden="true"></i> Copiado';
             } catch (error) {
                 button.textContent = "No se pudo copiar";
             }
 
-            window.setTimeout(() => {
-                button.textContent = originalLabel;
+            const restoreTimer = window.setTimeout(() => {
+                if (button.dataset.copyOriginalHtml) {
+                    button.innerHTML = button.dataset.copyOriginalHtml;
+                }
+                activeCopyTimers.delete(button);
             }, 1800);
+            activeCopyTimers.set(button, restoreTimer);
         });
     });
 

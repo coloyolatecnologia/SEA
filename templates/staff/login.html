@@ -149,8 +149,9 @@
             </div>
 
             {% if messages %}
-                <div class="bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold rounded-lg px-3.5 py-2.5">
-                    {% for message in messages %}<p>{{ message }}</p>{% endfor %}
+                <div class="alert bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold rounded-lg px-3.5 py-2.5 flex items-start justify-between gap-2 transition-all duration-300" data-auto-dismiss="5000" role="status">
+                    <div>{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>
+                    <button type="button" data-dismiss class="text-current/70 hover:text-current font-bold text-sm leading-none" aria-label="Cerrar mensaje">&times;</button>
                 </div>
             {% endif %}
 
@@ -322,6 +323,26 @@
                     window.setTimeout(function () { loader.classList.add('is-hidden'); }, 6000);
                 });
             }
+            var loginAlerts = Array.prototype.slice.call(document.querySelectorAll('[data-auto-dismiss]'));
+            var loginAlertTimers = new Map();
+            var clearLoginAlertTimers = function () {
+                loginAlertTimers.forEach(function (t) { window.clearTimeout(t); });
+                loginAlertTimers.clear();
+            };
+            loginAlerts.forEach(function (el) {
+                var delay = parseInt(el.getAttribute('data-auto-dismiss') || '5000', 10);
+                if (!Number.isFinite(delay) || delay <= 0) delay = 5000;
+                var dismissBtn = el.querySelector('[data-dismiss]');
+                var dismiss = function () {
+                    var tid = loginAlertTimers.get(el);
+                    if (tid) { window.clearTimeout(tid); loginAlertTimers.delete(el); }
+                    el.remove();
+                };
+                if (dismissBtn) dismissBtn.addEventListener('click', dismiss);
+                loginAlertTimers.set(el, window.setTimeout(dismiss, delay));
+            });
+            window.addEventListener('pagehide', clearLoginAlertTimers);
+            window.addEventListener('beforeunload', clearLoginAlertTimers);
             window.addEventListener('pageshow', function () {
                 clearPortalNavStacks();
                 if (loader) loader.classList.add('is-hidden');

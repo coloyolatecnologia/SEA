@@ -25,8 +25,8 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
                 <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Promedio del Examen</p>
-                <p class="text-2xl font-black text-neutral-900">{% if stats.average_out_of_20 is not None %}{{ stats.average_out_of_20|floatformat:1 }} <span class="text-xs font-semibold text-neutral-400">/ 20</span>{% else %}—{% endif %}</p>
-                <p class="text-[11px] text-neutral-500">{% if stats.average_score is not None %}{{ stats.average_score|floatformat:1 }} / {{ stats.total_points }} pts{% else %}Sin notas registradas{% endif %}</p>
+                <p class="text-2xl font-black text-neutral-900 tabular-nums">{% if stats.average_score is not None %}{{ stats.average_score_es }} <span class="text-xs font-semibold text-neutral-400">/ {{ stats.effective_max_points_es|default:"20,00" }}</span>{% else %}—{% endif %}</p>
+                <p class="text-[11px] text-neutral-500">{% if stats.average_percent is not None %}{{ stats.average_percent|floatformat:0 }}% de rendimiento promedio{% else %}Sin notas registradas{% endif %}</p>
             </div>
             <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
                 <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregas</p>
@@ -63,7 +63,7 @@
                     <div class="flex items-end justify-between pt-3 border-t border-neutral-100">
                         <div>
                             <p class="text-[10px] font-bold text-neutral-400 uppercase">Calificación</p>
-                            <p class="text-xl font-black text-neutral-900">{% if row.score is not None %}{{ row.score }} <span class="text-xs font-semibold text-neutral-400">/ {{ stats.total_points }}</span>{% else %}<span class="text-sm text-neutral-400">Pendiente</span>{% endif %}</p>
+                            <p class="text-xl font-black text-neutral-900 tabular-nums">{% if row.score is not None %}{{ row.score_es }} <span class="text-xs font-semibold text-neutral-400">/ {{ stats.effective_max_points_es|default:"20,00" }}</span>{% else %}<span class="text-sm text-neutral-400">Pendiente</span>{% endif %}</p>
                         </div>
                         {% if row.grade_url %}<a href="{{ row.grade_url }}" class="text-xs font-bold text-loyola hover:underline">Ver Examen</a>{% endif %}
                     </div>

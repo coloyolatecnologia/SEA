@@ -1,5 +1,7 @@
+import math
 import re
 import secrets
+from datetime import timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, urlparse
 
@@ -45,6 +47,15 @@ class ExamState(models.TextChoices):
     DRAFT = "draft", "Borrador"
     DEPLOYED = "deployed", "Publicada"
     CLOSED = "closed", "Cerrada"
+
+
+class ExamAuditAction(models.TextChoices):
+    TRASHED = "trashed", "Movida a papelera"
+    RESTORED = "restored", "Restaurada de papelera"
+    TRASH_EXPIRED = "trash_expired", "Expirada en papelera (conservada para auditoría)"
+
+
+TRASH_RETENTION_DAYS = 14
 
 
 class SubmissionStatus(models.TextChoices):
@@ -267,6 +278,31 @@ class AcademicGroup(models.Model):
         return f"{self.level} / {self.grade} / Sección {self.section}"
 
 
+class ExamQuerySet(models.QuerySet):
+    def active(self):
+        return self.filter(deleted_at__isnull=True)
+
+    def in_trash(self, moment=None):
+        now = moment or timezone.now()
+        cutoff = now - timedelta(days=TRASH_RETENTION_DAYS)
+        return self.filter(
+            deleted_at__isnull=False,
+            purged_at__isnull=True,
+        ).filter(
+            models.Q(trash_expires_at__gt=now)
+            | models.Q(trash_expires_at__isnull=True, deleted_at__gt=cutoff)
+        )
+
+    def expired_trash(self, moment=None):
+        now = moment or timezone.now()
+        cutoff = now - timedelta(days=TRASH_RETENTION_DAYS)
+        return self.filter(deleted_at__isnull=False).filter(
+            models.Q(purged_at__isnull=False)
+            | models.Q(trash_expires_at__lte=now)
+            | models.Q(trash_expires_at__isnull=True, deleted_at__lte=cutoff)
+        )
+
+
 class Exam(models.Model):
     creator = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -286,6 +322,12 @@ class Exam(models.Model):
     start_window = models.DateTimeField()
     end_window = models.DateTimeField()
     duration_minutes = models.PositiveIntegerField()
+    max_score = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        default=Decimal("20.00"),
+        validators=[MinValueValidator(Decimal("0.10"))],
+    )
     allow_late_submissions = models.BooleanField(
         default=False,
         help_text="Permite que un intento iniciado continúe después de la ventana configurada.",
@@ -297,7 +339,27 @@ class Exam(models.Model):
         default=ExamState.DRAFT,
     )
     deployed_at = models.DateTimeField(null=True, blank=True)
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="deleted_exams",
+    )
+    trash_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    purged_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    restored_at = models.DateTimeField(null=True, blank=True)
+    restored_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="restored_exams",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = ExamQuerySet.as_manager()
 
     class Meta:
         constraints = [
@@ -308,6 +370,10 @@ class Exam(models.Model):
             models.CheckConstraint(
                 condition=models.Q(duration_minutes__gt=0),
                 name="exam_duration_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(max_score__gt=0),
+                name="exam_max_score_positive",
             ),
             models.CheckConstraint(
                 condition=models.Q(state__in=ExamState.values),
@@ -330,7 +396,56 @@ class Exam(models.Model):
         return reverse("assessments:student_entry", args=[self.link_token])
 
     @property
+    def is_deleted(self):
+        return self.deleted_at is not None
+
+    @property
+    def effective_trash_expires_at(self):
+        if self.deleted_at is None:
+            return None
+        return self.trash_expires_at or (
+            self.deleted_at + timedelta(days=TRASH_RETENTION_DAYS)
+        )
+
+    @property
+    def is_in_trash(self):
+        if self.deleted_at is None or self.purged_at is not None:
+            return False
+        expires_at = self.effective_trash_expires_at
+        return bool(expires_at and expires_at > timezone.now())
+
+    @property
+    def is_trash_expired(self):
+        return self.deleted_at is not None and not self.is_in_trash
+
+    @property
+    def trash_days_remaining(self):
+        if not self.is_in_trash:
+            return 0
+        remaining_seconds = (
+            self.effective_trash_expires_at - timezone.now()
+        ).total_seconds()
+        if remaining_seconds <= 0:
+            return 0
+        return max(1, math.ceil(remaining_seconds / 86400))
+
+    @property
+    def is_expired(self):
+        return bool(self.end_window and timezone.now() >= self.end_window)
+
+    @property
+    def can_unlock(self):
+        return (
+            self.deleted_at is None
+            and self.is_manually_locked
+            and self.state != ExamState.CLOSED
+            and not self.is_expired
+        )
+
+    @property
     def is_active(self):
+        if self.deleted_at is not None:
+            return False
         return self.state == ExamState.DEPLOYED and is_exam_active(
             start_window=self.start_window,
             end_window=self.end_window,
@@ -340,6 +455,36 @@ class Exam(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class ExamAuditLog(models.Model):
+    exam = models.ForeignKey(
+        Exam,
+        on_delete=models.CASCADE,
+        related_name="audit_logs",
+    )
+    action = models.CharField(max_length=32, choices=ExamAuditAction.choices)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="exam_audit_logs",
+    )
+    occurred_at = models.DateTimeField(default=timezone.now, db_index=True)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-occurred_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(action__in=ExamAuditAction.values),
+                name="exam_audit_action_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Exam {self.exam_id} · {self.action} @ {self.occurred_at:%Y-%m-%d %H:%M}"
 
 
 class ExamList(models.Model):
@@ -584,10 +729,31 @@ class ExamMedia(models.Model):
         return source
 
     @property
+    def file_extension(self):
+        url = self.source
+        if not url:
+            return ""
+        parsed = urlparse(url)
+        raw_path = (parsed.path or url).strip().lower()
+        dot_idx = raw_path.rfind(".")
+        if dot_idx < 0:
+            return ""
+        return raw_path[dot_idx:]
+
+    @property
+    def is_pdf(self):
+        return self.file_extension == ".pdf"
+
+    @property
     def render_mode(self):
         url = self.embed_url()
         if not url:
             return "none"
+        ext = self.file_extension
+        if ext in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".jfif"}:
+            return "image"
+        if ext == ".pdf":
+            return "iframe"
         if self.media_type == MediaType.IMAGE:
             return "image"
         parsed = urlparse(url)
@@ -598,9 +764,9 @@ class ExamMedia(models.Model):
             or host == "player.vimeo.com"
             or (host in {"drive.google.com", "docs.google.com"} and "/preview" in (parsed.path or ""))
         )
-        if self.media_type == MediaType.VIDEO:
+        if self.media_type == MediaType.VIDEO or ext in {".mp4", ".webm", ".mov"}:
             return "iframe" if is_embed_host else "video"
-        if self.media_type == MediaType.AUDIO:
+        if self.media_type == MediaType.AUDIO or ext in {".mp3", ".wav", ".ogg", ".m4a", ".aac"}:
             return "iframe" if is_embed_host else "audio"
         if self.media_type == MediaType.DRIVE:
             return "iframe" if is_embed_host else "link"
@@ -634,6 +800,27 @@ class Submission(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(Decimal("0"))],
+    )
+    raw_earned_points = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+    raw_max_points = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+    target_max_score = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.10"))],
     )
     graded_at = models.DateTimeField(null=True, blank=True)
     graded_by = models.ForeignKey(

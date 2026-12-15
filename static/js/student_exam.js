@@ -189,7 +189,34 @@
     const heartbeatUrl = app.dataset.heartbeatUrl;
     const submitUrl = app.dataset.submitUrl;
     const completeUrl = app.dataset.completeUrl;
+    const examToken = app.dataset.examToken || "";
+    const submittedKey = examToken
+        ? `examSubmitted:${examToken}`
+        : (storageKey ? `${storageKey}:submitted` : "");
     const questionCount = Number.parseInt(app.dataset.questionCount || "0", 10);
+
+    const markSubmittedFlag = () => {
+        if (!submittedKey) return;
+        try {
+            window.sessionStorage.setItem(submittedKey, "1");
+        } catch (_) {
+            // ignore storage errors
+        }
+    };
+
+    const isMarkedSubmitted = () => {
+        if (!submittedKey) return false;
+        try {
+            return window.sessionStorage.getItem(submittedKey) === "1";
+        } catch (_) {
+            return false;
+        }
+    };
+
+    if (isMarkedSubmitted() && completeUrl) {
+        window.location.replace(completeUrl);
+        return;
+    }
 
     const initialDeadlineMs = Date.parse(app.dataset.deadlineIso || "");
     const initialServerNowMs = Date.parse(app.dataset.serverNowIso || "");
@@ -354,7 +381,8 @@
     const redirectToComplete = (data) => {
         submitted = true;
         clearLocalDraft();
-        window.location.assign(data.redirect || completeUrl);
+        markSubmittedFlag();
+        window.location.replace((data && data.redirect) || completeUrl);
     };
 
     const save = async (quiet = false) => {
@@ -612,6 +640,18 @@
             updateTimer();
         }
     });
+    window.addEventListener("pageshow", (event) => {
+        if (isMarkedSubmitted() && completeUrl) {
+            submitted = true;
+            setFormDisabled(true);
+            window.location.replace(completeUrl);
+            return;
+        }
+        if (event.persisted && !submitted && !submitting) {
+            updateTimer();
+            save(true);
+        }
+    });
     window.addEventListener("pagehide", stopHeartbeat);
     window.addEventListener("beforeunload", stopHeartbeat);
 
@@ -643,21 +683,16 @@ function animateElementFlight(fromRect, targetEl) {
     targetEl.animate(
         [
             {
-                transform: `translate(${dx}px, ${dy}px) scale(0.94)`,
-                opacity: 0.78,
+                transform: `translate(${dx}px, ${dy}px)`,
+                opacity: 0.85,
             },
             {
-                transform: "translate(0, -2px) scale(1.03)",
-                opacity: 1,
-                offset: 0.78,
-            },
-            {
-                transform: "translate(0, 0) scale(1)",
+                transform: "translate(0, 0)",
                 opacity: 1,
             },
         ],
         {
-            duration: 360,
+            duration: 280,
             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         }
     );

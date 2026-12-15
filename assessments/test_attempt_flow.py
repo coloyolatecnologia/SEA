@@ -88,9 +88,9 @@ class AttemptFlowTests(TestCase):
     def test_exam_pages_do_not_link_back_to_staff_dashboards(self):
         response = self.client.get(self.entry_url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, '<div class="brand">')
+        self.assertNotContains(response, '<header class="site-header">')
         self.assertNotContains(response, '<a class="brand"')
-        self.assertContains(response, "Evaluación del estudiante")
+        self.assertNotContains(response, "Evaluación del estudiante")
 
         self.client.force_login(self.educator)
         response = self.client.get(self.entry_url)
@@ -366,10 +366,13 @@ class AttemptFlowTests(TestCase):
             data=json.dumps({"answers": {str(self.question.pk): "Respuesta 123"}}),
             content_type="application/json",
         )
-        # Re-opening exam link in the SAME session stays accessible (no forced bounce)
+        # Re-opening exam link in the SAME session redirects straight to completion (blocks going back into exam)
         reopen_same = self.client.get(self.entry_url)
-        self.assertEqual(reopen_same.status_code, 200)
-        self.assertContains(reopen_same, "Iniciar intento")
+        self.assertRedirects(
+            reopen_same,
+            self.complete_url,
+            fetch_redirect_response=False,
+        )
 
         # Re-entering already-submitted cédula in SAME session shows exact message
         dup_same = self.client.post(
@@ -518,9 +521,12 @@ class AttemptFlowTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         submission = Submission.objects.get(exam=self.exam, student=self.student)
-        # q_mc (+4) + q_fill (+3) = 7.00; q_tf (0); self.question (short_answer -> manual)
+        # q_mc (+4) + q_fill (+3) = 7.00 raw out of 15.00 raw -> normalized to (7/15)*20 = 9.33 / 20.00
         self.assertEqual(submission.status, SubmissionStatus.SUBMITTED)
-        self.assertEqual(submission.final_score, Decimal("7.00"))
+        self.assertEqual(submission.raw_earned_points, Decimal("7.00"))
+        self.assertEqual(submission.raw_max_points, Decimal("15.00"))
+        self.assertEqual(submission.target_max_score, Decimal("20.00"))
+        self.assertEqual(submission.final_score, Decimal("9.33"))
 
         self.client.force_login(self.educator)
         grade_resp = self.client.get(
@@ -530,7 +536,7 @@ class AttemptFlowTests(TestCase):
         self.assertContains(grade_resp, "bg-emerald-50/75")
         self.assertContains(grade_resp, "bg-red-50/75")
         self.assertContains(grade_resp, "Calificación manual")
-        self.assertContains(grade_resp, 'value="7,00"')
+        self.assertContains(grade_resp, 'value="9,33"')
 
     def test_all_objective_types_populate_grade_and_short_answer_adds_cleanly(self):
         # self.question is SHORT_ANSWER (manual, 10.00 pts -> resize to 5.00 pts for 20-pt exam)
@@ -660,8 +666,8 @@ class AttemptFlowTests(TestCase):
             f"{reverse('assessments:educator_dashboard')}?view=evaluations"
         )
         self.assertEqual(dash_page.status_code, 200)
-        self.assertContains(dash_page, 'data-auto-earned="13.0"')
-        self.assertContains(dash_page, f'data-question-id="{self.question.pk}"')
+        self.assertContains(dash_page, f'href="{grade_url}"')
+        self.assertNotContains(dash_page, 'id="eval-subview-grading"')
 
         # 1) Educator awards 3.50 pts to the short-answer question on submission_grade
         post_grade = self.client.post(
@@ -669,7 +675,7 @@ class AttemptFlowTests(TestCase):
             {
                 f"manual_score_{self.question.pk}": "3.50",
                 "final_score": "16.50",
-                "feedback": "Buen análisis.",
+                "feedback": "Buen análisis",
             },
         )
         self.assertEqual(post_grade.status_code, 302)
@@ -690,7 +696,7 @@ class AttemptFlowTests(TestCase):
             grade_url,
             {
                 f"manual_score_{self.question.pk}": "4.25",
-                "feedback": "Revisión actualizada.",
+                "feedback": "Revisión actualizada",
             },
         )
         self.assertEqual(edit_grade.status_code, 302)

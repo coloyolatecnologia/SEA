@@ -25,19 +25,19 @@
             </div>
         </div>
     {% elif media.render_mode == "iframe" %}
-        <div class="question-media-frame">
+        <div class="question-media-frame{% if media.is_pdf %} is-pdf{% endif %}">
             <iframe
                 class="question-media-iframe"
                 src="{{ media.embed_url }}"
                 title="{{ media.title|default:'Material de apoyo' }}"
-                loading="lazy"
+                loading="{% if media.is_pdf %}eager{% else %}lazy{% endif %}"
                 referrerpolicy="strict-origin-when-cross-origin"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowfullscreen
             ></iframe>
         </div>
         <div class="question-media-open-row">
-            <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">Abrir {{ media.get_media_type_display }} en nueva pestaña</a>
+            <a class="question-media-link" href="{{ media.open_url }}" target="_blank" rel="noopener">{% if media.is_pdf %}Abrir PDF en nueva pestaña{% else %}Abrir {{ media.get_media_type_display }} en nueva pestaña{% endif %}</a>
         </div>
     {% elif media.render_mode == "audio" %}
         <audio class="question-media-audio" controls preload="metadata" src="{{ media.embed_url }}" data-student-media-playable>

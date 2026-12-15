@@ -1226,31 +1226,64 @@ img {
 .exam-layout {
     width: min(1180px, 100%);
     margin-inline: auto;
-    padding-bottom: 64px;
+    padding: 28px 20px 64px;
 }
 
 .exam-header {
-    margin-bottom: 26px;
+    margin-bottom: 28px;
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 24px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
     text-align: center;
 }
 
 .exam-header-copy {
+    width: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
+    gap: 14px;
+}
+
+.exam-header-top {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+}
+
+.exam-header .eyebrow {
+    margin-bottom: 0;
 }
 
 .exam-header .loyola-detail-quote {
     display: inline-block;
+    margin: 0;
     text-align: left;
 }
 
+.exam-title-frame {
+    width: 100%;
+    padding: clamp(20px, 3vw, 28px) clamp(22px, 4vw, 38px);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-small);
+    text-align: center;
+}
+
+.exam-header .exam-title-heading,
 .exam-header h1 {
-    margin-bottom: 5px;
+    margin: 0;
+    color: inherit;
+    font-family: var(--font-display);
+    font-size: clamp(2.15rem, 4.1vw, 3.35rem);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.14;
+    text-wrap: balance;
 }
 
 .exam-header p:last-child {
@@ -1317,8 +1350,17 @@ img {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 18px;
+    flex-wrap: wrap;
+    gap: 12px;
     margin-bottom: 16px;
+}
+
+.question-card-head-main {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    min-width: 0;
 }
 
 .question-number {
@@ -1331,15 +1373,21 @@ img {
     color: var(--accent-strong);
     font-family: var(--font-display);
     font-weight: 700;
+    flex-shrink: 0;
 }
 
 .points-pill {
-    padding: 3px 8px;
+    margin-left: auto;
+    padding: 4px 11px;
     border: 1px solid var(--line);
     border-radius: 999px;
+    background: var(--surface-alt);
     color: var(--muted);
-    font-size: 0.72rem;
+    font-size: 0.74rem;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .question-type-badge {
@@ -1355,10 +1403,12 @@ img {
 }
 
 .question-prompt {
-    margin-bottom: 20px;
-    color: var(--ink);
-    font-size: 1.06rem;
-    line-height: 1.65;
+    margin: 0 0 22px;
+    color: #18181b;
+    font-size: clamp(1.16rem, 1.75vw, 1.3rem);
+    font-weight: 700;
+    letter-spacing: -0.012em;
+    line-height: 1.5;
 }
 
 .choice-list {
@@ -1435,8 +1485,9 @@ img {
 
 .dragdrop-container {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 24px;
+    align-items: start;
 }
 
 .dragdrop-sources {
@@ -1456,6 +1507,9 @@ img {
     display: flex;
     align-items: center;
     gap: 10px;
+    width: 100%;
+    min-height: 54px;
+    box-sizing: border-box;
     padding: 12px 16px;
     background: #fff;
     border: 1px solid var(--line);
@@ -1465,7 +1519,7 @@ img {
     user-select: none;
 }
 
-.dragdrop-item:hover {
+.dragdrop-item:not(.placed):hover {
     box-shadow: var(--shadow-small);
     transform: translateY(-1px);
 }
@@ -1492,6 +1546,7 @@ img {
 
 .remove-item {
     margin-left: auto;
+    flex: 0 0 auto;
     width: 24px;
     height: 24px;
     display: flex;
@@ -1515,6 +1570,7 @@ img {
     background: var(--surface-alt);
     border-radius: 12px;
     padding: 12px;
+    min-width: 0;
 }
 
 .target-label {
@@ -1528,13 +1584,16 @@ img {
 }
 
 .target-dropzone {
-    min-height: 60px;
+    width: 100%;
+    min-height: 58px;
+    box-sizing: border-box;
     background: #fff;
     border: 2px dashed var(--line);
-    border-radius: 8px;
+    border-radius: 10px;
     display: flex;
-    align-items: center;
+    align-items: stretch;
     justify-content: center;
+    overflow: hidden;
     transition: border-color 150ms ease, background 150ms ease;
 }
 
@@ -1544,6 +1603,13 @@ img {
 }
 
 .drop-placeholder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    width: 100%;
+    text-align: center;
+    padding: 0.35rem 0.5rem;
     color: var(--muted);
     font-size: 0.85rem;
 }
@@ -1639,13 +1705,87 @@ img {
 
 .exam-sidebar {
     position: sticky;
-    top: 98px;
+    top: 24px;
     display: grid;
     gap: 14px;
 }
 
 .sidebar-card {
     padding: 24px;
+}
+
+.exam-sidebar-meta {
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    text-align: center;
+}
+
+.exam-sidebar-status-row {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 8px;
+}
+
+.exam-sidebar-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.exam-sidebar-course-details {
+    margin-bottom: 10px;
+}
+
+.exam-sidebar-subject {
+    margin: 0;
+    color: var(--ink);
+    font-size: 0.88rem;
+    font-weight: 800;
+    line-height: 1.3;
+}
+
+.exam-sidebar-meta-grid {
+    margin-top: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.exam-sidebar-meta-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-alt);
+    color: var(--ink);
+    font-size: 0.78rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.exam-sidebar-meta-item i {
+    color: var(--accent);
+    font-size: 0.72rem;
+}
+
+.exam-sidebar-meta-context {
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
 }
 
 .timer-block {
@@ -1755,12 +1895,52 @@ img {
     margin-inline: auto;
 }
 
-.completion-closing-notes {
-    margin-top: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    align-items: center;
+.completion-closing-note {
+    margin: 20px auto 0;
+    text-align: center;
+    line-height: 1.5;
+}
+
+.student-bottom-quote-bar {
+    margin-top: 28px;
+    padding-top: 10px;
+    text-align: center;
+}
+
+.exam-live-time-tracker {
+    transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.exam-live-time-tracker.is-warning {
+    border-color: rgba(180, 35, 24, 0.28);
+    background-color: rgba(180, 35, 24, 0.05);
+}
+
+.exam-live-time-tracker.is-expired {
+    border-color: #e4e4e7;
+    background-color: #f4f4f5;
+}
+
+html.dark-mode .exam-live-time-tracker {
+    background-color: rgba(39, 39, 42, 0.72);
+    border-color: rgba(82, 82, 91, 0.65);
+    color: #d4d4d8;
+}
+
+html.dark-mode .exam-live-time-tracker.is-warning {
+    border-color: rgba(248, 113, 113, 0.45);
+    background-color: rgba(180, 35, 24, 0.16);
+}
+
+.loyola-detail-quote.student-footer-quote {
+    display: inline-block;
+    margin: 0 auto;
+    padding-left: 0;
+    border-left: none;
+    font-size: 0.72rem;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    color: rgba(113, 113, 122, 0.72);
     text-align: center;
 }
 
@@ -2126,6 +2306,13 @@ img {
     overflow: hidden;
     background: #18181b;
 }
+.question-media-frame.is-pdf {
+    aspect-ratio: auto;
+    height: min(620px, 72vh);
+    min-height: 440px;
+    background: #f4f4f5;
+    border: 1px solid #e4e4e7;
+}
 .question-media-iframe {
     width: 100%;
     height: 100%;
@@ -2377,14 +2564,35 @@ html.dark-mode .loyola-confirm-btn-cancel {
     color: #f4f4f5;
 }
 
-/* Question Topic Title Inside Card */
-.question-topic-title {
-    margin: 0 0 0.85rem;
-    padding-bottom: 0.6rem;
+/* Section Banner First + Strong Question Hierarchy Inside Card */
+.question-section-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin: 0 0 0.95rem;
+    padding-bottom: 0.65rem;
     border-bottom: 1px solid var(--line);
-    font-size: 1.05rem;
+    text-align: left;
+}
+.question-section-kicker {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    font-size: 0.62rem;
     font-weight: 800;
-    color: #18181b;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+}
+.question-topic-title {
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #3f3f46;
     line-height: 1.35;
     text-align: left;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -2515,6 +2723,7 @@ html.dark-mode .loyola-confirm-btn-cancel {
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
+    min-width: 0;
     text-align: left;
 }
 .dragdrop-column-head {
@@ -2552,11 +2761,15 @@ html.dark-mode .loyola-confirm-btn-cancel {
     min-height: 180px;
 }
 .dragdrop-item-label {
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: 0.92rem;
     font-weight: 600;
     line-height: 1.4;
     color: #18181b;
     text-align: left;
+    overflow-wrap: break-word;
+    word-break: normal;
 }
 .dragdrop-item.selected {
     border-color: #b42318;
@@ -2565,10 +2778,18 @@ html.dark-mode .loyola-confirm-btn-cancel {
 }
 .dragdrop-item.placed {
     width: 100%;
+    min-height: 54px;
+    height: 100%;
+    flex: 1 1 100%;
+    margin: 0;
+    box-sizing: border-box;
     cursor: grab;
-    background: #ffffff;
-    border: 1.5px solid #14532d;
-    box-shadow: 0 2px 6px rgba(20, 83, 45, 0.14);
+    background: #f0fdf4;
+    border: 0;
+    border-radius: 8px;
+    padding: 12px 14px;
+    box-shadow: none;
+    transform: none !important;
 }
 .placed-check {
     color: #14532d;
@@ -2624,9 +2845,12 @@ html.dark-mode .loyola-confirm-btn-cancel {
     background: #fff7f6;
 }
 .target-dropzone.is-filled {
+    padding: 0;
     border-style: solid;
     border-color: #14532d;
-    background: #e9f0ec;
+    background: #f0fdf4;
+    align-items: stretch;
+    justify-content: stretch;
 }
 
 /* Redesigned Didactic Fill-in-the-Blank */
@@ -2769,9 +2993,8 @@ html.dark-mode .loyola-confirm-btn-cancel {
 
 /* Tactile Animations for Arrastrar y soltar & Rellenar espacios */
 @keyframes dragDropSettle {
-    0% { transform: scale(0.95); }
-    62% { transform: scale(1.035); }
-    100% { transform: scale(1); }
+    0% { opacity: 0.85; box-shadow: 0 0 0 3px rgba(20, 83, 45, 0.24); }
+    100% { opacity: 1; box-shadow: 0 0 0 0 rgba(20, 83, 45, 0); }
 }
 @keyframes checkBadgePop {
     0% { transform: scale(0.4) rotate(-18deg); opacity: 0; }
@@ -3031,4 +3254,191 @@ html.dark-mode .loyola-page-loader {
     border-left: 2px solid rgba(180, 35, 24, 0.38);
     padding-left: 0.65rem;
     line-height: 1.45;
+}
+
+/* Smooth auto-dismiss transition for status banners & notifications */
+.alert {
+    transition: opacity 260ms ease, transform 260ms ease;
+}
+.loyola-alert-dismissing {
+    opacity: 0 !important;
+    transform: translateY(-4px) !important;
+    pointer-events: none !important;
+}
+
+/* Remove native browser number spinners on question points inputs */
+input[type="number"][data-points]::-webkit-outer-spin-button,
+input[type="number"][data-points]::-webkit-inner-spin-button,
+input[type="number"][name$="-max_points"]::-webkit-outer-spin-button,
+input[type="number"][name$="-max_points"]::-webkit-inner-spin-button,
+input[type="number"][name="max_points"]::-webkit-outer-spin-button,
+input[type="number"][name="max_points"]::-webkit-inner-spin-button,
+.no-number-spinner::-webkit-outer-spin-button,
+.no-number-spinner::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+input[type="number"][data-points],
+input[type="number"][name$="-max_points"],
+input[type="number"][name="max_points"],
+.no-number-spinner {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+/* Distinct green outline for the active student card in Grading view */
+.grading-submission-row.grading-row-selected,
+.grading-submission-row[data-selected-student="true"],
+a.grading-row-selected[data-selected-student="true"] {
+    border: 2px solid #16a34a !important;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.24);
+    background-color: #f0fdf4 !important;
+}
+
+/* Lock PUNTOS: pill layout so score validation warnings never shift it horizontally */
+.grading-score-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.grading-score-pill .grading-score-input {
+    box-sizing: border-box;
+    flex-shrink: 0;
+}
+
+.grading-score-pill .grading-score-input.is-invalid {
+    border-color: #f87171 !important;
+    box-shadow: inset 0 0 0 1px #f87171;
+}
+
+/* Red borderless animated Papelera (Trash / Rubbish Bin) graphic component */
+@keyframes loyolaTrashWiggle {
+    0%, 100% { transform: rotate(0deg); }
+    25% { transform: rotate(-7deg); }
+    58% { transform: rotate(6deg); }
+    82% { transform: rotate(-2.5deg); }
+}
+
+.animated-trash-bin {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 8px;
+    border: 0 !important;
+    outline: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: #b42318;
+    cursor: pointer;
+    transition: color 180ms ease, transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animated-trash-bin:hover {
+    color: #991b1b;
+    transform: translateY(-2px) scale(1.04);
+}
+
+.animated-trash-bin:focus-visible {
+    color: #991b1b;
+    border-radius: 10px;
+    box-shadow: 0 0 0 2px rgba(180, 35, 24, 0.35) !important;
+}
+
+.animated-trash-bin.is-active {
+    color: #991b1b;
+}
+
+.animated-trash-bin.is-active::after {
+    content: "";
+    width: 18px;
+    height: 2.5px;
+    border-radius: 999px;
+    background: #b42318;
+    margin-top: 1px;
+}
+
+.animated-trash-bin-graphic {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+}
+
+.trash-bin-svg {
+    width: 32px;
+    height: 32px;
+    overflow: visible;
+    color: #b42318;
+    filter: drop-shadow(0 2px 4px rgba(180, 35, 24, 0.16));
+    transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 180ms ease;
+}
+
+.animated-trash-bin:hover .trash-bin-svg,
+.animated-trash-bin.is-active .trash-bin-svg {
+    color: #991b1b;
+    filter: drop-shadow(0 4px 8px rgba(180, 35, 24, 0.28));
+}
+
+.trash-bin-lid {
+    transform-origin: 9px 9.5px;
+    transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animated-trash-bin:hover .trash-bin-lid,
+.animated-trash-bin:focus-visible .trash-bin-lid {
+    transform: rotate(-30deg) translate(-1px, -3.5px);
+}
+
+.animated-trash-bin.is-active .trash-bin-lid {
+    transform: rotate(-22deg) translate(-0.5px, -2.5px);
+}
+
+.animated-trash-bin:hover .trash-bin-svg,
+.animated-trash-bin:focus-visible .trash-bin-svg {
+    animation: loyolaTrashWiggle 460ms ease-in-out;
+}
+
+.animated-trash-bin-label {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    color: inherit;
+}
+
+.animated-trash-bin-badge {
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: #b42318;
+    color: #ffffff;
+    border: 2px solid #ffffff;
+    font-size: 0.625rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    box-shadow: 0 2px 6px rgba(180, 35, 24, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animated-trash-bin,
+    .trash-bin-svg,
+    .trash-bin-lid {
+        animation: none !important;
+        transition: none !important;
+    }
 }

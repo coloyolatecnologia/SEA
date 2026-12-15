@@ -1,0 +1,3053 @@
+{
+  "educators": [
+    {
+      "email": "germandamas@gmail.com",
+      "first_name": "German",
+      "last_name": "Damas",
+      "role": "educator",
+      "subjects": [
+        "ITP"
+      ],
+      "academic_groups": [
+        {
+          "level": "Educación Secundaria",
+          "grade": "4to Año",
+          "section": "A"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "4to Año",
+          "section": "B"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "4to Año",
+          "section": "C"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "5to Año",
+          "section": "A"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "5to Año",
+          "section": "B"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "5to Año",
+          "section": "C"
+        }
+      ]
+    },
+    {
+      "email": "mariarodriguezloyola@gmail.com",
+      "first_name": "Maria",
+      "last_name": "Rodriguez",
+      "role": "educator",
+      "subjects": [
+        "Inglés"
+      ],
+      "academic_groups": [
+        {
+          "level": "Educación Secundaria",
+          "grade": "1er Año",
+          "section": "B"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "1er Año",
+          "section": "C"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "2do Año",
+          "section": "A"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "3er Año",
+          "section": "B"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "3er Año",
+          "section": "C"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "4to Año",
+          "section": "A"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "4to Año",
+          "section": "B"
+        },
+        {
+          "level": "Educación Secundaria",
+          "grade": "5to Año",
+          "section": "A"
+        }
+      ]
+    }
+  ],
+  "exams": [
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Bases de la ITP en Venezuela",
+      "subject": "ITP",
+      "grade": "4to Año",
+      "section": "A",
+      "state": "deployed",
+      "is_manually_locked": false,
+      "allow_late_submissions": false,
+      "duration_minutes": 50,
+      "max_score": "20.00",
+      "start_window": "2026-12-02T16:48:34.869149+00:00",
+      "end_window": "2026-12-02T19:48:34.869165+00:00",
+      "deployed_at": "2026-12-02T15:50:01.616227+00:00",
+      "sections": [
+        {
+          "title": "1.Innovación Tecnológica Productiva para la Vida Diaria",
+          "description": "",
+          "order_index": 1
+        },
+        {
+          "title": "2.Creatividad, Prototipado y Soluciones Colectivas",
+          "description": "",
+          "order_index": 2
+        },
+        {
+          "title": "3. Conceptos Clave y Lenguaje de la Innovación",
+          "description": "",
+          "order_index": 3
+        },
+        {
+          "title": "4. Pensamiento Crítico y Análisis de Procesos",
+          "description": "",
+          "order_index": 4
+        },
+        {
+          "title": "5. Etapas del Flujo Productivo y Diseño",
+          "description": "",
+          "order_index": 5
+        },
+        {
+          "title": "6. Mitos y Realidades sobre Tecnología y Producción",
+          "description": "",
+          "order_index": 6
+        },
+        {
+          "title": "7. Conexiones entre Saberes, Entorno y Sostenibilidad7. Conexiones entre Saberes, Entorno y Sostenibilidad",
+          "description": "",
+          "order_index": 7
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "1.¿Cuál de las siguientes situaciones refleja mejor la aplicación de la innovación tecnológica productiva en el hogar o la comunidad?",
+          "max_points": "2.00",
+          "order_index": 1,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Reutilizar aguas grises mediante un filtro casero sencillo para el riego de plantas"
+              },
+              {
+                "key": "B",
+                "text": "Comprar equipos electrónicos importados sin revisar su consumo energético"
+              },
+              {
+                "key": "C",
+                "text": "Almacenar herramientas metálicas a la intemperie sin ningún tipo de protección"
+              },
+              {
+                "key": "D",
+                "text": "Descartar materiales reciclables junto con los desechos orgánicos sin clasificar"
+              }
+            ]
+          }
+        },
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "2.Al evaluar un nuevo utensilio o dispositivo de uso cotidiano desde la perspectiva de la innovación productiva, ¿qué aspecto resulta clave considerar primero?",
+          "max_points": "2.00",
+          "order_index": 2,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Si resuelve una necesidad práctica usando recursos accesibles de forma segura."
+              },
+              {
+                "key": "B",
+                "text": "Si incluye luces decorativas o funciones que nadie utiliza en la rutina diaria"
+              },
+              {
+                "key": "C",
+                "text": "Si requiere piezas exclusivas que no se consiguen en el entorno local"
+              },
+              {
+                "key": "D",
+                "text": "Si aumenta el tiempo necesario para completar una tarea doméstica simple"
+              }
+            ]
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "3.Cuáles de las siguientes acciones forman parte de un proceso ordenado para desarrollar una idea innovadora orientada a la producción?",
+          "max_points": "3.50",
+          "order_index": 3,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Identificar un problema concreto y observar cómo se resuelve actualmente"
+              },
+              {
+                "key": "B",
+                "text": "Construir un prototipo sencillo y probarlo con posibles usuarios"
+              },
+              {
+                "key": "C",
+                "text": "Ignorar las limitaciones de materiales y presupuesto desde el inicio"
+              },
+              {
+                "key": "D",
+                "text": "Ajustar el diseño a partir de las fallas detectadas durante las pruebas"
+              }
+            ],
+            "correct_keys": [
+              "A",
+              "B",
+              "D"
+            ]
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "4.En el contexto escolar y comunitario venezolano, ¿qué ventajas ofrece trabajar con materiales locales o recuperados al diseñar un proyecto productivo?",
+          "max_points": "3.50",
+          "order_index": 4,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Reduce los costos iniciales de experimentación y fabricación"
+              },
+              {
+                "key": "B",
+                "text": "Facilita el aprendizaje práctico sobre transformación de recursos cercanos"
+              },
+              {
+                "key": "C",
+                "text": "Elimina la necesidad de medir, planificar o probar el funcionamiento"
+              },
+              {
+                "key": "D",
+                "text": "Fomenta soluciones adaptadas a las condiciones reales del entorno"
+              }
+            ],
+            "correct_keys": [
+              "A",
+              "B",
+              "D"
+            ]
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "short_answer",
+          "prompt_content": "5.Un __________ es un modelo inicial o versión preliminar de un producto o proceso que permite comprobar su __________ antes de producirlo a mayor escala.",
+          "max_points": "4.00",
+          "order_index": 5,
+          "correct_answer_payload": {
+            "answer": "prototipo / viabilidad",
+            "options": [
+              {
+                "text": "prototipo / viabilidad",
+                "correct": true
+              },
+              {
+                "text": "catálogo / publicidad",
+                "correct": false
+              },
+              {
+                "text": "almacén / garantía",
+                "correct": false
+              },
+              {
+                "text": "envase / factura",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "short_answer",
+          "prompt_content": "6.La __________ productiva busca transformar recursos y saberes en soluciones útiles y __________, generando valor económico, social o ambiental.",
+          "max_points": "4.00",
+          "order_index": 6,
+          "correct_answer_payload": {
+            "answer": "innovación / sostenibles",
+            "options": [
+              {
+                "text": "innovación / sostenibles",
+                "correct": true
+              },
+              {
+                "text": "improvisación / desechables",
+                "correct": false
+              },
+              {
+                "text": "rutina / costosas",
+                "correct": false
+              },
+              {
+                "text": "demora / aisladas",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Observa ambas imágenes: el filtro de agua por capas y el soporte plegable. Compara qué tipo de necesidad resuelve cada prototipo y explica qué aspectos prácticos o pruebas debes verificar en cada uno antes de darlos por válidos.",
+          "max_points": "5.00",
+          "order_index": 7,
+          "correct_answer_payload": {
+            "answer": "Compara ambos prototipos: el filtro de agua por capas cumple una función de filtración/tratamiento (donde importa el orden y contención de las capas y la prueba de flujo/calidad), mientras que el soporte plegable cumple una función de sostén/organización (donde importa la estabilidad, el equilibrio y la adaptación a distintas posiciones). Antes de usarlos en la práctica, se debe comprobar mediante pruebas que ambos funcionen de forma segura, estable y efectiva.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Tomando en cuenta ambos prototipos mostrados, elige uno y propón una mejora concreta en su diseño o en los materiales utilizados para hacerlo más duradero o práctico. Explica brevemente qué efecto esperas lograr con ese cambio.",
+          "max_points": "5.00",
+          "order_index": 8,
+          "correct_answer_payload": {
+            "answer": "Mencionar un prototipo (filtro por capas o soporte plegable), proponer una modificación viable (por ejemplo, reforzar el soporte o ajustar el orden/contención de las capas) y explicar el resultado esperado (mayor estabilidad, mejor rendimiento o menor desgaste).",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "essay",
+          "prompt_content": "8.Relaciona cada etapa del desarrollo de un proyecto productivo con su propósito principal.",
+          "max_points": "4.50",
+          "order_index": 9,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Diagnóstico de necesidad",
+                "right": "Detectar el problema o carencia real que se desea atender"
+              },
+              {
+                "left": "Diseño y planificación",
+                "right": "Definir materiales, pasos, tiempos y medidas de seguridad"
+              },
+              {
+                "left": "Validación y mejora",
+                "right": "Evaluar resultados prácticos y corregir puntos débiles"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "essay",
+          "prompt_content": "9.Relaciona cada recurso del taller o proyecto con la función que cumple durante la producción.",
+          "max_points": "4.50",
+          "order_index": 10,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Materia prima / insumo",
+                "right": "Elemento base que se transforma para obtener el producto"
+              },
+              {
+                "left": "Herramienta o equipo → Instrumento utilizado para medir, cortar, unir o ensamblar",
+                "right": "Instrumento utilizado para medir, cortar, unir o ensamblar"
+              },
+              {
+                "left": "Registro de pruebas",
+                "right": "Anotación de mediciones, observaciones y cambios realizados"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "true_false",
+          "prompt_content": "10.Innovar tecnológicamente siempre exige contar con maquinaria de última generación o software costoso.",
+          "max_points": "3.00",
+          "order_index": 11,
+          "correct_answer_payload": {
+            "answer": "false",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "true_false",
+          "prompt_content": "11.Documentar los cambios realizados en un prototipo ayuda a repetir el proceso y a evitar cometer los mismos errores",
+          "max_points": "3.00",
+          "order_index": 12,
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "essay",
+          "prompt_content": "12.Empareja cada enfoque de trabajo con la situación que mejor lo representa en ITP.",
+          "max_points": "5.00",
+          "order_index": 13,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Uso responsable de recursos",
+                "right": "Aprovechar sobrantes o insumos locales minimizando desperdicios"
+              },
+              {
+                "left": "Seguridad en el trabajo",
+                "right": "Usar protección adecuada y mantener el área ordenada al operar herramientas"
+              },
+              {
+                "left": "Enfoque comunitario",
+                "right": "Orientar el proyecto a resolver una necesidad compartida del entorno"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "essay",
+          "prompt_content": "13.Empareja cada tipo de obstáculo en un proyecto innovador con una forma práctica de abordarlo.",
+          "max_points": "5.00",
+          "order_index": 14,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Falta de un componente específico",
+                "right": "Buscar un material equivalente o rediseñar la pieza"
+              },
+              {
+                "left": "Funcionamiento inestable en pruebas",
+                "right": "Revisar uniones, ajustes o tolerancias paso a paso"
+              },
+              {
+                "left": "Tiempo limitado de ejecución",
+                "right": "Priorizar las funciones esenciales del prototipo antes de añadir extras"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "image",
+          "title": "Diagrama de un filtro de agua en botella por capas. Fuente: H2O Distributors",
+          "url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTefgciI1mMg-5Ak6xEVekDJ04lR4Yj8rh9EBx7AUrzzdxXvnqCb2KUIpCC&s=10",
+          "file_name": "",
+          "order_index": 1,
+          "section_order": 4,
+          "question_order": null
+        },
+        {
+          "media_type": "image",
+          "title": "Prototipo de soporte plegable en dos orientaciones. Fuente: Instructables",
+          "url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTSGr6U0KQmkOc18j8Zx6Ri0XSiT9lcNW4QlSXDu1Usyer62qFmFZW9y1LA&s=10",
+          "file_name": "",
+          "order_index": 2,
+          "section_order": 4,
+          "question_order": null
+        }
+      ],
+      "submissions": [
+        {
+          "student": {
+            "id_number": "10004002",
+            "first_name": "Luis",
+            "last_name": "Mendoza",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "graded",
+          "is_late": false,
+          "started_at": "2026-12-02T17:53:03.015836+00:00",
+          "submitted_at": "2026-12-02T17:55:29.913364+00:00",
+          "final_score": "9.00",
+          "raw_earned_points": "9.00",
+          "raw_max_points": "54.00",
+          "target_max_score": "20.00",
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 3,
+              "student_response_payload": {
+                "value": "C"
+              }
+            },
+            {
+              "question_order": 4,
+              "student_response_payload": {
+                "value": "B"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "no se"
+              }
+            },
+            {
+              "question_order": 6,
+              "student_response_payload": {
+                "value": "hola"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "",
+                "manual_score": "5.00"
+              }
+            },
+            {
+              "question_order": 8,
+              "student_response_payload": {
+                "value": "",
+                "manual_score": "0.00"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Evaluación Integral de Innovación Tecnológica Productiva",
+      "subject": "ITP",
+      "grade": "4to Año",
+      "section": "A",
+      "state": "deployed",
+      "is_manually_locked": false,
+      "allow_late_submissions": false,
+      "duration_minutes": 45,
+      "max_score": "20.00",
+      "start_window": "2026-12-03T00:00:00+00:00",
+      "end_window": "2026-12-10T00:00:00+00:00",
+      "deployed_at": "2026-12-03T14:47:29.193379+00:00",
+      "sections": [
+        {
+          "title": "1.Fundamentos de la Innovación en el Entorno Local",
+          "description": "",
+          "order_index": 1
+        },
+        {
+          "title": "2. Análisis Visual de Prototipos y Soluciones Prácticas",
+          "description": "",
+          "order_index": 2
+        },
+        {
+          "title": "3. Fases del Desarrollo de un Proyecto Productivo",
+          "description": "",
+          "order_index": 3
+        },
+        {
+          "title": "4. Conceptos Esenciales de Producción Sostenible",
+          "description": "",
+          "order_index": 4
+        },
+        {
+          "title": "5. Estrategias de Mejora y Optimización de Procesos",
+          "description": "",
+          "order_index": 5
+        },
+        {
+          "title": "6. Herramientas, Insumos y Resultados en el Taller",
+          "description": "",
+          "order_index": 6
+        },
+        {
+          "title": "7. Criterios Técnicos sobre Tecnología y Viabilidad",
+          "description": "",
+          "order_index": 7
+        },
+        {
+          "title": "8. Aplicación Comunitaria y Resolución de Problemas",
+          "description": "",
+          "order_index": 8
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "1.¿Qué característica distingue principalmente a una innovación tecnológica productiva frente a una simple compra de equipos nuevos?",
+          "max_points": "5.00",
+          "order_index": 1,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Transforma procesos o recursos disponibles para resolver un problema real y generar valor práctico"
+              },
+              {
+                "key": "B",
+                "text": "Consiste únicamente en adquirir dispositivos importados de última generación sin adaptar su uso"
+              },
+              {
+                "key": "C",
+                "text": "Requiere reemplazar por completo el trabajo humano en cualquier actividad comunitaria"
+              },
+              {
+                "key": "D",
+                "text": "Se enfoca exclusivamente en el diseño estético sin evaluar su utilidad ni costo"
+              }
+            ]
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "short_answer",
+          "prompt_content": "2.Analiza el diagrama del sistema de riego por goteo. Identifica cuál es el componente crítico para controlar el flujo de agua y explica qué ajuste realizarías en el prototipo si el agua goteara demasiado rápido sobre la planta",
+          "max_points": "5.00",
+          "order_index": 2,
+          "correct_answer_payload": {
+            "answer": "Identificar el regulador o la válvula (a menudo la tapa perforada o el dispositivo de goteo) y sugerir una calibración física, como cerrar ligeramente la válvula o usar un orificio más pequeño en la tapa para disminuir la velocidad del flujo.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "essay",
+          "prompt_content": "3.Arrastra y relaciona cada fase de un proyecto de innovación productiva con la actividad principal que se ejecuta en ella.",
+          "max_points": "5.00",
+          "order_index": 3,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Identificación del problema",
+                "right": "Analizar una necesidad concreta del entorno o comunidad"
+              },
+              {
+                "left": "Diseño y prototipado",
+                "right": "Elaborar un modelo inicial con materiales accesibles para probar la idea"
+              },
+              {
+                "left": "Evaluación y mejora",
+                "right": "Medir el desempeño en pruebas reales y corregir fallas detectadas"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "5.La __________ tecnológica busca optimizar el uso de __________ locales para crear bienes o servicios útiles sin comprometer el equilibrio del entorno.",
+          "max_points": "5.00",
+          "order_index": 4,
+          "correct_answer_payload": {
+            "answer": "innovación / recursos",
+            "options": [
+              {
+                "text": "innovación / recursos",
+                "correct": true
+              },
+              {
+                "text": "improvisación / residuos",
+                "correct": false
+              },
+              {
+                "text": "obsolescencia / envases",
+                "correct": false
+              },
+              {
+                "text": "dependencia / importaciones",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "multiple_choice",
+          "prompt_content": "6.¿Cuáles de las siguientes prácticas contribuyen a mejorar la eficiencia y sostenibilidad de un proyecto productivo en una institución educativa?",
+          "max_points": "5.00",
+          "order_index": 5,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Reutilizar insumos o componentes recuperados en buen estado"
+              },
+              {
+                "key": "B",
+                "text": "Documentar los resultados y fallos obtenidos en cada prueba"
+              },
+              {
+                "key": "C",
+                "text": "Adaptar el diseño según las herramientas disponibles en el taller"
+              }
+            ],
+            "correct_keys": [
+              "A",
+              "B",
+              "C"
+            ]
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "essay",
+          "prompt_content": "7.Empareja cada elemento del proceso productivo con el ejemplo que mejor lo representa.",
+          "max_points": "5.00",
+          "order_index": 6,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Insumo recuperado",
+                "right": "Envases plásticos limpios reutilizados para fabricar un sistema de riego"
+              },
+              {
+                "left": "Control de calidad",
+                "right": "Verificar que las uniones soporten peso o presión sin deformarse"
+              },
+              {
+                "left": "Documentación técnica",
+                "right": "Manual breve con pasos de armado y recomendaciones de mantenimiento"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "true_false",
+          "prompt_content": "8.Un prototipo funcional debe evaluarse únicamente por su apariencia final, sin necesidad de probar su resistencia o consumo de recursos.",
+          "max_points": "5.00",
+          "order_index": 7,
+          "correct_answer_payload": {
+            "answer": "false",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 8,
+          "question_type": "short_answer",
+          "prompt_content": "Menciona un problema cotidiano de tu comunidad o institución que podría atenderse mediante un proyecto de Innovación Tecnológica Productiva y describe brevemente la solución que propondrías.",
+          "max_points": "5.00",
+          "order_index": 8,
+          "correct_answer_payload": {
+            "answer": "Plantear una necesidad real y acotada (por ejemplo, manejo de desechos, ahorro de agua, organización de espacios o apoyo energético) junto con una propuesta técnica viable, segura y acorde con los recursos locales.",
+            "ui_type": "short"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "image",
+          "title": "Diagram of a gravity-fed drip irrigation system using inverted plastic bottles..",
+          "url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQCFL2ecZZPf6GpZ3ZlLtpcn4dULNfs0nEEGqPZXtcTZKEe3UF3kzAFfzY&s=10",
+          "file_name": "",
+          "order_index": 1,
+          "section_order": 2,
+          "question_order": null
+        }
+      ],
+      "submissions": [
+        {
+          "student": {
+            "id_number": "10004002",
+            "first_name": "Luis",
+            "last_name": "Mendoza",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "graded",
+          "is_late": false,
+          "started_at": "2026-12-03T14:50:08.439973+00:00",
+          "submitted_at": "2026-12-03T14:51:27.111311+00:00",
+          "final_score": "20.00",
+          "raw_earned_points": "10.00",
+          "raw_max_points": "40.00",
+          "target_max_score": "20.00",
+          "feedback": "que inteligente",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "B"
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": "a mas b al cuadrado papa +++++%#$)\"&#$)(/"
+              }
+            },
+            {
+              "question_order": 3,
+              "student_response_payload": {
+                "value": "no se chamo esto es uina ru¿rparkawpé123152436/%%//%($&8 "
+              }
+            },
+            {
+              "question_order": 4,
+              "student_response_payload": {
+                "value": "si no"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 6,
+              "student_response_payload": {
+                "value": "lorem ipsum nao"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "true"
+              }
+            },
+            {
+              "question_order": 8,
+              "student_response_payload": {
+                "value": "adadadadad"
+              }
+            }
+          ]
+        },
+        {
+          "student": {
+            "id_number": "10004001",
+            "first_name": "Ana",
+            "last_name": "Torres",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-03T14:50:40.965268+00:00",
+          "submitted_at": "2026-12-04T16:10:41.614136+00:00",
+          "final_score": "5.00",
+          "raw_earned_points": "10.00",
+          "raw_max_points": "40.00",
+          "target_max_score": "20.00",
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": "no se bro"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "false"
+              }
+            }
+          ]
+        },
+        {
+          "student": {
+            "id_number": "25001199",
+            "first_name": "Emilio",
+            "last_name": "Blanco Cruz",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-08T14:35:16.462621+00:00",
+          "submitted_at": "2026-12-08T14:52:02.577164+00:00",
+          "final_score": "7.50",
+          "raw_earned_points": "15.00",
+          "raw_max_points": "40.00",
+          "target_max_score": "20.00",
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": "heavy shit"
+              }
+            },
+            {
+              "question_order": 3,
+              "student_response_payload": {
+                "value": "tititi"
+              }
+            },
+            {
+              "question_order": 4,
+              "student_response_payload": {
+                "value": "innovación recursos"
+              }
+            },
+            {
+              "question_order": 6,
+              "student_response_payload": {
+                "value": "ababab"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "false"
+              }
+            },
+            {
+              "question_order": 8,
+              "student_response_payload": {
+                "value": "ni idea"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "creator_email": "mariarodriguezloyola@gmail.com",
+      "title": "Everyday Communication & Reading Comprehension Assessment",
+      "subject": "Inglés",
+      "grade": "4to Año",
+      "section": "A",
+      "state": "deployed",
+      "is_manually_locked": false,
+      "allow_late_submissions": false,
+      "duration_minutes": 50,
+      "max_score": "20.00",
+      "start_window": "2026-12-04T00:00:00+00:00",
+      "end_window": "2026-12-11T00:00:00+00:00",
+      "deployed_at": "2026-12-04T14:08:32.690515+00:00",
+      "sections": [
+        {
+          "title": "1.Everyday Routines and Simple Present",
+          "description": "",
+          "order_index": 1
+        },
+        {
+          "title": "2. Classroom & Workplace Expressions",
+          "description": "",
+          "order_index": 2
+        },
+        {
+          "title": "3. Grammar Rules & Sentence Structure",
+          "description": "",
+          "order_index": 3
+        },
+        {
+          "title": "4. Short Written Response — Personal Experience",
+          "description": "",
+          "order_index": 4
+        },
+        {
+          "title": "5. Prepositions and Time Markers",
+          "description": "",
+          "order_index": 5
+        },
+        {
+          "title": "6. Vocabulary & Definitions Matching",
+          "description": "",
+          "order_index": 6
+        },
+        {
+          "title": "7. Sentence Building & Word Order",
+          "description": "",
+          "order_index": 7
+        },
+        {
+          "title": "8. Visual Context & Short Answer",
+          "description": "",
+          "order_index": 8
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "1.Choose the sentence that correctly completes the statement: \"Maria usually ______ coffee before starting her morning classes.\"",
+          "max_points": "2.00",
+          "order_index": 1,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "drinks"
+              },
+              {
+                "key": "B",
+                "text": "drink"
+              },
+              {
+                "key": "C",
+                "text": "drinking"
+              },
+              {
+                "key": "D",
+                "text": "is drink"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "2.Which of the following phrases are polite and natural ways to ask for clarification in English?",
+          "max_points": "2.00",
+          "order_index": 2,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "\"Could you repeat that last part, please?\""
+              },
+              {
+                "key": "B",
+                "text": "\"What do you mean by that?\""
+              },
+              {
+                "key": "C",
+                "text": "\"Tell me right now or else.\""
+              },
+              {
+                "key": "D",
+                "text": "\"Sorry to interrupt, but could you clarify what you mean?\""
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "B",
+              "D"
+            ]
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "true_false",
+          "prompt_content": "3.In English, countable singular nouns like \"book\" or \"student\" normally require a determiner (such as a, an, or the) or possessive when used in standard sentences.",
+          "max_points": "3.00",
+          "order_index": 3,
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "4.Write two or three sentences in English describing a skill you want to improve this year and why it matters to you.",
+          "max_points": "3.50",
+          "order_index": 4,
+          "correct_answer_payload": {
+            "answer": "ny clear, coherent response in English (2–3 sentences) that names a target skill (e.g., speaking fluency, coding, time management) and gives a logical reason why it is important, using reasonably accurate grammar and vocabulary.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "short_answer",
+          "prompt_content": "5.Complete the sentence: \"Our team meeting is scheduled ______ Friday morning ______ 9:00 a.m.\"",
+          "max_points": "3.50",
+          "order_index": 5,
+          "correct_answer_payload": {
+            "answer": "on / at",
+            "options": [
+              {
+                "text": "on / at",
+                "correct": true
+              },
+              {
+                "text": "in / on",
+                "correct": false
+              },
+              {
+                "text": "at / in",
+                "correct": false
+              },
+              {
+                "text": "on / in",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "essay",
+          "prompt_content": "Match each English word in Column A with its closest meaning or definition in Column B.",
+          "max_points": "2.00",
+          "order_index": 6,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Reliable",
+                "right": "Consistently dependable and trustworthy"
+              },
+              {
+                "left": "Improve",
+                "right": "To make something better in quality or performance"
+              },
+              {
+                "left": "Schedule",
+                "right": "A plan or list of times for tasks or events"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "essay",
+          "prompt_content": "Match each scrambled word group in Column A with the grammatically correct English sentence in Column B.",
+          "max_points": "2.00",
+          "order_index": 7,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "always / checks / he / his / messages",
+                "right": "He always checks his messages."
+              },
+              {
+                "left": "yesterday / we / the / finished / project",
+                "right": "We finished the project yesterday."
+              },
+              {
+                "left": "can / tomorrow / they / join / us",
+                "right": "They can join us tomorrow."
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 8,
+          "question_type": "short_answer",
+          "prompt_content": "8.Look at the attached image/resource showing a daily schedule, notice, or workplace/classroom scene. Write a brief response in English explaining what is happening in the visual and one detail that stands out to you.",
+          "max_points": "2.00",
+          "order_index": 8,
+          "correct_answer_payload": {
+            "answer": "A concise, relevant English explanation that accurately describes the main action/context in the attached visual and highlights at least one specific detail from it.",
+            "ui_type": "short"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "image",
+          "title": "Desk Calendar",
+          "url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS1wVtGWiCLZvvXQgHoj7i8JVkisclP-3o_eA_OfVVGqRFdJt5ObwN7JYo&s=10",
+          "file_name": "",
+          "order_index": 1,
+          "section_order": 8,
+          "question_order": null
+        }
+      ],
+      "submissions": [
+        {
+          "student": {
+            "id_number": "10004001",
+            "first_name": "Ana",
+            "last_name": "Torres",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-04T14:19:11.484967+00:00",
+          "submitted_at": "2026-12-04T14:21:09.989006+00:00",
+          "final_score": "5.00",
+          "raw_earned_points": null,
+          "raw_max_points": null,
+          "target_max_score": null,
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": [
+                  "A"
+                ]
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": [
+                  "A"
+                ]
+              }
+            },
+            {
+              "question_order": 3,
+              "student_response_payload": {
+                "value": "true"
+              }
+            },
+            {
+              "question_order": 4,
+              "student_response_payload": {
+                "value": "adad$\"\"#%%#\"%#\"%"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "ada$!$\""
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "{\"None\":\"None\"}"
+              }
+            },
+            {
+              "question_order": 8,
+              "student_response_payload": {
+                "value": "dadada"
+              }
+            }
+          ]
+        },
+        {
+          "student": {
+            "id_number": "10001002",
+            "first_name": "Luis",
+            "last_name": "Mendoza",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-04T15:06:21.553136+00:00",
+          "submitted_at": "2026-12-04T15:08:54.109773+00:00",
+          "final_score": "14.50",
+          "raw_earned_points": null,
+          "raw_max_points": null,
+          "target_max_score": null,
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": [
+                  "A",
+                  "B",
+                  "D"
+                ]
+              }
+            },
+            {
+              "question_order": 3,
+              "student_response_payload": {
+                "value": "true"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "on at"
+              }
+            },
+            {
+              "question_order": 6,
+              "student_response_payload": {
+                "value": "{\"t1\":\"i1\",\"t2\":\"i2\",\"t3\":\"i3\"}"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "{\"a1\":\"b1\",\"a2\":\"b2\",\"a3\":\"b3\"}"
+              }
+            }
+          ]
+        },
+        {
+          "student": {
+            "id_number": "10001001",
+            "first_name": "Ana",
+            "last_name": "Torres",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-04T15:30:15.755316+00:00",
+          "submitted_at": "2026-12-04T15:33:06.691979+00:00",
+          "final_score": "10.50",
+          "raw_earned_points": null,
+          "raw_max_points": null,
+          "target_max_score": null,
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": [
+                  "A"
+                ]
+              }
+            },
+            {
+              "question_order": 3,
+              "student_response_payload": {
+                "value": "true"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "on at"
+              }
+            },
+            {
+              "question_order": 6,
+              "student_response_payload": {
+                "value": "{\"t1\":\"i1\",\"t2\":\"i2\",\"t3\":\"i3\"}"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "{\"a3\":\"b2\",\"a1\":\"b3\",\"a2\":\"b1\"}"
+              }
+            }
+          ]
+        },
+        {
+          "student": {
+            "id_number": "10004002",
+            "first_name": "Luis",
+            "last_name": "Mendoza",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-04T15:37:13.926322+00:00",
+          "submitted_at": "2026-12-04T15:38:36.945287+00:00",
+          "final_score": "5.00",
+          "raw_earned_points": null,
+          "raw_max_points": null,
+          "target_max_score": null,
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": [
+                  "B"
+                ]
+              }
+            },
+            {
+              "question_order": 3,
+              "student_response_payload": {
+                "value": "true"
+              }
+            },
+            {
+              "question_order": 4,
+              "student_response_payload": {
+                "value": "dadad324$\"#$\"#$\"#%#\"(/)\"!$%/432432432234324324     234324 #$$"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "at in"
+              }
+            },
+            {
+              "question_order": 6,
+              "student_response_payload": {
+                "value": "{\"t1\":\"i1\",\"t2\":\"i3\",\"t3\":\"i2\"}"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "{\"a1\":\"b3\",\"a2\":\"b1\",\"a3\":\"b2\"}"
+              }
+            },
+            {
+              "question_order": 8,
+              "student_response_payload": {
+                "value": "ADASDASDASDSADSADSADSADSADSAA"
+              }
+            }
+          ]
+        },
+        {
+          "student": {
+            "id_number": "10001005",
+            "first_name": "Valentina",
+            "last_name": "Cruz",
+            "grade": "4to Año",
+            "section": "C"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-04T18:24:32.224098+00:00",
+          "submitted_at": "2026-12-04T18:27:19.535740+00:00",
+          "final_score": "3.50",
+          "raw_earned_points": null,
+          "raw_max_points": null,
+          "target_max_score": null,
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "B"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "on at"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "ab"
+              }
+            }
+          ]
+        },
+        {
+          "student": {
+            "id_number": "10004006",
+            "first_name": "Javier",
+            "last_name": "Peña",
+            "grade": "5to Año",
+            "section": "B"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-04T18:28:15.850967+00:00",
+          "submitted_at": "2026-12-04T18:28:27.216487+00:00",
+          "final_score": "0.00",
+          "raw_earned_points": null,
+          "raw_max_points": null,
+          "target_max_score": null,
+          "feedback": "",
+          "answers": []
+        }
+      ]
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "introduccion a ITP",
+      "subject": "ITP",
+      "grade": "5to Año",
+      "section": "B",
+      "state": "closed",
+      "is_manually_locked": true,
+      "allow_late_submissions": false,
+      "duration_minutes": 45,
+      "max_score": "20.00",
+      "start_window": "2026-12-11T00:00:00+00:00",
+      "end_window": "2026-12-18T00:00:00+00:00",
+      "deployed_at": "2026-12-11T19:51:37.846869+00:00",
+      "sections": [
+        {
+          "title": "ITB — ITP en la Vida Cotidiana",
+          "description": "",
+          "order_index": 1
+        },
+        {
+          "title": "PDC — Proceso, Diseño y Ciclo Productivo",
+          "description": "",
+          "order_index": 2
+        },
+        {
+          "title": "VVF — Validación y Verdades Fundamentales",
+          "description": "",
+          "order_index": 3
+        },
+        {
+          "title": "CRT — Criterio y Respuesta Técnica",
+          "description": "",
+          "order_index": 4
+        },
+        {
+          "title": "EBC — Espacios y Bases Conceptuales",
+          "description": "",
+          "order_index": 5
+        },
+        {
+          "title": "EMP — Enlaces, Métodos y Prácticas",
+          "description": "",
+          "order_index": 6
+        },
+        {
+          "title": "MRQ — Multimedia, Recursos y Preguntas",
+          "description": "",
+          "order_index": 7
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Qué caracteriza principalmente a la innovación tecnológica productiva frente a la simple adquisición de un equipo?",
+          "max_points": "0.50",
+          "order_index": 1,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Transformar procesos, saberes o recursos para generar mayor valor práctico y utilidad real."
+              },
+              {
+                "key": "B",
+                "text": "Comprar tecnología nueva aunque no responda a ningún problema concreto del entorno."
+              },
+              {
+                "key": "C",
+                "text": "Reemplazar cualquier método tradicional sin evaluar costos ni mantenimiento."
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "En la etapa inicial de diseño de un producto o proceso, ¿cuál es el propósito principal de construir un prototipo?",
+          "max_points": "0.50",
+          "order_index": 2,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Validar su funcionamiento y viabilidad técnica antes de invertir en producción a mayor escala."
+              },
+              {
+                "key": "B",
+                "text": "Presentar un acabado comercial definitivo sin haber realizado pruebas previas."
+              },
+              {
+                "key": "C",
+                "text": "Evitar la documentación técnica del proyecto durante su desarrollo."
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Qué criterio resulta clave al seleccionar materiales locales para una solución tecnológica en el entorno escolar o comunitario?",
+          "max_points": "0.50",
+          "order_index": 3,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Disponibilidad, costo razonable, seguridad de uso y adecuación al problema real."
+              },
+              {
+                "key": "B",
+                "text": "Exclusivamente la apariencia estética sin considerar resistencia ni utilidad."
+              },
+              {
+                "key": "C",
+                "text": "Que sean piezas importadas difíciles de conseguir o sustituir."
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona las acciones que forman parte de un ciclo ordenado de innovación tecnológica productiva:",
+          "max_points": "0.50",
+          "order_index": 4,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Identificar una necesidad concreta del entorno."
+              },
+              {
+                "key": "B",
+                "text": "Diseñar alternativas viables y construir un modelo de prueba."
+              },
+              {
+                "key": "C",
+                "text": "Probar el prototipo y aplicar mejoras según los resultados obtenidos."
+              },
+              {
+                "key": "D",
+                "text": "Ignorar las limitaciones de materiales y presupuesto desde el inicio."
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "B",
+              "C"
+            ]
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Cuáles de los siguientes factores influyen directamente en la viabilidad de un proyecto tecnológico productivo?",
+          "max_points": "0.50",
+          "order_index": 5,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Disponibilidad de insumos, herramientas y recursos locales."
+              },
+              {
+                "key": "B",
+                "text": "Tiempo estimado de ejecución y costo de mantenimiento."
+              },
+              {
+                "key": "C",
+                "text": "Facilidad de operación y seguridad para quienes lo utilizan."
+              },
+              {
+                "key": "D",
+                "text": "El color del logotipo institucional del equipo de trabajo."
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "B",
+              "C"
+            ]
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Al documentar un proyecto de innovación, ¿qué elementos ayudan a evaluar su impacto práctico?",
+          "max_points": "0.50",
+          "order_index": 6,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Resultados medibles obtenidos durante las pruebas funcionales."
+              },
+              {
+                "key": "B",
+                "text": "Retroalimentación de los usuarios que probaron la solución."
+              },
+              {
+                "key": "C",
+                "text": "Propuestas de mejora iterativa para versiones posteriores."
+              },
+              {
+                "key": "D",
+                "text": "Suposiciones sin respaldo ni registro de observaciones."
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "B",
+              "C"
+            ]
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "true_false",
+          "prompt_content": "La validación de un prototipo consiste en comprobar si funciona en condiciones reales o simuladas antes de cerrarlo.",
+          "max_points": "1.00",
+          "order_index": 7,
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "true_false",
+          "prompt_content": "Una mejora tecnológica productiva siempre exige importar componentes costosos para ser válida.",
+          "max_points": "1.00",
+          "order_index": 8,
+          "correct_answer_payload": {
+            "answer": "false",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "true_false",
+          "prompt_content": "Registrar los errores detectados durante las pruebas ayuda a perfeccionar el diseño sin desperdiciar recursos.",
+          "max_points": "1.00",
+          "order_index": 9,
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Explica con tus propias palabras qué significa adaptar una solución tecnológica al contexto real de una comunidad.",
+          "max_points": "1.50",
+          "order_index": 10,
+          "correct_answer_payload": {
+            "answer": "Ajustar el diseño, los materiales y la operación a las condiciones, recursos y necesidades concretas del entorno donde se aplicará.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Menciona una medida básica de seguridad al trabajar con herramientas, conexiones o pruebas en un prototipo.",
+          "max_points": "1.50",
+          "order_index": 11,
+          "correct_answer_payload": {
+            "answer": "Verificar el estado de las herramientas y conexiones, mantener el área ordenada y aplicar normas básicas de prevención antes de energizar o probar el prototipo.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Indica qué cambio harías si un prototipo cumple su función pero resulta difícil de armar o mantener.",
+          "max_points": "1.50",
+          "order_index": 12,
+          "correct_answer_payload": {
+            "answer": "Simplificar piezas o uniones, facilitar el acceso a los componentes clave y documentar pasos claros de montaje y mantenimiento.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "short_answer",
+          "prompt_content": "Un __________ es una versión preliminar de un producto o sistema que permite comprobar su __________ antes de escalarlo.",
+          "max_points": "1.50",
+          "order_index": 13,
+          "correct_answer_payload": {
+            "answer": "prototipo",
+            "options": [
+              {
+                "text": "prototipo",
+                "correct": true
+              },
+              {
+                "text": "viabilidad",
+                "correct": true
+              },
+              {
+                "text": "presupuesto",
+                "correct": false
+              },
+              {
+                "text": "publicidad",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "short_answer",
+          "prompt_content": "La innovación __________ busca transformar ideas y recursos en soluciones útiles y __________, generando valor real.",
+          "max_points": "1.50",
+          "order_index": 14,
+          "correct_answer_payload": {
+            "answer": "productiva",
+            "options": [
+              {
+                "text": "productiva",
+                "correct": true
+              },
+              {
+                "text": "sostenibles",
+                "correct": true
+              },
+              {
+                "text": "improvisada",
+                "correct": false
+              },
+              {
+                "text": "descartables",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "essay",
+          "prompt_content": "Relaciona cada concepto con su función en el proyecto:",
+          "max_points": "1.50",
+          "order_index": 15,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Diagnóstico de necesidad",
+                "right": "Detectar el problema real que se desea resolver"
+              },
+              {
+                "left": "Prueba funcional",
+                "right": "Medir desempeño y detectar fallas del modelo"
+              },
+              {
+                "left": "Ajuste técnico",
+                "right": "Corregir defectos observados tras la validación"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "essay",
+          "prompt_content": "Relaciona cada componente metodológico con su rol:",
+          "max_points": "1.50",
+          "order_index": 16,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Especificación técnica",
+                "right": "Definir requisitos, medidas o condiciones esperadas"
+              },
+              {
+                "left": "Iteración",
+                "right": "Ajustar el diseño a partir de los resultados obtenidos"
+              },
+              {
+                "left": "Selección de insumos",
+                "right": "Elegir materiales disponibles, seguros y adecuados"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "true_false",
+          "prompt_content": "El recurso multimedia incorporado en esta sección sirve como apoyo visual o contextual para analizar cómo se aplican los principios de la innovación tecnológica productiva antes de responder o diseñar una solución.",
+          "max_points": "1.00",
+          "order_index": 17,
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "essay",
+          "prompt_content": "Relaciona cada etapa de análisis del recurso multimedia con su propósito correspondiente:",
+          "max_points": "1.00",
+          "order_index": 18,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Observación del recurso visual",
+                "right": "Identificar detalles, componentes o situaciones relevantes"
+              },
+              {
+                "left": "Diagnóstico de necesidad",
+                "right": "Detectar un problema práctico susceptible de mejora"
+              },
+              {
+                "left": "Propuesta técnica inicial",
+                "right": "Plantear una solución viable acorde a los recursos disponibles"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "multiple_choice",
+          "prompt_content": "A partir del recurso o escenario presentado en la sección Recursos y preguntas, ¿cuál es el primer paso más adecuado para abordar una mejora desde la innovación tecnológica productiva?",
+          "max_points": "0.50",
+          "order_index": 19,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Analizar el problema real, las condiciones del entorno y los recursos disponibles antes de construir."
+              },
+              {
+                "key": "B",
+                "text": "Comprar el componente más costoso sin verificar su utilidad práctica."
+              },
+              {
+                "key": "C",
+                "text": "Omitir las pruebas y dar por válida la primera idea sin revisión."
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona las acciones que permiten aprovechar correctamente un recurso multimedia o visual durante la evaluación de un proyecto tecnológico productivo:",
+          "max_points": "1.00",
+          "order_index": 20,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Contrastar lo observado en el recurso con criterios técnicos y de funcionalidad."
+              },
+              {
+                "key": "B",
+                "text": "Registrar observaciones concretas para fundamentar decisiones o mejoras."
+              },
+              {
+                "key": "C",
+                "text": "Relacionar la evidencia visual con el objetivo práctico de la actividad."
+              },
+              {
+                "key": "D",
+                "text": "Ignorar el contenido del recurso y responder sin analizar el contexto."
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "B",
+              "C"
+            ]
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "image",
+          "title": "WhatsApp Image 2026-12-04 at 10.21.05 AM",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 1,
+          "section_order": 7,
+          "question_order": null
+        }
+      ],
+      "submissions": []
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "ITP",
+      "subject": "ITP",
+      "grade": "4to Año",
+      "section": "B",
+      "state": "deployed",
+      "is_manually_locked": false,
+      "allow_late_submissions": true,
+      "duration_minutes": 45,
+      "max_score": "20.00",
+      "start_window": "2026-12-14T00:00:00+00:00",
+      "end_window": "2026-12-21T00:00:00+00:00",
+      "deployed_at": "2026-12-14T16:05:29.316497+00:00",
+      "sections": [
+        {
+          "title": "1. Fundamentos de Innovación Tecnológica Productiva",
+          "description": "",
+          "order_index": 1
+        },
+        {
+          "title": "2. Ciclo Productivo y Flujo de Trabajo",
+          "description": "",
+          "order_index": 2
+        },
+        {
+          "title": "3. Conceptos Esenciales de Diseño y Sostenibilidad",
+          "description": "",
+          "order_index": 3
+        },
+        {
+          "title": "4. Viabilidad y Mejora Continua",
+          "description": "",
+          "order_index": 4
+        },
+        {
+          "title": "5. Principios de Seguridad y Validación",
+          "description": "",
+          "order_index": 5
+        },
+        {
+          "title": "6. Herramientas y Métodos Aplicados",
+          "description": "",
+          "order_index": 6
+        },
+        {
+          "title": "7. Análisis Visual y Aplicación Práctica",
+          "description": "",
+          "order_index": 7
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Cuál es el propósito principal de la Innovación Tecnológica Productiva (ITP) en un entorno escolar o comunitario?",
+          "max_points": "1.50",
+          "order_index": 1,
+          "correct_answer_payload": {
+            "answer": "B",
+            "options": [
+              {
+                "key": "A",
+                "text": "Adquirir equipos modernos sin analizar las necesidades reales del entorno."
+              },
+              {
+                "key": "B",
+                "text": "Aplicar conocimientos, métodos y recursos técnicos para resolver problemas reales y generar valor útil."
+              },
+              {
+                "key": "C",
+                "text": "Sustituir cualquier trabajo manual aunque aumente los costos y residuos."
+              },
+              {
+                "key": "D",
+                "text": "Memorizar especificaciones técnicas sin probar soluciones en la práctica."
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Qué ventaja ofrece construir y probar un prototipo temprano antes de fabricar la versión final?",
+          "max_points": "1.50",
+          "order_index": 2,
+          "correct_answer_payload": {
+            "answer": "C",
+            "options": [
+              {
+                "key": "A",
+                "text": "Evita por completo la necesidad de documentar el proyecto."
+              },
+              {
+                "key": "B",
+                "text": "Garantiza que el diseño nunca requiera ajustes posteriores."
+              },
+              {
+                "key": "C",
+                "text": "Permite detectar fallas a bajo costo y mejorar el diseño con evidencia real."
+              },
+              {
+                "key": "D",
+                "text": "Elimina la participación de los usuarios durante la evaluación."
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "essay",
+          "prompt_content": "Arrastra cada etapa del proyecto de innovación tecnológica hacia el propósito que le corresponde:",
+          "max_points": "2.50",
+          "order_index": 3,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Diagnóstico",
+                "right": "Identificar la necesidad real y las restricciones del entorno"
+              },
+              {
+                "left": "Diseño",
+                "right": "Definir planos, materiales y pasos para construir la solución"
+              },
+              {
+                "left": "Prototipado",
+                "right": "Construir un modelo funcional inicial para ponerlo a prueba"
+              },
+              {
+                "left": "Validación",
+                "right": "Verificar el desempeño en uso real y recoger oportunidades de mejora"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "short_answer",
+          "prompt_content": "Un __________ funcional permite verificar el __________ de una idea antes de producirla a mayor escala.",
+          "max_points": "1.50",
+          "order_index": 4,
+          "correct_answer_payload": {
+            "answer": "prototipo / desempeño",
+            "options": [
+              {
+                "text": "prototipo / desempeño",
+                "correct": true
+              },
+              {
+                "text": "catálogo / precio",
+                "correct": false
+              },
+              {
+                "text": "informe / horario",
+                "correct": false
+              },
+              {
+                "text": "anuncio / volumen",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "short_answer",
+          "prompt_content": "La eficiencia __________ reduce desperdicios al aprovechar mejor los __________ disponibles en la comunidad.",
+          "max_points": "1.50",
+          "order_index": 5,
+          "correct_answer_payload": {
+            "answer": "productiva / recursos",
+            "options": [
+              {
+                "text": "productiva / recursos",
+                "correct": true
+              },
+              {
+                "text": "estética / colores",
+                "correct": false
+              },
+              {
+                "text": "burocrática / trámites",
+                "correct": false
+              },
+              {
+                "text": "publicitaria / logotipos",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona los criterios clave para evaluar la viabilidad de un proyecto tecnológico productivo:",
+          "max_points": "1.50",
+          "order_index": 6,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Disponibilidad y costo accesible de materiales e insumos locales."
+              },
+              {
+                "key": "B",
+                "text": "Facilidad de operación, reparación y mantenimiento a largo plazo."
+              },
+              {
+                "key": "C",
+                "text": "Complejidad innecesaria que dificulte su uso cotidiano."
+              },
+              {
+                "key": "D",
+                "text": "Seguridad para las personas y cuidado del ambiente."
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "B",
+              "D"
+            ]
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Qué buenas prácticas fortalecen el trabajo de taller durante el desarrollo de un prototipo?",
+          "max_points": "1.50",
+          "order_index": 7,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Registrar mediciones, cambios y resultados de cada prueba."
+              },
+              {
+                "key": "B",
+                "text": "Omitir las normas de seguridad para terminar más rápido."
+              },
+              {
+                "key": "C",
+                "text": "Probar el prototipo con usuarios reales y escuchar sus observaciones."
+              },
+              {
+                "key": "D",
+                "text": "Descartar cualquier ajuste aunque existan fallas evidentes."
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "C"
+            ]
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "true_false",
+          "prompt_content": "Detectar y corregir errores durante pruebas controladas reduce costos y riesgos antes de implementar una solución definitiva.",
+          "max_points": "1.00",
+          "order_index": 8,
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "true_false",
+          "prompt_content": "Una innovación tecnológica productiva solo es válida si requiere componentes importados de alto costo.",
+          "max_points": "1.00",
+          "order_index": 9,
+          "correct_answer_payload": {
+            "answer": "false",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada herramienta o práctica de ITP con la función que cumple en el proyecto:",
+          "max_points": "2.00",
+          "order_index": 10,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Bitácora técnica",
+                "right": "Documentar avances, fallas y mejoras por versión"
+              },
+              {
+                "left": "Presupuesto de insumos",
+                "right": "Estimar costos y controlar el uso de materiales"
+              },
+              {
+                "left": "Lista de verificación",
+                "right": "Comprobar requisitos de seguridad y calidad antes de probar"
+              },
+              {
+                "left": "Retroalimentación de usuarios",
+                "right": "Ajustar ergonomía y utilidad según la experiencia real"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "multiple_choice",
+          "prompt_content": "Con base en el material de apoyo y los principios de ITP, ¿qué criterio debes priorizar al revisar una propuesta antes de pasar a fabricación?",
+          "max_points": "2.00",
+          "order_index": 11,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Comprobar que cumple su función con seguridad, materiales viables y mantenimiento sencillo."
+              },
+              {
+                "key": "B",
+                "text": "Elegir el diseño más costoso sin verificar su utilidad."
+              },
+              {
+                "key": "C",
+                "text": "Evitar pruebas funcionales para ahorrar tiempo."
+              },
+              {
+                "key": "D",
+                "text": "Usar únicamente piezas imposibles de conseguir localmente."
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "short_answer",
+          "prompt_content": "Propón brevemente una mejora tecnológica productiva aplicable a un problema cotidiano de tu escuela o comunidad e indica cómo la validarías.",
+          "max_points": "2.50",
+          "order_index": 12,
+          "correct_answer_payload": {
+            "answer": "Identificar un problema concreto del entorno escolar o comunitario, describir una solución práctica con recursos accesibles y explicar una prueba sencilla para comprobar su funcionamiento y utilidad.",
+            "ui_type": "short"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "image",
+          "title": "Material visual de apoyo — Innovación Tecnológica Productiva",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 1,
+          "section_order": 7,
+          "question_order": null
+        }
+      ],
+      "submissions": [
+        {
+          "student": {
+            "id_number": "25001217",
+            "first_name": "Javier",
+            "last_name": "Aguilar Torres",
+            "grade": "4to Año",
+            "section": "B"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-14T16:06:19.679771+00:00",
+          "submitted_at": "2026-12-14T16:51:17.128708+00:00",
+          "final_score": "0.00",
+          "raw_earned_points": "0.00",
+          "raw_max_points": "20.00",
+          "target_max_score": "20.00",
+          "feedback": "",
+          "answers": []
+        }
+      ]
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Evaluación Integral de Tipos de Pregunta (ITP)",
+      "subject": "ITP",
+      "grade": "4to Año",
+      "section": "A",
+      "state": "draft",
+      "is_manually_locked": false,
+      "allow_late_submissions": false,
+      "duration_minutes": 60,
+      "max_score": "20.00",
+      "start_window": "2026-12-14T00:00:00+00:00",
+      "end_window": "2026-12-21T00:00:00+00:00",
+      "deployed_at": null,
+      "sections": [
+        {
+          "title": "Sección 1 · Selección simple",
+          "description": "",
+          "order_index": 1
+        },
+        {
+          "title": "Sección 2 · Selección múltiple",
+          "description": "",
+          "order_index": 2
+        },
+        {
+          "title": "Sección 3 · Verdadero / Falso",
+          "description": "",
+          "order_index": 3
+        },
+        {
+          "title": "Sección 4 · Respuesta corta",
+          "description": "",
+          "order_index": 4
+        },
+        {
+          "title": "Sección 5 · Rellenar espacios",
+          "description": "",
+          "order_index": 5
+        },
+        {
+          "title": "Sección 6 · Arrastrar y soltar",
+          "description": "",
+          "order_index": 6
+        },
+        {
+          "title": "Sección 7 · Emparejamiento",
+          "description": "",
+          "order_index": 7
+        },
+        {
+          "title": "Sección 8 · Multimedia",
+          "description": "",
+          "order_index": 8
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Cuál es la fase inicial recomendada en un proyecto de Innovación Tecnológica Productiva antes de diseñar un prototipo?",
+          "max_points": "2.50",
+          "order_index": 1,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Identificación y diagnóstico de la necesidad real del usuario"
+              },
+              {
+                "key": "B",
+                "text": "Publicación inmediata del producto final en redes sociales"
+              },
+              {
+                "key": "C",
+                "text": "Compra masiva de equipos sin presupuesto definido"
+              },
+              {
+                "key": "D",
+                "text": "Cierre administrativo del proyecto"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona todas las prácticas recomendadas al gestionar un proyecto tecnológico colaborativo:",
+          "max_points": "2.50",
+          "order_index": 2,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Definir objetivos claros y entregables medibles"
+              },
+              {
+                "key": "B",
+                "text": "Documentar los avances y cambios técnicos del equipo"
+              },
+              {
+                "key": "C",
+                "text": "Realizar pruebas con usuarios antes de la entrega final"
+              },
+              {
+                "key": "D",
+                "text": "Evitar cualquier tipo de planificación o control de versiones"
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "B",
+              "C"
+            ]
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "true_false",
+          "prompt_content": "Un prototipo funcional permite validar hipótesis de diseño y detectar mejoras antes de invertir en la producción final.",
+          "max_points": "2.00",
+          "order_index": 3,
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "¿Cómo se denomina el modelo o versión preliminar de un producto tecnológico creado para probar su funcionamiento antes de la versión definitiva?",
+          "max_points": "2.50",
+          "order_index": 4,
+          "correct_answer_payload": {
+            "answer": "Prototipo",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "short_answer",
+          "prompt_content": "En un proyecto de ITP, el análisis de ___ permite evaluar si una solución tecnológica es realizable técnica y económicamente.",
+          "max_points": "2.50",
+          "order_index": 5,
+          "correct_answer_payload": {
+            "answer": "factibilidad",
+            "options": [
+              {
+                "text": "factibilidad",
+                "correct": true
+              },
+              {
+                "text": "improvisación",
+                "correct": false
+              },
+              {
+                "text": "decoración",
+                "correct": false
+              },
+              {
+                "text": "azar",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "essay",
+          "prompt_content": "Arrastra cada etapa del ciclo de vida de un proyecto tecnológico hacia su descripción correspondiente:",
+          "max_points": "2.50",
+          "order_index": 6,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Diagnóstico",
+                "right": "Detectar el problema y las necesidades de los usuarios"
+              },
+              {
+                "left": "Diseño",
+                "right": "Planificar la arquitectura, recursos y bocetos de la solución"
+              },
+              {
+                "left": "Pruebas",
+                "right": "Verificar que la solución funciona correctamente sin errores"
+              },
+              {
+                "left": "Implementación",
+                "right": "Poner la solución en marcha en el entorno real"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada herramienta o concepto de ITP con su función principal:",
+          "max_points": "2.50",
+          "order_index": 7,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Cronograma",
+                "right": "Organizar actividades y fechas límite del proyecto"
+              },
+              {
+                "left": "Presupuesto",
+                "right": "Estimar y controlar los costos de materiales y recursos"
+              },
+              {
+                "left": "Diagrama de flujo",
+                "right": "Representar gráficamente los pasos de un proceso"
+              },
+              {
+                "left": "Bitácora técnica",
+                "right": "Registrar avances, incidencias y aprendizajes diarios"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 8,
+          "question_type": "multiple_choice",
+          "prompt_content": "Observa la imagen multimedia adjunta en esta sección. ¿Cuál es el propósito principal de incluir recursos visuales en la documentación de un proyecto de ITP?",
+          "max_points": "3.00",
+          "order_index": 8,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Facilitar la comprensión técnica y comunicar la propuesta con mayor claridad"
+              },
+              {
+                "key": "B",
+                "text": "Reemplazar por completo los objetivos y el cronograma del proyecto"
+              },
+              {
+                "key": "C",
+                "text": "Ocultar los resultados de las pruebas realizadas"
+              },
+              {
+                "key": "D",
+                "text": "Aumentar el tamaño del documento sin aportar información"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "image",
+          "title": "Recurso visual de referencia (JPEG)",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 1,
+          "section_order": 8,
+          "question_order": null
+        }
+      ],
+      "submissions": []
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Evaluación Completa · Todos los Tipos de Pregunta (ITP)",
+      "subject": "ITP",
+      "grade": "4to Año",
+      "section": "A",
+      "state": "deployed",
+      "is_manually_locked": false,
+      "allow_late_submissions": false,
+      "duration_minutes": 60,
+      "max_score": "20.00",
+      "start_window": "2026-12-15T12:01:56.502379+00:00",
+      "end_window": "2026-12-16T12:01:56.502379+00:00",
+      "deployed_at": "2026-12-15T19:41:18.025913+00:00",
+      "sections": [
+        {
+          "title": "Sección 1 · Selección simple",
+          "description": "",
+          "order_index": 1
+        },
+        {
+          "title": "Sección 2 · Selección múltiple",
+          "description": "",
+          "order_index": 2
+        },
+        {
+          "title": "Sección 3 · Verdadero / Falso",
+          "description": "",
+          "order_index": 3
+        },
+        {
+          "title": "Sección 4 · Respuesta corta",
+          "description": "",
+          "order_index": 4
+        },
+        {
+          "title": "Sección 5 · Rellenar espacios",
+          "description": "",
+          "order_index": 5
+        },
+        {
+          "title": "Sección 6 · Arrastrar y soltar",
+          "description": "",
+          "order_index": 6
+        },
+        {
+          "title": "Sección 7 · Emparejamiento",
+          "description": "",
+          "order_index": 7
+        },
+        {
+          "title": "Sección 8 · Multimedia",
+          "description": "",
+          "order_index": 8
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Cuál es la fase inicial recomendada en un proyecto de Innovación Tecnológica Productiva antes de diseñar un prototipo?",
+          "max_points": "2.50",
+          "order_index": 1,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Identificación y diagnóstico de la necesidad real del usuario"
+              },
+              {
+                "key": "B",
+                "text": "Publicación inmediata del producto final en redes sociales"
+              },
+              {
+                "key": "C",
+                "text": "Compra masiva de equipos sin presupuesto definido"
+              },
+              {
+                "key": "D",
+                "text": "Cierre administrativo del proyecto"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona todas las prácticas recomendadas al gestionar un proyecto tecnológico colaborativo:",
+          "max_points": "2.50",
+          "order_index": 2,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Definir objetivos claros y entregables medibles"
+              },
+              {
+                "key": "B",
+                "text": "Documentar los avances y cambios técnicos del equipo"
+              },
+              {
+                "key": "C",
+                "text": "Realizar pruebas con usuarios antes de la entrega final"
+              },
+              {
+                "key": "D",
+                "text": "Evitar cualquier tipo de planificación o control de versiones"
+              }
+            ],
+            "ui_type": "multiple",
+            "correct_keys": [
+              "A",
+              "B",
+              "C"
+            ]
+          }
+        },
+        {
+          "section_order": 3,
+          "question_type": "true_false",
+          "prompt_content": "Un prototipo funcional permite validar hipótesis de diseño y detectar mejoras antes de invertir en la producción final.",
+          "max_points": "2.00",
+          "order_index": 3,
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 4,
+          "question_type": "short_answer",
+          "prompt_content": "¿Cómo se denomina el modelo o versión preliminar de un producto tecnológico creado para probar su funcionamiento antes de la versión definitiva?",
+          "max_points": "2.50",
+          "order_index": 4,
+          "correct_answer_payload": {
+            "answer": "Prototipo",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 5,
+          "question_type": "short_answer",
+          "prompt_content": "En un proyecto de ITP, el análisis de ___ permite evaluar si una solución tecnológica es realizable técnica y económicamente.",
+          "max_points": "2.50",
+          "order_index": 5,
+          "correct_answer_payload": {
+            "answer": "factibilidad",
+            "options": [
+              {
+                "text": "factibilidad",
+                "correct": true
+              },
+              {
+                "text": "improvisación",
+                "correct": false
+              },
+              {
+                "text": "decoración",
+                "correct": false
+              },
+              {
+                "text": "azar",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 6,
+          "question_type": "essay",
+          "prompt_content": "Arrastra cada etapa del ciclo de vida de un proyecto tecnológico hacia su descripción correspondiente:",
+          "max_points": "2.50",
+          "order_index": 6,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Diagnóstico",
+                "right": "Detectar el problema y las necesidades de los usuarios"
+              },
+              {
+                "left": "Diseño",
+                "right": "Planificar la arquitectura, recursos y bocetos de la solución"
+              },
+              {
+                "left": "Pruebas",
+                "right": "Verificar que la solución funciona correctamente sin errores"
+              },
+              {
+                "left": "Implementación",
+                "right": "Poner la solución en marcha en el entorno real"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 7,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada herramienta o concepto de ITP con su función principal:",
+          "max_points": "2.50",
+          "order_index": 7,
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Cronograma",
+                "right": "Organizar actividades y fechas límite del proyecto"
+              },
+              {
+                "left": "Presupuesto",
+                "right": "Estimar y controlar los costos de materiales y recursos"
+              },
+              {
+                "left": "Diagrama de flujo",
+                "right": "Representar gráficamente los pasos de un proceso"
+              },
+              {
+                "left": "Bitácora técnica",
+                "right": "Registrar avances, incidencias y aprendizajes diarios"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 8,
+          "question_type": "multiple_choice",
+          "prompt_content": "Observa la imagen multimedia adjunta en esta sección. ¿Cuál es el propósito principal de incluir recursos visuales en la documentación de un proyecto de ITP?",
+          "max_points": "3.00",
+          "order_index": 8,
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Facilitar la comprensión técnica y comunicar la propuesta con mayor claridad"
+              },
+              {
+                "key": "B",
+                "text": "Reemplazar por completo los objetivos y el cronograma del proyecto"
+              },
+              {
+                "key": "C",
+                "text": "Ocultar los resultados de las pruebas realizadas"
+              },
+              {
+                "key": "D",
+                "text": "Aumentar el tamaño del documento sin aportar información"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "image",
+          "title": "Recurso visual de referencia (JPEG)",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 1,
+          "section_order": 8,
+          "question_order": null
+        }
+      ],
+      "submissions": [
+        {
+          "student": {
+            "id_number": "25001187",
+            "first_name": "Javier",
+            "last_name": "Aguilar Torres",
+            "grade": "4to Año",
+            "section": "A"
+          },
+          "status": "submitted",
+          "is_late": false,
+          "started_at": "2026-12-15T19:42:19.544275+00:00",
+          "submitted_at": "2026-12-15T19:45:23.044844+00:00",
+          "final_score": "15.00",
+          "raw_earned_points": "15.00",
+          "raw_max_points": "20.00",
+          "target_max_score": "20.00",
+          "feedback": "",
+          "answers": [
+            {
+              "question_order": 1,
+              "student_response_payload": {
+                "value": "A"
+              }
+            },
+            {
+              "question_order": 2,
+              "student_response_payload": {
+                "value": [
+                  "A",
+                  "B",
+                  "D"
+                ]
+              }
+            },
+            {
+              "question_order": 3,
+              "student_response_payload": {
+                "value": "true"
+              }
+            },
+            {
+              "question_order": 5,
+              "student_response_payload": {
+                "value": "factibilidad"
+              }
+            },
+            {
+              "question_order": 6,
+              "student_response_payload": {
+                "value": "{\"t1\": \"i1\", \"t2\": \"i2\", \"t3\": \"i3\", \"t4\": \"i4\"}"
+              }
+            },
+            {
+              "question_order": 7,
+              "student_response_payload": {
+                "value": "{\"a1\": \"b1\", \"a2\": \"b2\", \"a3\": \"b3\", \"a4\": \"b4\"}"
+              }
+            },
+            {
+              "question_order": 8,
+              "student_response_payload": {
+                "value": "A"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

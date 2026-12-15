@@ -26,22 +26,22 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div class="lg:col-span-2 space-y-3">
             {% for row in answer_rows %}
-                <article class="border rounded-2xl p-5 space-y-3 {% if row.auto_graded and row.is_correct %}bg-emerald-50/75 border-emerald-200{% elif row.auto_graded %}bg-red-50/75 border-red-200{% else %}bg-white border-neutral-200{% endif %}">
+                <article class="border rounded-2xl p-5 space-y-3 {% if row.auto_graded and row.is_correct %}bg-emerald-50/75 border-emerald-200{% elif row.auto_graded %}bg-red-50/75 border-red-200{% else %}bg-white border-neutral-200{% endif %}" {% if row.auto_graded %}data-autograded-question="true"{% else %}data-manual-question="true"{% endif %}>
                     <div class="flex flex-wrap items-start justify-between gap-2 border-b {% if row.auto_graded and row.is_correct %}border-emerald-200/70{% elif row.auto_graded %}border-red-200/70{% else %}border-neutral-100{% endif %} pb-3">
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="text-[10px] font-bold text-loyola uppercase tracking-wider">Pregunta {{ row.number }}</span>
                                 {% if row.auto_graded and row.is_correct %}
                                     <span class="loyola-success-pill inline-flex items-center gap-1 rounded-full bg-[#14532d] text-white border border-[#0f3f22] px-2.5 py-0.5 text-[10px] font-bold">
-                                        <i class="fa-solid fa-check" aria-hidden="true"></i> Correcta · +{{ row.earned_points }} / {{ row.question.max_points }} pts
+                                        <i class="fa-solid fa-check" aria-hidden="true"></i> Correcta · +{{ row.earned_points_es }} / {{ row.max_points_es }} pts
                                     </span>
                                 {% elif row.auto_graded %}
                                     <span class="loyola-institutional-pill loyola-status-pill-pending inline-flex items-center gap-1 rounded-full bg-loyola text-white border border-loyola px-2.5 py-0.5 text-[10px] font-bold">
-                                        <i class="fa-solid fa-xmark" aria-hidden="true"></i> Incorrecta · 0.00 / {{ row.question.max_points }} pts
+                                        <i class="fa-solid fa-xmark" aria-hidden="true"></i> Incorrecta · 0,00 / {{ row.max_points_es }} pts
                                     </span>
                                 {% else %}
                                     <span class="inline-flex items-center gap-1 rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold">
-                                        <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Calificación manual · Máx {{ row.question.max_points }} pts
+                                        <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Calificación manual · Máx {{ row.max_points_es }} pts
                                     </span>
                                 {% endif %}
                             </div>
@@ -55,7 +55,7 @@
                         </div>
                         <div class="text-right text-[10px] text-neutral-600 font-semibold shrink-0">
                             <span class="block"><i class="{{ row.question.question_type|question_type_icon }} mr-1.5 text-loyola" aria-hidden="true"></i>{{ row.type_display }}</span>
-                            <span>{{ row.question.max_points }} pts</span>
+                            <span class="tabular-nums">{{ row.max_points_es }} pts</span>
                         </div>
                     </div>
                     {% if not row.is_fill_blank %}
@@ -68,20 +68,22 @@
                         {% endif %}
                     </div>
                     {% endif %}
-                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <div>
-                            <span class="font-bold text-neutral-800">Respuesta esperada:</span>
-                            <span class="text-neutral-700">{{ row.correct_answer }}</span>
+                    <div class="space-y-1 text-[11px]">
+                        <div class="flex items-center justify-between gap-4">
+                            <div class="min-w-0 flex-1">
+                                <span class="font-bold text-neutral-800">Respuesta esperada:</span>
+                                <span class="text-neutral-700">{{ row.correct_answer }}</span>
+                            </div>
+                            {% if row.needs_manual %}
+                                <label class="grading-score-pill shrink-0 whitespace-nowrap inline-flex items-center gap-2 bg-[#111111] hover:bg-[#1f1f22] text-white border border-[#111111] rounded-lg px-2.5 py-1.5 transition-colors">
+                                    <span class="text-[10px] font-black uppercase tracking-wider text-white">Puntos:</span>
+                                    <input type="text" inputmode="decimal" autocomplete="off" maxlength="6" form="grade-submission-form" name="manual_score_{{ row.question.pk }}" max="{{ row.question.max_points|unlocalize }}" data-max-points="{{ row.question.max_points|unlocalize }}" value="{{ row.display_manual_score_es }}" data-manual-score class="grading-score-input w-20 text-right text-xs font-black tabular-nums border border-neutral-600 rounded px-2 py-0.5 bg-[#09090b] text-white focus:border-white">
+                                    <span class="text-[10px] font-bold text-white tabular-nums">/ {{ row.max_points_es }}</span>
+                                </label>
+                            {% endif %}
                         </div>
                         {% if row.needs_manual %}
-                            <div class="flex flex-col items-end gap-1">
-                                <label class="grading-score-pill inline-flex items-center gap-2 bg-[#111111] hover:bg-[#1f1f22] text-white border border-[#111111] rounded-lg px-2.5 py-1.5 transition-colors">
-                                    <span class="text-[10px] font-black uppercase tracking-wider text-white">Puntos:</span>
-                                    <input type="text" inputmode="decimal" autocomplete="off" maxlength="5" form="grade-submission-form" name="manual_score_{{ row.question.pk }}" max="{{ row.question.max_points|unlocalize }}" data-max-points="{{ row.question.max_points|unlocalize }}" value="{{ row.display_manual_score_es }}" data-manual-score class="grading-score-input w-20 text-right text-xs font-black border border-neutral-600 rounded px-2 py-0.5 bg-[#09090b] text-white focus:border-white">
-                                    <span class="text-[10px] font-bold text-white">/ {{ row.question.max_points }}</span>
-                                </label>
-                                <span data-manual-score-error class="hidden text-[10px] font-bold text-loyola"></span>
-                            </div>
+                            <p data-manual-score-error class="hidden text-[10px] font-bold text-loyola text-right"></p>
                         {% endif %}
                     </div>
                 </article>
@@ -89,56 +91,39 @@
         </div>
 
         <aside class="lg:sticky lg:top-4 bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
-            <div class="border-b border-neutral-100 pb-3">
-                <h3 class="text-sm font-black text-neutral-900">Calificación Final (/20)</h3>
-                <p class="text-[11px] text-neutral-500">Escala estándar: 20,00 puntos (preguntas: {{ total_points_es|default:total_points }} / 20 pts).</p>
-            </div>
-            <div class="bg-neutral-50 border border-neutral-200 rounded-xl p-3 space-y-1.5 text-[11px]" data-auto-earned="{{ auto_earned_total|unlocalize }}">
-                <div class="flex items-center justify-between">
-                    <span class="text-neutral-600 font-medium">Auto-calificado:</span>
-                    <strong class="text-neutral-900">{{ auto_earned_total }} / {{ auto_max_total }} pts</strong>
-                </div>
-                <div class="flex items-center justify-between">
-                    <span class="text-neutral-600 font-medium">Respuesta corta (manual):</span>
-                    <strong class="text-neutral-900"><span data-manual-sum>{{ manual_earned_total|default:"0.00" }}</span> / {{ manual_max_total }} pts ({{ manual_question_count }})</strong>
-                </div>
-            </div>
-            {% if submission.status == "graded" %}
-                <div class="bg-neutral-50 border border-neutral-200 rounded-xl p-3 text-[11px] text-neutral-600">Esta entrega fue calificada con {{ submission.final_score }} puntos. Guardar de nuevo reemplaza la nota.</div>
-            {% endif %}
             {% if submission.feedback %}
-                <div class="bg-neutral-50 border border-neutral-200 rounded-xl p-3 text-[11px] text-neutral-600"><span class="font-bold text-neutral-800">Retroalimentación previa:</span><p class="mt-1 whitespace-pre-line">{{ submission.feedback }}</p></div>
+                <div class="bg-neutral-50 border border-neutral-200 rounded-xl p-3 text-[11px] text-neutral-600"><span class="font-bold text-neutral-800">Nota previa:</span><p class="mt-1 whitespace-pre-line">{{ submission.feedback }}</p></div>
             {% endif %}
-            <form id="grade-submission-form" method="post" class="portal-form space-y-3" data-total-points="{{ effective_max_points|default:total_points|unlocalize }}" novalidate>
+            <form id="grade-submission-form" method="post" class="portal-form space-y-3" data-total-points="{{ effective_max_points|default:total_points|unlocalize }}" data-max-score="{{ max_score|default:effective_max_points|unlocalize }}" data-raw-max-points="{{ raw_max_points|default:total_points|unlocalize }}" data-auto-earned="{{ auto_earned_total|unlocalize }}" data-auto-count="{{ auto_question_count|default:0 }}" data-manual-count="{{ manual_question_count|default:0 }}" novalidate>
                 {% csrf_token %}
                 {% if form.non_field_errors %}<div class="text-xs font-semibold text-red-700">{% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
                 <div>
                     <label for="{{ form.final_score.id_for_label }}">{{ form.final_score.label }}</label>
                     {{ form.final_score }}
                     <p id="final-score-error" class="hidden text-[10px] font-bold text-loyola mt-1"></p>
-                    {% if form.final_score.help_text %}<p class="helptext">{{ form.final_score.help_text }}</p>{% endif %}
                     {% for error in form.final_score.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}
                 </div>
                 <div>
                     <label for="{{ form.feedback.id_for_label }}">{{ form.feedback.label }}</label>
                     {{ form.feedback }}
+                    <p id="feedback-note-error" class="hidden text-[10px] font-bold text-loyola mt-1" role="alert"></p>
                     {% for error in form.feedback.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}
                 </div>
                 <div id="grade-form-client-error" class="hidden bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold rounded-xl px-3 py-2"></div>
                 <button type="submit" id="grade-submit-btn" {% if not can_grade_points %}disabled{% endif %} class="w-full {% if not can_grade_points %}bg-neutral-300 text-neutral-500 cursor-not-allowed{% else %}bg-loyola hover:bg-red-800 text-white{% endif %} text-xs font-bold py-3 rounded-xl transition-colors">Guardar Nota del Examen</button>
                 {% if not can_grade_points %}
-                    <p class="text-[11px] font-bold text-loyola">No se puede calificar una evaluación con 0 puntos totales o preguntas menores a 0,1 puntos.</p>
+                    <p class="text-[11px] font-bold text-loyola">No se puede calificar una evaluación con 0 puntos totales o preguntas menores a 0,10 puntos.</p>
                 {% endif %}
             </form>
             {% if gradable_submissions|length > 1 %}
                 <div class="border-t border-neutral-100 pt-3 space-y-2">
                     <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregas de esta evaluación</p>
-                    <div class="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                    <div class="max-h-48 overflow-y-auto space-y-1.5 p-1">
                         {% for item in gradable_submissions %}
-                            <a href="{% url 'assessments:submission_grade' exam.pk item.pk %}" class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-[11px] transition-colors {% if item.pk == submission.pk %}border-neutral-900 bg-neutral-100 font-black text-neutral-900{% else %}border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700{% endif %}">
+                            <a href="{% url 'assessments:submission_grade' exam.pk item.pk %}" {% if item.pk == submission.pk %}data-selected-student="true" aria-current="page"{% endif %} class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-[11px] transition-all {% if item.pk == submission.pk %}grading-row-selected border-2 border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/75 font-black text-neutral-900{% else %}border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700{% endif %}">
                                 <span class="truncate">{{ item.student.full_name }}</span>
-                                <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full {% if item.status == 'graded' %}loyola-success-pill bg-[#14532d] text-white border border-[#0f3f22]{% else %}bg-loyola text-white{% endif %}">
-                                    {% if item.status == 'graded' %}{{ item.final_score|default:"0.00" }}{% else %}Pendiente{% endif %}
+                                <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums {% if item.status == 'graded' %}loyola-success-pill bg-[#14532d] text-white border border-[#0f3f22]{% else %}bg-loyola text-white{% endif %}">
+                                    {% if item.status == 'graded' %}{{ item.final_score_es|default:"0,00" }}{% else %}Pendiente{% endif %}
                                 </span>
                             </a>
                         {% endfor %}
@@ -155,26 +140,45 @@
     const manualSumEl = document.querySelector("[data-manual-sum]");
     const finalInput = document.getElementById("id_final_score");
     const finalErrorEl = document.getElementById("final-score-error");
+    const feedbackInput = document.getElementById("id_feedback");
+    const feedbackErrorEl = document.getElementById("feedback-note-error");
     const gradeForm = document.getElementById("grade-submission-form");
     const formClientError = document.getElementById("grade-form-client-error");
     if (!breakdown || !finalInput) return;
 
     const MIN_AWARDED_SCORE = 0.1;
-    const MAX_EXAM_POINTS = 20;
+    const DEFAULT_MAX_SCORE = 20;
+    const NOTE_ALLOWED_CHAR_RE = /^[\p{L}0-9 \r\n\t_,]$/u;
+    const NOTE_DISALLOWED_RE = /[^\p{L}0-9 \r\n\t_,]/gu;
+    const NOTE_INVALID_MSG = "La nota solo permite letras (incluyendo tildes y ñ), números, espacios, guion bajo (_) y coma (,).";
 
     const parseNum = (v) => {
         const cleaned = String(v == null ? "0" : v).trim().replace(",", ".");
         const n = parseFloat(cleaned);
         return Number.isNaN(n) ? 0 : n;
     };
-    const formatComma = (n) => Number(n || 0).toFixed(2).replace(".", ",");
-    const formatCompactComma = (n) => {
-        const fixed = Number(n || 0).toFixed(2).replace(".", ",");
-        return fixed.replace(/,00$/, "");
+    const roundHalfUp2 = (num) => {
+        const val = Number(num || 0);
+        if (!Number.isFinite(val) || val <= 0) return 0;
+        return Math.floor(val * 100 + 0.5 + 1e-9) / 100;
     };
+    const formatComma = (n) => roundHalfUp2(n).toFixed(2).replace(".", ",");
+    const calculateProportionalGrade = (rawEarnedVal, rawMaxVal, targetMaxVal) => {
+        if (!(rawMaxVal > 0) || !(targetMaxVal > 0)) return 0;
+        const clampedEarned = Math.min(rawMaxVal, Math.max(0, rawEarnedVal));
+        if (Math.abs(rawMaxVal - targetMaxVal) < 1e-9) {
+            return roundHalfUp2(clampedEarned);
+        }
+        return roundHalfUp2((clampedEarned * targetMaxVal) / rawMaxVal);
+    };
+
     const autoEarned = parseNum(breakdown.dataset.autoEarned);
-    const rawExamMax = parseNum(gradeForm ? gradeForm.dataset.totalPoints : finalInput.max);
-    const examMaxPoints = rawExamMax > 0 ? Math.min(rawExamMax, MAX_EXAM_POINTS) : MAX_EXAM_POINTS;
+    const configuredMaxScore = parseNum(
+        gradeForm ? (gradeForm.dataset.maxScore || gradeForm.dataset.totalPoints) : finalInput.max
+    );
+    const examMaxPoints = configuredMaxScore > 0 ? configuredMaxScore : DEFAULT_MAX_SCORE;
+    const configuredRawMax = parseNum(gradeForm ? gradeForm.dataset.rawMaxPoints : "");
+    const rawMaxPoints = configuredRawMax > 0 ? configuredRawMax : examMaxPoints;
 
     const showFormError = (msg) => {
         if (!formClientError) return;
@@ -183,7 +187,8 @@
     };
 
     const showManualWarning = (input, warning) => {
-        const errEl = input.closest("div") ? input.closest("div").querySelector("[data-manual-score-error]") : null;
+        const container = input.closest("article") || input.closest("div");
+        const errEl = container ? container.querySelector("[data-manual-score-error]") : null;
         input.classList.toggle("is-invalid", Boolean(warning));
         if (errEl) {
             errEl.textContent = warning;
@@ -198,6 +203,56 @@
             finalErrorEl.classList.toggle("hidden", !warning);
         }
     };
+
+    const showFeedbackWarning = (warning) => {
+        if (feedbackInput) {
+            feedbackInput.classList.toggle("is-invalid", Boolean(warning));
+        }
+        if (feedbackErrorEl) {
+            feedbackErrorEl.textContent = warning || "";
+            feedbackErrorEl.classList.toggle("hidden", !warning);
+        }
+    };
+
+    const sanitizeFeedbackNote = (preserveWarning) => {
+        if (!feedbackInput) return true;
+        const raw = String(feedbackInput.value || "");
+        const cleaned = raw.replace(NOTE_DISALLOWED_RE, "");
+        if (cleaned !== raw) {
+            const start = feedbackInput.selectionStart != null ? feedbackInput.selectionStart : cleaned.length;
+            const cleanedBefore = raw.slice(0, start).replace(NOTE_DISALLOWED_RE, "");
+            feedbackInput.value = cleaned;
+            const nextPos = Math.max(0, Math.min(cleaned.length, cleanedBefore.length));
+            try {
+                feedbackInput.setSelectionRange(nextPos, nextPos);
+            } catch (_) {}
+            showFeedbackWarning(NOTE_INVALID_MSG);
+            return false;
+        }
+        if (!preserveWarning) {
+            showFeedbackWarning("");
+        }
+        return true;
+    };
+
+    if (feedbackInput) {
+        feedbackInput.addEventListener("keydown", (evt) => {
+            if (evt.ctrlKey || evt.metaKey || evt.altKey) return;
+            if (evt.key && evt.key.length === 1 && !NOTE_ALLOWED_CHAR_RE.test(evt.key)) {
+                evt.preventDefault();
+                showFeedbackWarning(NOTE_INVALID_MSG);
+            }
+        });
+        feedbackInput.addEventListener("input", () => {
+            sanitizeFeedbackNote(false);
+        });
+        feedbackInput.addEventListener("paste", () => {
+            window.setTimeout(() => sanitizeFeedbackNote(false), 0);
+        });
+        feedbackInput.addEventListener("blur", () => {
+            sanitizeFeedbackNote(false);
+        });
+    }
 
     const sanitizeScoreValue = (input, max, allowThreeIntDigits, onWarning, isBlur) => {
         const raw = String(input.value || "");
@@ -215,20 +270,23 @@
 
         let warning = "";
         if (raw !== nextVal && /[_\-+a-zA-Z]/.test(raw)) {
-            warning = "Solo números y coma decimal (máx. 2 enteros y 2 decimales).";
+            warning = "Solo números y coma decimal (ej. 5,00).";
         }
         let num = parseNum(nextVal);
         if (max > 0 && num > max) {
-            nextVal = formatCompactComma(max);
+            nextVal = formatComma(max);
             num = max;
-            warning = `Máximo permitido: ${formatCompactComma(max)} pts`;
+            warning = `Máximo permitido: ${formatComma(max)} pts`;
+        } else if (isBlur && nextVal.trim()) {
+            nextVal = formatComma(num);
+            num = parseNum(nextVal);
         }
         if (input.value !== nextVal) {
             input.value = nextVal;
         }
         const isBelowMin = !nextVal.trim() || num < MIN_AWARDED_SCORE;
         if (isBlur && !warning && isBelowMin) {
-            warning = "No se puede guardar con 0 o 0,00. Asigna al menos 0,1 (ej. 0,1 o 0,2).";
+            warning = "No se puede guardar con 0 o 0,00. Asigna al menos 0,10 (ej. 0,10 o 0,20).";
         }
         onWarning(warning);
         return {
@@ -240,7 +298,7 @@
 
     const sanitizeManualInput = (input, isBlur) => {
         const max = parseNum(input.dataset.maxPoints || input.max);
-        return sanitizeScoreValue(input, max, false, (warning) => showManualWarning(input, warning), Boolean(isBlur));
+        return sanitizeScoreValue(input, max, true, (warning) => showManualWarning(input, warning), Boolean(isBlur));
     };
 
     const calcManualTotal = () => {
@@ -259,10 +317,9 @@
         const manualTotal = calcManualTotal();
         if (manualSumEl) manualSumEl.textContent = formatComma(manualTotal);
         if (updateFinal || !String(finalInput.value || "").trim()) {
-            const sum = examMaxPoints > 0
-                ? Math.min(examMaxPoints, autoEarned + manualTotal)
-                : (autoEarned + manualTotal);
-            finalInput.value = formatComma(sum);
+            const rawEarned = autoEarned + manualTotal;
+            const normalized = calculateProportionalGrade(rawEarned, rawMaxPoints, examMaxPoints);
+            finalInput.value = formatComma(normalized);
             showFinalWarning("");
         }
     };
@@ -316,7 +373,7 @@
             const candNum = parseNum(candidate);
             if (maxPoints > 0 && candNum > maxPoints) {
                 evt.preventDefault();
-                input.value = formatCompactComma(maxPoints);
+                input.value = formatComma(maxPoints);
                 onOverMax();
             }
         });
@@ -327,15 +384,15 @@
         bindKeyGuard(
             input,
             qMax,
-            false,
+            true,
             () => {
                 sanitizeManualInput(input, false);
                 syncTotal(true);
                 showFormError("");
             },
-            () => showManualWarning(input, "Solo números y coma decimal (máx. 2 enteros y 2 decimales)."),
+            () => showManualWarning(input, "Solo números y coma decimal (ej. 5,00)."),
             () => {
-                showManualWarning(input, `Máximo permitido: ${formatCompactComma(qMax)} pts`);
+                showManualWarning(input, `Máximo permitido: ${formatComma(qMax)} pts`);
                 syncTotal(true);
             }
         );
@@ -360,45 +417,57 @@
         });
     });
 
-    bindKeyGuard(
-        finalInput,
-        examMaxPoints,
-        false,
-        () => {
-            sanitizeScoreValue(finalInput, examMaxPoints, false, showFinalWarning, false);
+    const isFinalLocked = finalInput.readOnly || finalInput.dataset.lockedFinalScore === "true";
+    const manualCount = parseInt(breakdown.dataset.manualCount || String(manualInputs.length), 10) || 0;
+    if (!isFinalLocked) {
+        bindKeyGuard(
+            finalInput,
+            examMaxPoints,
+            true,
+            () => {
+                sanitizeScoreValue(finalInput, examMaxPoints, true, showFinalWarning, false);
+                showFormError("");
+            },
+            () => showFinalWarning("Solo números y coma decimal (ej. 18,50)."),
+            () => showFinalWarning(`Máximo permitido: ${formatComma(examMaxPoints)} pts`)
+        );
+        finalInput.addEventListener("input", () => {
+            sanitizeScoreValue(finalInput, examMaxPoints, true, showFinalWarning, false);
             showFormError("");
-        },
-        () => showFinalWarning("Solo números y coma decimal (máx. 2 enteros y 2 decimales)."),
-        () => showFinalWarning(`Máximo permitido: ${formatCompactComma(examMaxPoints)} / 20 pts`)
-    );
-    finalInput.addEventListener("input", () => {
-        sanitizeScoreValue(finalInput, examMaxPoints, false, showFinalWarning, false);
-        showFormError("");
-    });
-    finalInput.addEventListener("change", () => {
-        sanitizeScoreValue(finalInput, examMaxPoints, false, showFinalWarning, true);
-    });
-    finalInput.addEventListener("blur", () => {
-        sanitizeScoreValue(finalInput, examMaxPoints, false, showFinalWarning, true);
-    });
+        });
+        finalInput.addEventListener("change", () => {
+            sanitizeScoreValue(finalInput, examMaxPoints, true, showFinalWarning, true);
+        });
+        finalInput.addEventListener("blur", () => {
+            sanitizeScoreValue(finalInput, examMaxPoints, true, showFinalWarning, true);
+        });
+    }
 
     if (gradeForm) {
         gradeForm.addEventListener("submit", (evt) => {
+            if (feedbackInput && NOTE_DISALLOWED_RE.test(String(feedbackInput.value || ""))) {
+                evt.preventDefault();
+                sanitizeFeedbackNote(true);
+                showFormError(NOTE_INVALID_MSG);
+                try {
+                    feedbackInput.focus();
+                } catch (_) {}
+                return;
+            }
             let firstInvalid = null;
             manualInputs.forEach((input) => {
                 const res = sanitizeManualInput(input, true);
                 if (res.isBelowMin) {
-                    showManualWarning(input, "No se puede guardar con 0 o 0,00. Asigna al menos 0,1 (ej. 0,1 o 0,2).");
+                    showManualWarning(input, "No se puede guardar con 0 o 0,00. Asigna al menos 0,10 (ej. 0,10 o 0,20).");
                     if (!firstInvalid) firstInvalid = input;
                 }
             });
-            if (manualInputs.length > 0) {
+            if (manualInputs.length > 0 || isFinalLocked) {
                 syncTotal(true);
             }
-            const finalRes = sanitizeScoreValue(finalInput, examMaxPoints, false, showFinalWarning, true);
             if (firstInvalid) {
                 evt.preventDefault();
-                showFormError("No se puede guardar la calificación con 0 o 0,00 en una pregunta. Asigna al menos 0,1 puntos (por ejemplo 0,1 o 0,2).");
+                showFormError("No se puede guardar la calificación con 0 o 0,00 en una pregunta. Asigna al menos 0,10 puntos (por ejemplo 0,10 o 0,20).");
                 try {
                     firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });
                     firstInvalid.focus();
@@ -406,14 +475,17 @@
                 } catch (_) {}
                 return;
             }
-            if (finalRes.isBelowMin) {
-                evt.preventDefault();
-                showFinalWarning("No se puede guardar con 0 o 0,00. Asigna al menos 0,1 (ej. 0,1 o 0,2).");
-                showFormError("No se puede guardar una calificación final de 0 o 0,00. Asigna al menos 0,1 puntos (por ejemplo 0,1 o 0,2).");
-                try {
-                    finalInput.focus();
-                    finalInput.select();
-                } catch (_) {}
+            if (manualCount > 0) {
+                const finalRes = sanitizeScoreValue(finalInput, examMaxPoints, true, showFinalWarning, true);
+                if (finalRes.isBelowMin) {
+                    evt.preventDefault();
+                    showFinalWarning("No se puede guardar con 0 o 0,00. Asigna al menos 0,10 (ej. 0,10 o 0,20).");
+                    showFormError("No se puede guardar una calificación final de 0 o 0,00. Asigna al menos 0,10 puntos (por ejemplo 0,10 o 0,20).");
+                    try {
+                        finalInput.focus();
+                        finalInput.select();
+                    } catch (_) {}
+                }
             }
         });
     }
