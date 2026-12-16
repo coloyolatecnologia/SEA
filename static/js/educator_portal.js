@@ -2493,6 +2493,9 @@
     function renderPendingUnnamedDraftNotice() {
         var raw = null;
         try {
+            if (currentTopView === "creator" && window.sessionStorage.getItem("loyolaCreatorBrowserReloadNotice")) {
+                return;
+            }
             raw = window.sessionStorage.getItem("loyolaCreatorUnnamedDraftNotice");
             if (raw) {
                 window.sessionStorage.removeItem("loyolaCreatorUnnamedDraftNotice");

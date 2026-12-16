@@ -39,6 +39,7 @@
     const RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título";
     const UNNAMED_DRAFT_TITLE = "sin nombre";
     const UNNAMED_DRAFT_NOTICE_KEY = "loyolaCreatorUnnamedDraftNotice";
+    const BROWSER_RELOAD_NOTICE_KEY = "loyolaCreatorBrowserReloadNotice";
     const TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_";
     const EXAM_TITLE_ALLOWED_RE = /^[\p{L}\p{Nd} _.]+$/u;
     const EXAM_TITLE_DISALLOWED_RE = /[^\p{L}\p{Nd} _.]/gu;
@@ -869,6 +870,7 @@
         syncStudentMeta();
         bindPersistenceLifecycle();
         bindLeaveConfirmationModal();
+        consumeCreatorBrowserReloadNotice();
         if (hasActiveExamCreationProgress()) {
             armCreatorHistoryGuard();
         }
@@ -880,6 +882,7 @@
         window.creatorWriteRecovery = writeRecoverySnapshot;
         window.creatorSyncMeta = syncStudentMeta;
         window.creatorHasActiveCreationProgress = hasActiveExamCreationProgress;
+        window.creatorShouldGuardReload = shouldGuardCreatorReload;
         window.creatorGuardNavigation = guardCreatorNavigation;
         window.creatorGuardReload = guardCreatorReload;
         window.creatorHandlePopstate = handleCreatorPopstate;
@@ -1100,6 +1103,79 @@
         } catch (_) {
             /* sessionStorage may be restricted */
         }
+    }
+
+    function recordCreatorBrowserReloadNotice(examId) {
+        try {
+            const titleInfo = resolveCurrentDraftDisplayTitle();
+            window.sessionStorage.setItem(
+                BROWSER_RELOAD_NOTICE_KEY,
+                JSON.stringify({
+                    title: titleInfo.label,
+                    isUntitled: titleInfo.isUntitled,
+                    examId: examId || state.editingExamId || null,
+                    savedAt: Date.now(),
+                })
+            );
+        } catch (_) {
+            /* sessionStorage may be restricted */
+        }
+    }
+
+    function isBrowserReloadNavigation() {
+        try {
+            if (window.performance && typeof window.performance.getEntriesByType === "function") {
+                const navEntries = window.performance.getEntriesByType("navigation");
+                if (navEntries && navEntries.length && navEntries[0].type) {
+                    return navEntries[0].type === "reload";
+                }
+            }
+            if (window.performance && window.performance.navigation) {
+                return window.performance.navigation.type === 1;
+            }
+        } catch (_) {
+            /* navigation timing may be restricted */
+        }
+        return true;
+    }
+
+    function consumeCreatorBrowserReloadNotice() {
+        let raw = null;
+        try {
+            raw = window.sessionStorage.getItem(BROWSER_RELOAD_NOTICE_KEY);
+            if (raw) {
+                window.sessionStorage.removeItem(BROWSER_RELOAD_NOTICE_KEY);
+            }
+        } catch (_) {
+            return false;
+        }
+        if (!raw || !isCreatorViewVisible() || !isBrowserReloadNavigation()) {
+            return false;
+        }
+        let parsed = null;
+        try {
+            parsed = JSON.parse(raw);
+        } catch (_) {
+            return false;
+        }
+        if (!parsed || (parsed.savedAt && Date.now() - Number(parsed.savedAt) > 120000)) {
+            return false;
+        }
+        try {
+            window.sessionStorage.removeItem(UNNAMED_DRAFT_NOTICE_KEY);
+        } catch (_) {}
+        const existingBanner = document.getElementById("unnamed-draft-saved-banner");
+        if (existingBanner && existingBanner.parentNode) {
+            existingBanner.parentNode.removeChild(existingBanner);
+        }
+        openCreatorLeaveModal({
+            mode: "reloaded",
+            titleInfo: {
+                isUntitled: Boolean(parsed.isUntitled),
+                label: parsed.title || UNNAMED_DRAFT_TITLE,
+            },
+        });
+        return true;
     }
 
     function writeRecoverySnapshot(options) {
@@ -1404,6 +1480,23 @@
         );
     }
 
+    function shouldGuardCreatorReload() {
+        if (!isCreatorViewVisible() || state.savingExplicit || state.allowLeaveBypass) {
+            return false;
+        }
+        if (
+            state.activeUploads > 0 ||
+            state.editingExamId ||
+            state.loadedExistingExamId ||
+            state.hasUserModifiedSinceLoad ||
+            state.dirty
+        ) {
+            return true;
+        }
+        const payload = collectPayload({ keepEmptySections: true });
+        return hasMeaningfulDraftContent(payload);
+    }
+
     function armCreatorHistoryGuard() {
         if (state.historyGuardArmed || !hasActiveExamCreationProgress()) {
             return;
@@ -1447,7 +1540,17 @@
         const modal = document.getElementById("creator-leave-confirm-modal");
         if (modal) {
             modal.classList.add("hidden");
-            modal.classList.remove("flex");
+            modal.classList.remove("flex", "is-open");
+        }
+        const saveBtn = document.getElementById("creator-leave-save-btn");
+        const stayBtn = document.getElementById("creator-leave-stay-btn");
+        if (saveBtn) {
+            saveBtn.classList.remove("hidden");
+            saveBtn.disabled = false;
+        }
+        if (stayBtn) {
+            stayBtn.textContent = "Continuar creando";
+            stayBtn.disabled = false;
         }
         const statusEl = document.getElementById("creator-leave-modal-status");
         if (statusEl) {
@@ -1479,16 +1582,23 @@
         const stayBtn = document.getElementById("creator-leave-stay-btn");
         const statusEl = document.getElementById("creator-leave-modal-status");
 
-        const titleInfo = resolveCurrentDraftDisplayTitle();
+        const titleInfo = opts.titleInfo || resolveCurrentDraftDisplayTitle();
         const isReload = mode === "reload";
+        const isReloadedNotice = mode === "reloaded";
 
         if (titleEl) {
-            titleEl.textContent = isReload
-                ? "¿Seguro que deseas recargar la página?"
-                : "¿Seguro que deseas salir del creador?";
+            titleEl.textContent = isReloadedNotice
+                ? "Evaluación resguardada al recargar"
+                : isReload
+                    ? "¿Seguro que deseas recargar la página?"
+                    : "¿Seguro que deseas salir del creador?";
         }
         if (messageEl) {
-            if (isReload) {
+            if (isReloadedNotice) {
+                messageEl.textContent = titleInfo.isUntitled
+                    ? "La página se recargó desde el navegador. Tu evaluación sin título quedó guardada como borrador («sin nombre») para no perder tu progreso."
+                    : "La página se recargó desde el navegador. Tu borrador «" + titleInfo.label + "» se conservó para que continúes editando.";
+            } else if (isReload) {
                 messageEl.textContent = titleInfo.isUntitled
                     ? "Si recargas ahora, esta evaluación se guardará como borrador («sin nombre») para no perder tu progreso, o puedes continuar creando el examen."
                     : "Si recargas ahora, «" + titleInfo.label + "» se guardará como borrador para no perder tu progreso, o puedes continuar creando el examen.";
@@ -1503,8 +1613,14 @@
                 ? "Guardar borrador y recargar"
                 : "Guardar borrador y salir";
         }
-        if (saveBtn) saveBtn.disabled = false;
-        if (stayBtn) stayBtn.disabled = false;
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.classList.toggle("hidden", isReloadedNotice);
+        }
+        if (stayBtn) {
+            stayBtn.disabled = false;
+            stayBtn.textContent = isReloadedNotice ? "Continuar editando" : "Continuar creando";
+        }
         if (statusEl) {
             statusEl.textContent = "";
             statusEl.classList.add("hidden");
@@ -1513,10 +1629,12 @@
         if (typeof window.mountModalInCurrentContext === "function") {
             window.mountModalInCurrentContext(modal);
         }
-        state.pendingLeaveAction = { mode: mode, proceed: proceed };
+        state.pendingLeaveAction = isReloadedNotice ? null : { mode: mode, proceed: proceed };
         state.leaveModalOpen = true;
+        modal.hidden = false;
+        modal.style.display = "";
         modal.classList.remove("hidden");
-        modal.classList.add("flex");
+        modal.classList.add("flex", "is-open");
         if (stayBtn) {
             window.requestAnimationFrame(function () {
                 try { stayBtn.focus(); } catch (_) {}
@@ -1697,7 +1815,7 @@
         const proceedReload = typeof reloadFn === "function"
             ? reloadFn
             : function () { window.location.reload(); };
-        if (!hasActiveExamCreationProgress()) {
+        if (!shouldGuardCreatorReload()) {
             proceedReload();
             return false;
         }
@@ -1785,25 +1903,35 @@
             if (state.allowLeaveBypass || state.savingExplicit) {
                 return;
             }
-            persistEmergencyDraftOnUnload({ recordNotice: true });
+            const guardReload = shouldGuardCreatorReload();
+            try {
+                persistEmergencyDraftOnUnload({ recordNotice: true });
+            } catch (_) {
+                /* keep reload notice persistence resilient */
+            }
+            if (guardReload) {
+                recordCreatorBrowserReloadNotice(state.editingExamId || null);
+            }
         });
         window.addEventListener("beforeunload", function (event) {
             if (state.allowLeaveBypass || state.savingExplicit) {
                 return;
             }
-            const activeProgress = persistEmergencyDraftOnUnload({ recordNotice: false });
+            const guardReload = shouldGuardCreatorReload();
             // Browsers restrict custom HTML modals inside native beforeunload (e.g. browser
-            // toolbar refresh / tab close), so we guarantee immediate local + keepalive
-            // "sin nombre" persistence above and only invoke the native guard when needed.
-            if (activeProgress || state.activeUploads > 0) {
+            // toolbar refresh / tab close), so engage the native confirmation guard first
+            // and immediately persist the draft in place without duplicating records.
+            if (guardReload || state.activeUploads > 0) {
                 event.preventDefault();
                 event.returnValue = "";
             }
+            try {
+                persistEmergencyDraftOnUnload({ recordNotice: false });
+            } catch (_) {
+                /* preserve native beforeunload prompt even if storage is unavailable */
+            }
         });
         window.addEventListener("keydown", function (event) {
-            if (!hasActiveExamCreationProgress() || state.leaveModalOpen) {
-                return;
-            }
             const key = String(event.key || "").toLowerCase();
             const code = String(event.code || "");
             const isReloadShortcut =
@@ -1817,11 +1945,17 @@
             if (!isReloadShortcut) {
                 return;
             }
+            if (!shouldGuardCreatorReload()) {
+                return;
+            }
             event.preventDefault();
             if (typeof event.stopImmediatePropagation === "function") {
                 event.stopImmediatePropagation();
             } else {
                 event.stopPropagation();
+            }
+            if (state.leaveModalOpen) {
+                return;
             }
             guardCreatorReload(function () {
                 window.location.reload();

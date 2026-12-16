@@ -4076,3 +4076,17 @@ html.dark-mode .grading-queue-scroll::-webkit-scrollbar-thumb:active,
 html.dark-mode .grading-aside-scroll::-webkit-scrollbar-thumb:active {
     background: #ef4444;
 }
+
+/* Creator leave / reload confirmation modal — resilient visibility independent of CDN utility timing */
+#creator-leave-confirm-modal.hidden {
+    display: none !important;
+}
+
+#creator-leave-confirm-modal.is-open {
+    display: flex !important;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+}
