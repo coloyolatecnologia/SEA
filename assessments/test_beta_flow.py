@@ -38,7 +38,7 @@ def make_question(prompt="¿La tierra es redonda?"):
     return {
         "question_type": QuestionType.TRUE_FALSE,
         "prompt_content": prompt,
-        "max_points": Decimal("1.00"),
+        "max_points": Decimal("20.00"),
         "correct_answer_payload": {"answer": "true"},
     }
 
@@ -253,7 +253,7 @@ class EducatorCrudTests(TestCase):
                 "questions-0-section": "",
                 "questions-0-question_type": QuestionType.TRUE_FALSE,
                 "questions-0-prompt_content": "¿Preparado?",
-                "questions-0-max_points": "1.00",
+                "questions-0-max_points": "20.00",
                 "questions-0-options_text": "",
                 "questions-0-correct_answer": "Verdadero",
             },
@@ -282,7 +282,7 @@ class EducatorCrudTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("assessments:educator_dashboard"),
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=monitor",
             fetch_redirect_response=False,
         )
         self.assertFalse(Exam.objects.active().filter(pk=self.exam.pk).exists())
@@ -346,6 +346,7 @@ class EducatorCrudTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 40,
+                    "max_score": "5,00",
                     "publish": True,
                     "questions": [{"type": "short", "prompt": "", "points": 5}],
                 }
@@ -370,6 +371,7 @@ class EducatorCrudTests(TestCase):
                     "section": "A",
                     "date": tomorrow_iso,
                     "duration": 40,
+                    "max_score": "5,00",
                     "publish": True,
                     "questions": [{"type": "truefalse", "prompt": "¿Válido?", "points": 5, "answer": True}],
                 }
@@ -418,6 +420,7 @@ class EducatorCrudTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 40,
+                    "max_score": "5,00",
                     "publish": True,
                     "questions": [{"type": "truefalse", "prompt": "¿Listo hoy?", "points": 5, "answer": True}],
                 }

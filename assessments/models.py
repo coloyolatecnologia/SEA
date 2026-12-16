@@ -56,6 +56,24 @@ class ExamAuditAction(models.TextChoices):
 
 
 TRASH_RETENTION_DAYS = 14
+ALLOWED_EXAM_MAX_SCORES = (
+    Decimal("5.00"),
+    Decimal("10.00"),
+    Decimal("15.00"),
+    Decimal("20.00"),
+)
+
+
+def validate_exam_max_score_threshold(value):
+    if value is None:
+        raise ValidationError(
+            "La nota máxima debe ser 5,00, 10,00, 15,00 o 20,00 puntos."
+        )
+    quantized = Decimal(str(value)).quantize(Decimal("0.01"))
+    if quantized not in ALLOWED_EXAM_MAX_SCORES:
+        raise ValidationError(
+            "La nota máxima debe ser uno de los umbrales permitidos: 5,00, 10,00, 15,00 o 20,00 puntos."
+        )
 
 
 class SubmissionStatus(models.TextChoices):
@@ -326,7 +344,7 @@ class Exam(models.Model):
         max_digits=6,
         decimal_places=2,
         default=Decimal("20.00"),
-        validators=[MinValueValidator(Decimal("0.10"))],
+        validators=[validate_exam_max_score_threshold],
     )
     allow_late_submissions = models.BooleanField(
         default=False,
@@ -374,6 +392,10 @@ class Exam(models.Model):
             models.CheckConstraint(
                 condition=models.Q(max_score__gt=0),
                 name="exam_max_score_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(max_score__in=ALLOWED_EXAM_MAX_SCORES),
+                name="exam_max_score_allowed_threshold",
             ),
             models.CheckConstraint(
                 condition=models.Q(state__in=ExamState.values),

@@ -320,6 +320,41 @@ def subject_catalog_names():
     return names or list(SUBJECT_NAMES)
 
 
+EXAM_MAX_SCORE_CHOICES = (
+    ("5.00", "5,00"),
+    ("10.00", "10,00"),
+    ("15.00", "15,00"),
+    ("20.00", "20,00"),
+)
+ALLOWED_MAX_SCORE_STRINGS = {choice[0] for choice in EXAM_MAX_SCORE_CHOICES}
+
+
+class ThresholdMaxScoreField(forms.ChoiceField):
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("choices", EXAM_MAX_SCORE_CHOICES)
+        kwargs.setdefault("required", False)
+        kwargs.setdefault("initial", "20.00")
+        super().__init__(*args, **kwargs)
+
+    def to_python(self, value):
+        raw = str(value or "").strip()
+        if not raw:
+            return "20.00"
+        try:
+            dec = Decimal(raw.replace(",", ".")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            return f"{dec:.2f}"
+        except (InvalidOperation, TypeError, ValueError):
+            return raw
+
+    def validate(self, value):
+        if value not in ALLOWED_MAX_SCORE_STRINGS:
+            raise ValidationError(
+                "La nota máxima debe ser uno de los umbrales permitidos: 5,00, 10,00, 15,00 o 20,00 puntos."
+            )
+
+
 class ExamForm(forms.ModelForm):
     subject = forms.ChoiceField(
         choices=[("", "Seleccione una materia")],
@@ -327,18 +362,8 @@ class ExamForm(forms.ModelForm):
     )
     grade = forms.ChoiceField(label="Grado")
     section = forms.ChoiceField(label="Sección")
-    max_score = forms.CharField(
+    max_score = ThresholdMaxScoreField(
         label="Nota máxima",
-        required=False,
-        initial="20,00",
-        widget=forms.TextInput(
-            attrs={
-                "inputmode": "decimal",
-                "autocomplete": "off",
-                "placeholder": "20,00",
-                "class": "no-number-spinner",
-            }
-        ),
         help_text="",
     )
 
@@ -427,9 +452,10 @@ class ExamForm(forms.ModelForm):
         self.fields["end_window"].widget.attrs["min"] = min_dt
         if not self.is_bound:
             inst_max = getattr(self.instance, "max_score", None)
-            self.initial["max_score"] = format_spanish_score(
-                inst_max if inst_max is not None else DEFAULT_MAX_SCORE
-            )
+            resolved_init = Decimal(
+                str(inst_max if inst_max is not None else DEFAULT_MAX_SCORE)
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            self.initial["max_score"] = f"{resolved_init:.2f}"
 
     class Meta:
         model = Exam
@@ -489,11 +515,13 @@ class ExamForm(forms.ModelForm):
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             )
         except (InvalidOperation, TypeError, ValueError) as exc:
-            raise ValidationError("Ingresa una nota máxima válida (ej. 20,00).") from exc
-        if val < MIN_QUESTION_POINTS:
-            raise ValidationError("La nota máxima debe ser al menos 0,10 puntos.")
-        if val > MAX_TARGET_SCORE:
-            raise ValidationError("La nota máxima no puede superar 999,99 puntos.")
+            raise ValidationError(
+                "La nota máxima debe ser uno de los umbrales permitidos: 5,00, 10,00, 15,00 o 20,00 puntos."
+            ) from exc
+        if f"{val:.2f}" not in ALLOWED_MAX_SCORE_STRINGS:
+            raise ValidationError(
+                "La nota máxima debe ser uno de los umbrales permitidos: 5,00, 10,00, 15,00 o 20,00 puntos."
+            )
         return val
 
     def clean(self):
@@ -582,10 +610,10 @@ class QuestionForm(forms.Form):
         max_value=MAX_QUESTION_WEIGHT,
         error_messages={
             "min_value": "Cada pregunta debe tener una puntuación mínima de 0,10 puntos.",
-            "max_value": "La puntuación de cada pregunta no puede superar los 999,99 puntos.",
+            "max_value": "La puntuación de cada pregunta no puede superar los 20,00 puntos.",
         },
         widget=forms.NumberInput(
-            attrs={"min": "0.10", "max": "999.99", "step": "0.50", "class": "no-number-spinner"}
+            attrs={"min": "0.10", "max": "20.00", "step": "0.50", "class": "no-number-spinner"}
         ),
     )
     options_text = forms.CharField(

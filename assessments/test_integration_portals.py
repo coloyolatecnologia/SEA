@@ -743,6 +743,7 @@ class PortalsIntegrationTestCase(TestCase):
             "grade": "5to Año",
             "section": "B",
             "duration": 60,
+            "max_score": "10,00",
             "questions": [
                 {
                     "type": "simple",
@@ -795,6 +796,7 @@ class PortalsIntegrationTestCase(TestCase):
             "section": "B",
             "duration": 45,
             "date": "2030-05-20",
+            "max_score": "5,00",
             "questions": [
                 {
                     "type": "multiple",
@@ -834,6 +836,7 @@ class PortalsIntegrationTestCase(TestCase):
             "section": "B",
             "duration": 50,
             "date": "2030-06-10",
+            "max_score": "10,00",
             "sections": [
                 {
                     "title": "Fundamentos",
@@ -1058,6 +1061,7 @@ class PortalsIntegrationTestCase(TestCase):
             start_window=now,
             end_window=now + timezone.timedelta(hours=1),
             duration_minutes=30,
+            max_score=Decimal("10.00"),
             questions=[question],
         )
         self.assertEqual(exam.subject, "ITP")
@@ -1072,6 +1076,7 @@ class PortalsIntegrationTestCase(TestCase):
                 start_window=now,
                 end_window=now + timezone.timedelta(hours=1),
                 duration_minutes=30,
+                max_score=Decimal("10.00"),
                 questions=[question],
             )
 

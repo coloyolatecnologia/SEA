@@ -164,8 +164,10 @@
                                                 <button type="submit" data-lock-action-btn="lock" class="inline-flex items-center justify-center w-[6.5rem] text-xs font-bold px-2.5 py-1.5 rounded-lg border border-neutral-300 text-neutral-800 hover:bg-neutral-50 whitespace-nowrap">Bloquear</button>
                                             </form>
                                         {% endif %}
-                                        <form method="post" action="{% url 'assessments:exam_delete' exam.pk %}" class="inline-flex shrink-0" data-confirm-title="Mover a la papelera" data-confirm-label="Mover a papelera" data-confirm="La evaluación «{{ exam.title }}» se moverá a la Papelera durante {{ trash_retention_days|default:14 }} días, donde podrás restaurarla. Pasado ese plazo se retirará de las vistas activas conservando su registro en la base de datos para auditoría.">
+                                        <form method="post" action="{% url 'assessments:exam_delete' exam.pk %}" data-delete-exam-form="true" class="inline-flex shrink-0" data-confirm-title="Mover a la papelera" data-confirm-label="Mover a papelera" data-confirm="La evaluación «{{ exam.title }}» se moverá a la Papelera durante {{ trash_retention_days|default:14 }} días, donde podrás restaurarla. Pasado ese plazo se retirará de las vistas activas conservando su registro en la base de datos para auditoría.">
                                             {% csrf_token %}
+                                            <input type="hidden" name="grade" value="{{ eval_grade_filter|default:'' }}">
+                                            <input type="hidden" name="section" value="{{ eval_section_filter|default:'' }}">
                                             <button type="submit" class="inline-flex items-center justify-center text-xs font-bold px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 whitespace-nowrap" title="Mover a la papelera">
                                                 <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
                                             </button>

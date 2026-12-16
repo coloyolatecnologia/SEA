@@ -69,6 +69,7 @@ class GradingAndPublishedLockTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=45,
+            max_score=Decimal("15.00"),
             questions=[
                 {
                     "question_type": QuestionType.MULTIPLE_CHOICE,
@@ -242,20 +243,20 @@ class GradingAndPublishedLockTests(TestCase):
         self.sub_1.refresh_from_db()
         self.assertEqual(self.sub_1.status, SubmissionStatus.SUBMITTED)
 
-        # Accept positive decimal >= 0,10 (5 auto MC + 5 auto Fill + 0,2 manual = 10,20 / 15,00 raw -> 13,60 / 20,00)
+        # Accept positive decimal >= 0,10 (5 auto MC + 5 auto Fill + 0,2 manual = 10,20 / 15,00)
         min_pos_resp = self.client.post(
             api_url,
             data=json.dumps({"manual_scores": {str(self.q_short.pk): "0,2"}}),
             content_type="application/json",
         )
         self.assertEqual(min_pos_resp.status_code, 200)
-        self.assertEqual(min_pos_resp.json()["score"], "13.60")
-        self.assertEqual(min_pos_resp.json()["score_es"], "13,60")
+        self.assertEqual(min_pos_resp.json()["score"], "10.20")
+        self.assertEqual(min_pos_resp.json()["score_es"], "10,20")
         self.assertEqual(min_pos_resp.json()["raw_earned"], "10.20")
         self.assertEqual(min_pos_resp.json()["raw_max"], "15.00")
-        self.assertEqual(min_pos_resp.json()["max_score"], "20.00")
+        self.assertEqual(min_pos_resp.json()["max_score"], "15.00")
 
-        # Accept Spanish comma decimal within max_points (5 auto MC + 5 auto Fill + 3,5 manual = 13,50 / 15,00 raw -> 18,00 / 20,00)
+        # Accept Spanish comma decimal within max_points (5 auto MC + 5 auto Fill + 3,5 manual = 13,50 / 15,00)
         ok_resp = self.client.post(
             api_url,
             data=json.dumps({"manual_scores": {str(self.q_short.pk): "3,5"}}),
@@ -264,8 +265,8 @@ class GradingAndPublishedLockTests(TestCase):
         self.assertEqual(ok_resp.status_code, 200)
         body = ok_resp.json()
         self.assertTrue(body["ok"])
-        self.assertEqual(body["score"], "18.00")
-        self.assertEqual(body["score_es"], "18,00")
+        self.assertEqual(body["score"], "13.50")
+        self.assertEqual(body["score_es"], "13,50")
         self.assertEqual(body["raw_earned"], "13.50")
 
         # Reset sub_1 to SUBMITTED and test submission_grade form advances to sub_2 while keeping sub_1 accessible
@@ -276,7 +277,7 @@ class GradingAndPublishedLockTests(TestCase):
             grade_url,
             {
                 f"manual_score_{self.q_short.pk}": "4,25",
-                "final_score": "19,00",
+                "final_score": "14,25",
                 "feedback": "Excelente explicación",
             },
         )
@@ -287,10 +288,10 @@ class GradingAndPublishedLockTests(TestCase):
         )
         self.sub_1.refresh_from_db()
         self.assertEqual(self.sub_1.status, SubmissionStatus.GRADED)
-        self.assertEqual(self.sub_1.final_score, Decimal("19.00"))
+        self.assertEqual(self.sub_1.final_score, Decimal("14.25"))
         self.assertEqual(self.sub_1.raw_earned_points, Decimal("14.25"))
         self.assertEqual(self.sub_1.raw_max_points, Decimal("15.00"))
-        self.assertEqual(self.sub_1.target_max_score, Decimal("20.00"))
+        self.assertEqual(self.sub_1.target_max_score, Decimal("15.00"))
 
         # Previous submission remains accessible to re-open and edit
         revisit_resp = self.client.get(grade_url)
@@ -460,6 +461,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                     "section": "A",
                     "date": timezone.localdate().isoformat(),
                     "duration": 45,
+                    "max_score": "5,00",
                     "publish": False,
                     "sections": [
                         {
@@ -560,7 +562,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                                     {
                                         "type": "simple",
                                         "prompt": "Observa el esquema.",
-                                        "points": 5,
+                                        "points": 20,
                                         "options": [
                                             {"text": "Correcta", "correct": True},
                                             {"text": "Incorrecta", "correct": False},
@@ -839,7 +841,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                                 {
                                     "type": "truefalse",
                                     "prompt": "¿Verdadero?",
-                                    "points": 5,
+                                    "points": 20,
                                     "answer": True,
                                 }
                             ],
@@ -872,6 +874,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 30,
+                    "max_score": "5,00",
                     "publish": True,
                     "sections": [
                         {
@@ -922,6 +925,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                     "section": "B",
                     "date": (timezone.localdate() + timedelta(days=2)).isoformat(),
                     "duration": 45,
+                    "max_score": "5,00",
                     "publish": False,
                     "sections": [
                         {
@@ -1034,7 +1038,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         self.assertEqual(resp_zero_total.status_code, 400)
         self.assertIn("0 puntos totales", resp_zero_total.json().get("error", ""))
 
-        # 0.1-point question succeeds
+        # 0.1-point question succeeds when total equals a standardized threshold (0.10 + 4.90 = 5.00)
         resp_min_ok = self.client.post(
             save_url,
             data=json.dumps(
@@ -1045,11 +1049,13 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 30,
+                    "max_score": "5,00",
                     "sections": [
                         {
                             "title": "General",
                             "questions": [
-                                {"type": "truefalse", "prompt": "Mínimo", "points": 0.1, "answer": True}
+                                {"type": "truefalse", "prompt": "Mínimo", "points": 0.1, "answer": True},
+                                {"type": "truefalse", "prompt": "Resto", "points": 4.9, "answer": False},
                             ],
                         }
                     ],
@@ -1059,7 +1065,10 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         )
         self.assertEqual(resp_min_ok.status_code, 200)
         saved_exam = Exam.objects.get(pk=resp_min_ok.json()["exam_id"])
-        self.assertEqual(saved_exam.questions.get().max_points, Decimal("0.10"))
+        self.assertEqual(
+            saved_exam.questions.order_by("order_index").first().max_points,
+            Decimal("0.10"),
+        )
 
         # QuestionForm enforces >= 0.10
         bad_form = QuestionForm(
@@ -1131,7 +1140,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         self.assertContains(creator_resp, 'id="creator-publish-btn"')
         self.assertContains(creator_resp, "creator-publish-disabled")
 
-        # Arbitrary question weights > 20 pts and raw sums > 20 pts are allowed and normalized onto max_score
+        # Single question > 20 pts (25 pts) rejected under fixed-threshold system
         resp_single_over = self.client.post(
             save_url,
             data=json.dumps(
@@ -1155,11 +1164,9 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
             ),
             content_type="application/json",
         )
-        self.assertEqual(resp_single_over.status_code, 200)
-        self.assertEqual(resp_single_over.json()["max_score_es"], "20,00")
-        self.assertEqual(resp_single_over.json()["raw_total_points_es"], "25,00")
+        self.assertEqual(resp_single_over.status_code, 400)
 
-        # Sum of questions > 20 pts (12 + 10 = 22 raw pts) publishes cleanly onto default 20,00 scale
+        # Unbalanced sum (12 + 10 = 22 != 20.00) is rejected on explicit save/publish
         resp_sum_over = self.client.post(
             save_url,
             data=json.dumps(
@@ -1170,6 +1177,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 30,
+                    "max_score": "20,00",
                     "publish": True,
                     "sections": [
                         {
@@ -1184,10 +1192,34 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
             ),
             content_type="application/json",
         )
-        self.assertEqual(resp_sum_over.status_code, 200)
-        exam_over = Exam.objects.get(pk=resp_sum_over.json()["exam_id"])
-        self.assertEqual(exam_over.state, ExamState.DEPLOYED)
-        self.assertEqual(exam_over.max_score, Decimal("20.00"))
+        self.assertEqual(resp_sum_over.status_code, 400)
+
+        # Non-standard max_score threshold (e.g. 12,00 or 50,00) is rejected
+        for bad_threshold in ("12,00", "25,00", "50,00", "100,00"):
+            resp_bad_t = self.client.post(
+                save_url,
+                data=json.dumps(
+                    {
+                        "title": "Umbral_invalido",
+                        "subject": "Programación",
+                        "grade": "4to Año",
+                        "section": "A",
+                        "date": today_iso,
+                        "duration": 30,
+                        "max_score": bad_threshold,
+                        "sections": [
+                            {
+                                "title": "General",
+                                "questions": [
+                                    {"type": "truefalse", "prompt": "P1", "points": 5, "answer": True}
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(resp_bad_t.status_code, 400, f"Should reject threshold {bad_threshold}")
 
         # Accept exact 20,00-point exam (10 + 10)
         resp_ok_20 = self.client.post(
@@ -1200,6 +1232,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 45,
+                    "max_score": "20,00",
                     "publish": True,
                     "sections": [
                         {
@@ -1223,7 +1256,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         self.assertEqual(detail_resp.status_code, 200)
         self.assertContains(detail_resp, "20,00 pts · Escala 20,00")
 
-        # QuestionForm & QuestionFormSet permit raw weights > 20.00 while enforcing positive >= 0.10
+        # QuestionForm enforces <= 20.00 ceiling and >= 0.10 floor
         high_q_form = QuestionForm(
             data={
                 "question_type": QuestionType.TRUE_FALSE,
@@ -1232,9 +1265,9 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                 "correct_answer": "Verdadero",
             }
         )
-        self.assertTrue(high_q_form.is_valid())
+        self.assertFalse(high_q_form.is_valid())
 
-        high_formset = QuestionFormSet(
+        valid_formset = QuestionFormSet(
             data={
                 "form-TOTAL_FORMS": "2",
                 "form-INITIAL_FORMS": "0",
@@ -1242,7 +1275,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                 "form-MAX_NUM_FORMS": "1000",
                 "form-0-question_type": QuestionType.TRUE_FALSE,
                 "form-0-prompt_content": "P1",
-                "form-0-max_points": "15.00",
+                "form-0-max_points": "10.00",
                 "form-0-correct_answer": "Verdadero",
                 "form-1-question_type": QuestionType.TRUE_FALSE,
                 "form-1-prompt_content": "P2",
@@ -1250,40 +1283,30 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                 "form-1-correct_answer": "Falso",
             }
         )
-        self.assertTrue(high_formset.is_valid())
+        self.assertTrue(valid_formset.is_valid())
 
-        # create_question allows adding weights that push raw total above exam.max_score
+        # Balanced draft on 15.00 threshold publishes cleanly
         now = timezone.now()
-        draft_18 = create_exam(
+        draft_15 = create_exam(
             creator=self.educator,
-            title="Borrador 18 pts",
+            title="Borrador 15 pts",
             subject="Programación",
             grade="4to Año",
             section="A",
             start_window=now,
             end_window=now + timedelta(hours=2),
             duration_minutes=45,
+            max_score=Decimal("15.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
                     "prompt_content": "P1",
-                    "max_points": Decimal("18.00"),
+                    "max_points": Decimal("15.00"),
                     "correct_answer_payload": {"answer": "true"},
                 }
             ],
         )
-        created_q2 = create_question(
-            exam=draft_18,
-            educator=self.educator,
-            section=draft_18.sections.first().pk,
-            question_data={
-                "question_type": QuestionType.TRUE_FALSE,
-                "prompt_content": "P2",
-                "max_points": Decimal("3.00"),
-                "correct_answer_payload": {"answer": "false"},
-            },
-        )
-        self.assertEqual(created_q2.max_points, Decimal("3.00"))
+        self.assertEqual(draft_15.max_score, Decimal("15.00"))
 
     def test_raw_or_incomplete_draft_cannot_be_published_in_ui_or_backend(self):
         save_url = reverse("assessments:exam_save_api")
@@ -1333,6 +1356,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
             start_window=now,
             end_window=now + timedelta(hours=2),
             duration_minutes=45,
+            max_score=Decimal("10.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -1360,6 +1384,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                     "section": "A",
                     "date": timezone.localdate().isoformat(),
                     "duration": 45,
+                    "max_score": "5,00",
                     "publish": False,
                     "sections": [
                         {

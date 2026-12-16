@@ -174,6 +174,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     "section": "A",
                     "date": timezone.localdate().isoformat(),
                     "duration": 30,
+                    "max_score": "5,00",
                     "publish": False,
                     "sections": [
                         {
@@ -639,6 +640,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 45,
+                    "max_score": "5,00",
                     "sections": [
                         {
                             "title": "Bloque 1",
@@ -672,6 +674,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                         "section": "A",
                         "date": today_iso,
                         "duration": 45,
+                        "max_score": "5,00",
                         "sections": [
                             {
                                 "title": "Bloque 1",
@@ -697,6 +700,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     start_window=timezone.now(),
                     end_window=timezone.now() + timedelta(hours=2),
                     duration_minutes=30,
+                    max_score=Decimal("5.00"),
                     questions=[
                         {
                             "question_type": QuestionType.TRUE_FALSE,
@@ -945,8 +949,8 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(stats_resp.status_code, 200)
         self.assertContains(stats_resp, "/ 15,00")
 
-        # 100% auto-graded 15-pt raw exam on default 20,00 scale: rejects manual score override
-        # 2 correct (+10,00) out of 15,00 raw -> normalized proportionally to (10/15)*20 = 13,33 / 20,00
+        # 100% auto-graded 15-pt exam on fixed 15,00 threshold: rejects manual score override
+        # 2 correct (+10,00) out of 15,00 -> 10,00 / 15,00 locked
         exam_auto = create_exam(
             creator=self.educator,
             title="Auto_15_Puntos",
@@ -956,6 +960,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=30,
+            max_score=Decimal("15.00"),
             questions=[
                 {
                     "question_type": QuestionType.MULTIPLE_CHOICE,
@@ -1015,7 +1020,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(tamper_resp.status_code, 400)
         self.assertIn("bloqueado", tamper_resp.json().get("error", ""))
 
-        # Feedback-only save preserves locked auto-graded normalized 13,33 score and valid NOTA characters
+        # Feedback-only save preserves locked auto-graded 10,00 / 15,00 score and valid NOTA characters
         fb_resp = self.client.post(
             reverse("assessments:submission_grade", args=[exam_auto.pk, sub_auto.pk]),
             {"final_score": "15,00", "feedback": "Buen trabajo en selección múltiple, niño_1"},
@@ -1023,10 +1028,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(fb_resp.status_code, 302)
         sub_auto.refresh_from_db()
         self.assertEqual(sub_auto.status, SubmissionStatus.GRADED)
-        self.assertEqual(sub_auto.final_score, Decimal("13.33"))
+        self.assertEqual(sub_auto.final_score, Decimal("10.00"))
         self.assertEqual(sub_auto.raw_earned_points, Decimal("10.00"))
         self.assertEqual(sub_auto.raw_max_points, Decimal("15.00"))
-        self.assertEqual(sub_auto.target_max_score, Decimal("20.00"))
+        self.assertEqual(sub_auto.target_max_score, Decimal("15.00"))
         self.assertEqual(sub_auto.feedback, "Buen trabajo en selección múltiple, niño_1")
 
     def test_multimedia_section_has_prominent_add_resource_two_inputs_file_explorer_and_no_redundant_dropzone(self):
@@ -1141,6 +1146,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 35,
+                    "max_score": "10,00",
                     "publish": False,
                     "sections": [
                         {
@@ -1173,6 +1179,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 35,
+                    "max_score": "10,00",
                     "publish": True,
                     "sections": [
                         {
@@ -1204,6 +1211,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     "section": "A",
                     "date": today_iso,
                     "duration": 40,
+                    "max_score": "10,00",
                     "publish": False,
                     "sections": [
                         {
@@ -1295,13 +1303,13 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             Decimal("14.75"),
         )
 
-        # Scalable 50-question exam at 6,00 pts each (raw_max = 300,00 -> normalized onto default 20,00)
+        # Scalable 50-question balanced exam at 0,40 pts each (50 * 0,40 = 20,00 exact threshold)
         now = timezone.now()
         questions_50 = [
             {
                 "question_type": QuestionType.TRUE_FALSE,
                 "prompt_content": f"Pregunta multimedia {idx}",
-                "max_points": Decimal("6.00"),
+                "max_points": Decimal("0.40"),
                 "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
             }
             for idx in range(1, 51)
@@ -1315,6 +1323,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=60,
+            max_score=Decimal("20.00"),
             questions=questions_50,
         )
         self.assertEqual(exam_300.max_score, Decimal("20.00"))
@@ -1327,7 +1336,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             started_at=now - timedelta(minutes=5),
         )
         ordered_qs = list(exam_300.questions.order_by("order_index", "pk"))
-        # Answer 40 of 50 correctly -> 240,00 / 300,00 raw -> 16,00 / 20,00 normalized
+        # Answer 40 of 50 correctly -> 16,00 / 20,00 exact
         StudentAnswer.objects.bulk_create(
             [
                 StudentAnswer(
@@ -1341,44 +1350,108 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         close_attempt(sub_300, moment=now)
         sub_300.refresh_from_db()
         self.assertEqual(sub_300.status, SubmissionStatus.GRADED)
-        self.assertEqual(sub_300.raw_earned_points, Decimal("240.00"))
-        self.assertEqual(sub_300.raw_max_points, Decimal("300.00"))
+        self.assertEqual(sub_300.raw_earned_points, Decimal("16.00"))
+        self.assertEqual(sub_300.raw_max_points, Decimal("20.00"))
         self.assertEqual(sub_300.target_max_score, Decimal("20.00"))
         self.assertEqual(sub_300.final_score, Decimal("16.00"))
 
         # Historical audit immutability: changing exam.max_score later does not alter historical submission
-        Exam.objects.filter(pk=exam_300.pk).update(max_score=Decimal("100.00"))
+        Exam.objects.filter(pk=exam_300.pk).update(max_score=Decimal("15.00"))
         sub_300.refresh_from_db()
         sub_300.exam.refresh_from_db()
         historical = calculate_submission_grade(sub_300, persist=False)
         self.assertEqual(historical["max_score"], Decimal("20.00"))
-        self.assertEqual(historical["raw_earned"], Decimal("240.00"))
-        self.assertEqual(historical["raw_max"], Decimal("300.00"))
+        self.assertEqual(historical["raw_earned"], Decimal("16.00"))
+        self.assertEqual(historical["raw_max"], Decimal("20.00"))
         self.assertEqual(historical["final_grade"], Decimal("16.00"))
 
     def test_configurable_exam_max_score_via_api_and_form(self):
         from assessments.forms import ExamForm
+        from assessments.use_cases.authoring import (
+            ALLOWED_EXAM_MAX_SCORES,
+            rebalance_points_to_threshold,
+            update_exam,
+        )
 
         today_iso = timezone.localdate().isoformat()
         save_url = reverse("assessments:exam_save_api")
-        resp = self.client.post(
+
+        # 1) Non-standard thresholds (100,00 / 50,00 / 12,00) are rejected on API and ExamForm
+        for bad_max in ("100,00", "50,00", "12,00"):
+            bad_resp = self.client.post(
+                save_url,
+                data=json.dumps(
+                    {
+                        "title": "Escala_Invalida",
+                        "subject": "ITP",
+                        "grade": "4to Año",
+                        "section": "A",
+                        "date": today_iso,
+                        "duration": 45,
+                        "max_score": bad_max,
+                        "publish": True,
+                        "sections": [
+                            {
+                                "title": "Bloque Único",
+                                "questions": [
+                                    {"type": "truefalse", "prompt": "Q1", "points": "10,00", "answer": True},
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(bad_resp.status_code, 400, f"Should reject max_score={bad_max!r}")
+
+        # 2) Unbalanced question sum != selected threshold is rejected on explicit save
+        unbalanced_resp = self.client.post(
             save_url,
             data=json.dumps(
                 {
-                    "title": "Escala_100_Personalizada",
+                    "title": "Suma_Desbalanceada",
                     "subject": "ITP",
                     "grade": "4to Año",
                     "section": "A",
                     "date": today_iso,
                     "duration": 45,
-                    "max_score": "100,00",
+                    "max_score": "15,00",
                     "publish": True,
                     "sections": [
                         {
                             "title": "Bloque Único",
                             "questions": [
-                                {"type": "truefalse", "prompt": "Auto 15 pts", "points": "15,00", "answer": True},
+                                {"type": "truefalse", "prompt": "Auto 10 pts", "points": "10,00", "answer": True},
                                 {"type": "short", "prompt": "Manual 10 pts", "points": "10,00", "answer": "Criterio"},
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(unbalanced_resp.status_code, 400)
+        self.assertIn("coincidir exactamente", unbalanced_resp.json().get("error", ""))
+
+        # 3) Exact fixed threshold (15,00) with matching question sum (10,00 + 5,00 = 15,00) saves & grades cleanly
+        resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Escala_15_Estandarizada",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 45,
+                    "max_score": "15,00",
+                    "publish": True,
+                    "sections": [
+                        {
+                            "title": "Bloque Único",
+                            "questions": [
+                                {"type": "truefalse", "prompt": "Auto 10 pts", "points": "10,00", "answer": True},
+                                {"type": "short", "prompt": "Manual 5 pts", "points": "5,00", "answer": "Criterio"},
                             ],
                         }
                     ],
@@ -1388,16 +1461,16 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
-        self.assertEqual(body["max_score"], "100.00")
-        self.assertEqual(body["max_score_es"], "100,00")
-        self.assertEqual(body["raw_total_points_es"], "25,00")
+        self.assertEqual(body["max_score"], "15.00")
+        self.assertEqual(body["max_score_es"], "15,00")
+        self.assertEqual(body["raw_total_points_es"], "15,00")
 
-        exam_100 = Exam.objects.get(pk=body["exam_id"])
-        self.assertEqual(exam_100.max_score, Decimal("100.00"))
-        q_auto, q_manual = list(exam_100.questions.order_by("order_index", "pk"))
+        exam_15 = Exam.objects.get(pk=body["exam_id"])
+        self.assertEqual(exam_15.max_score, Decimal("15.00"))
+        q_auto, q_manual = list(exam_15.questions.order_by("order_index", "pk"))
         now = timezone.now()
         sub = Submission.objects.create(
-            exam=exam_100,
+            exam=exam_15,
             student=self.student,
             status=SubmissionStatus.SUBMITTED,
             started_at=now - timedelta(minutes=10),
@@ -1406,22 +1479,44 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         StudentAnswer.objects.create(submission=sub, question=q_auto, student_response_payload={"value": "true"})
         StudentAnswer.objects.create(submission=sub, question=q_manual, student_response_payload={"value": "Explicacion"})
 
-        # 15 auto + 5 manual = 20 / 25 raw -> 80,00 / 100,00 normalized
+        # 10,00 auto + 3,50 manual = 13,50 / 15,00 exact
         grade_api_resp = self.client.post(
             reverse("assessments:submission_grade_api", args=[sub.pk]),
-            data=json.dumps({"manual_scores": {str(q_manual.pk): "5,00"}}),
+            data=json.dumps({"manual_scores": {str(q_manual.pk): "3,50"}}),
             content_type="application/json",
         )
         self.assertEqual(grade_api_resp.status_code, 200)
         g_body = grade_api_resp.json()
-        self.assertEqual(g_body["score"], "80.00")
-        self.assertEqual(g_body["score_es"], "80,00")
-        self.assertEqual(g_body["raw_earned_es"], "20,00")
-        self.assertEqual(g_body["raw_max_es"], "25,00")
-        self.assertEqual(g_body["max_score_es"], "100,00")
+        self.assertEqual(g_body["score"], "13.50")
+        self.assertEqual(g_body["score_es"], "13,50")
+        self.assertEqual(g_body["raw_earned_es"], "13,50")
+        self.assertEqual(g_body["raw_max_es"], "15,00")
+        self.assertEqual(g_body["max_score_es"], "15,00")
 
-        # ExamForm accepts Spanish comma max_score and defaults cleanly to 20.00 when omitted
-        form_custom = ExamForm(
+        # 4) ExamForm accepts ONLY 5,00 / 10,00 / 15,00 / 20,00 and rejects arbitrary values
+        for valid_choice, expected_dec in (
+            ("5,00", Decimal("5.00")),
+            ("10,00", Decimal("10.00")),
+            ("15,00", Decimal("15.00")),
+            ("20,00", Decimal("20.00")),
+        ):
+            form_ok = ExamForm(
+                data={
+                    "title": f"Formulario_Umbral_{int(expected_dec)}",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "start_window": (now + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M"),
+                    "end_window": (now + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+                    "duration_minutes": 45,
+                    "max_score": valid_choice,
+                },
+                allowed_subjects=["ITP"],
+            )
+            self.assertTrue(form_ok.is_valid(), form_ok.errors)
+            self.assertEqual(form_ok.cleaned_data["max_score"], expected_dec)
+
+        form_invalid = ExamForm(
             data={
                 "title": "Formulario_Escala_50",
                 "subject": "ITP",
@@ -1434,8 +1529,121 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             },
             allowed_subjects=["ITP"],
         )
-        self.assertTrue(form_custom.is_valid(), form_custom.errors)
-        self.assertEqual(form_custom.cleaned_data["max_score"], Decimal("50.00"))
+        self.assertFalse(form_invalid.is_valid())
+        self.assertIn("max_score", form_invalid.errors)
+
+        # 5) Exact-Decimal rebalancing math: proportional rescaling, 0,01 remainder absorption, & clamping
+        self.assertEqual(
+            ALLOWED_EXAM_MAX_SCORES,
+            (Decimal("5.00"), Decimal("10.00"), Decimal("15.00"), Decimal("20.00")),
+        )
+        for target in ALLOWED_EXAM_MAX_SCORES:
+            rescaled = rebalance_points_to_threshold(
+                [Decimal("5.00"), Decimal("5.00"), Decimal("10.00")],
+                target,
+            )
+            self.assertEqual(sum(rescaled, Decimal("0.00")), target)
+
+        # 3 equal items on 20,00 -> exact 20,00 with 0,01 remainder absorbed on final item
+        three_on_20 = rebalance_points_to_threshold(
+            [Decimal("1.00"), Decimal("1.00"), Decimal("1.00")],
+            Decimal("20.00"),
+        )
+        self.assertEqual(sum(three_on_20, Decimal("0.00")), Decimal("20.00"))
+        self.assertEqual(three_on_20, [Decimal("6.67"), Decimal("6.67"), Decimal("6.66")])
+
+        # Increase item 0 to 12,00 on 20,00 -> remaining 2 equal items drop to 4,00 + 4,00
+        inc_rebalanced = rebalance_points_to_threshold(
+            [Decimal("12.00"), Decimal("5.00"), Decimal("5.00")],
+            Decimal("20.00"),
+            locked_index=0,
+        )
+        self.assertEqual(inc_rebalanced, [Decimal("12.00"), Decimal("4.00"), Decimal("4.00")])
+        self.assertEqual(sum(inc_rebalanced, Decimal("0.00")), Decimal("20.00"))
+
+        # Decrease item 0 to 2,00 on 20,00 -> remaining items grow proportionally to fill 18,00
+        dec_rebalanced = rebalance_points_to_threshold(
+            [Decimal("2.00"), Decimal("4.00"), Decimal("8.00")],
+            Decimal("20.00"),
+            locked_index=0,
+        )
+        self.assertEqual(dec_rebalanced, [Decimal("2.00"), Decimal("6.00"), Decimal("12.00")])
+        self.assertEqual(sum(dec_rebalanced, Decimal("0.00")), Decimal("20.00"))
+
+        # Clamping edited item within [0,00, exam_max]
+        clamped_high = rebalance_points_to_threshold(
+            [Decimal("99.00"), Decimal("5.00")],
+            Decimal("10.00"),
+            locked_index=0,
+        )
+        self.assertEqual(clamped_high, [Decimal("10.00"), Decimal("0.00")])
+
+        # update_exam rescaling max_score without explicit questions auto-rebalances stored questions
+        draft_rescale = create_exam(
+            creator=self.educator,
+            title="Borrador_Reescalado_Auto",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=40,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "P1",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "P2",
+                    "max_points": Decimal("15.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "false"},
+                },
+            ],
+        )
+        update_exam(
+            exam=draft_rescale,
+            educator=self.educator,
+            title=draft_rescale.title,
+            start_window=draft_rescale.start_window,
+            end_window=draft_rescale.end_window,
+            duration_minutes=draft_rescale.duration_minutes,
+            max_score=Decimal("10.00"),
+        )
+        rescaled_qs = list(draft_rescale.questions.order_by("order_index", "pk").values_list("max_points", flat=True))
+        self.assertEqual(rescaled_qs, [Decimal("2.50"), Decimal("7.50")])
+        self.assertEqual(sum(rescaled_qs, Decimal("0.00")), Decimal("10.00"))
+
+        # 6) Frontend Formulario Principal threshold selector & self-balancing engine hooks
+        dash_creator = self.client.get(reverse("assessments:educator_dashboard") + "?view=creator")
+        self.assertEqual(dash_creator.status_code, 200)
+        creator_html = dash_creator.content.decode("utf-8")
+        self.assertIn('data-max-score-selector="true"', creator_html)
+        for data_val, label in (
+            ("5.00", "5,00"),
+            ("10.00", "10,00"),
+            ("15.00", "15,00"),
+            ("20.00", "20,00"),
+        ):
+            self.assertIn(f'data-max-score-option="{data_val}"', creator_html)
+            self.assertIn(f">{label}</button>", creator_html)
+
+        builder_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js"
+        ).read_text(encoding="utf-8")
+        for symbol in (
+            "ALLOWED_MAX_SCORES",
+            "allocateCentsProportionally",
+            "rebalanceAllToExamMax",
+            "rebalanceAfterQuestionEdit",
+            "rebalanceAfterSectionEdit",
+            "setExamMaxScoreThreshold",
+            "data-section-points",
+        ):
+            self.assertIn(symbol, builder_js)
 
     def test_grading_note_special_character_restriction_frontend_and_backend(self):
         from assessments.forms import GradeSubmissionForm
@@ -1450,11 +1658,12 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=30,
+            max_score=Decimal("20.00"),
             questions=[
                 {
                     "question_type": QuestionType.SHORT_ANSWER,
                     "prompt_content": "Explica el proceso",
-                    "max_points": Decimal("5.00"),
+                    "max_points": Decimal("20.00"),
                     "correct_answer_payload": {"ui_type": "short", "answer": "Criterio"},
                 },
             ],
@@ -1517,7 +1726,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         ok_post = self.client.post(
             grade_url,
             {
-                f"manual_score_{q_short.pk}": "4,00",
+                f"manual_score_{q_short.pk}": "16,00",
                 "final_score": "16,00",
                 "feedback": valid_note,
             },
@@ -1540,7 +1749,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=40,
-            max_score=Decimal("20.00"),
+            max_score=Decimal("15.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -1592,21 +1801,21 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertContains(grade_resp, "Máx 5,00 pts")
         self.assertContains(grade_resp, "/ 5,00</span>")
         self.assertContains(grade_resp, 'data-raw-max-points="15.00"')
-        self.assertContains(grade_resp, 'data-max-score="20.00"')
+        self.assertContains(grade_resp, 'data-max-score="15.00"')
         self.assertContains(grade_resp, "calculateProportionalGrade")
         self.assertNotContains(grade_resp, "formatCompactComma")
 
-        # Save manual 7/15 -> wait q2 max is 5,00: award 4,00 -> raw 9/15 -> normalized 12,00 / 20,00
+        # Save manual 4,00 on q2 (max 5,00): 5,00 auto + 4,00 manual = 9,00 / 15,00
         self.client.post(
             grade_url,
-            {f"manual_score_{q2.pk}": "4", "final_score": "12,00", "feedback": "Muy_bien, sigue así"},
+            {f"manual_score_{q2.pk}": "4", "final_score": "9,00", "feedback": "Muy_bien, sigue así"},
         )
         sub.refresh_from_db()
-        self.assertEqual(sub.final_score, Decimal("12.00"))
+        self.assertEqual(sub.final_score, Decimal("9.00"))
         complete_resp = student_client.get(reverse("assessments:student_complete", args=[exam.link_token]))
         self.assertEqual(complete_resp.status_code, 200)
-        self.assertContains(complete_resp, "12,00")
-        self.assertContains(complete_resp, "de 20,00")
+        self.assertContains(complete_resp, "9,00")
+        self.assertContains(complete_resp, "de 15,00")
 
         # Authoring creator_builder.js uses standardized two-decimal text inputs for [data-points]
         builder_js = (
@@ -1629,6 +1838,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=40,
+            max_score=Decimal("5.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -1760,6 +1970,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                         "section": "A",
                         "date": today_iso,
                         "duration": 45,
+                        "max_score": "5,00",
                         "publish": True,
                         "sections": [
                             {
@@ -1861,6 +2072,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     "subject": "ITP",
                     "grade": "4to Año",
                     "section": "A",
+                    "max_score": "5,00",
                     "autosave": False,
                     "publish": False,
                     "sections": [
@@ -1885,6 +2097,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     "subject": "ITP",
                     "grade": "4to Año",
                     "section": "A",
+                    "max_score": "5,00",
                     "autosave": True,
                     "publish": False,
                     "sections": [
@@ -1917,6 +2130,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                     "subject": "ITP",
                     "grade": "4to Año",
                     "section": "A",
+                    "max_score": "5,00",
                     "autosave": False,
                     "publish": False,
                     "sections": [
@@ -1966,6 +2180,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=45,
+            max_score=Decimal("5.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -1995,6 +2210,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(hours=3),
             end_window=now - timedelta(minutes=15),
             duration_minutes=45,
+            max_score=Decimal("5.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -2040,6 +2256,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=45,
+            max_score=Decimal("5.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -2091,6 +2308,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
             duration_minutes=45,
+            max_score=Decimal("5.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -2211,7 +2429,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
 
         out1 = StringIO()
         call_command("restore_working_exams", "--refresh-windows", stdout=out1)
-        self.assertIn("8 creados, 0 ya presentes, 12 entregas restauradas", out1.getvalue())
+        self.assertIn("10 creados, 0 ya presentes, 12 entregas restauradas", out1.getvalue())
         self.assertTrue(
             Exam.objects.filter(title="Bases de la ITP en Venezuela").exists()
         )
@@ -2233,16 +2451,107 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(new_test_exam.questions.count(), 6)
         self.assertTrue(new_test_exam.can_launch_test_mode)
 
+        # Verify both new all-question-types sample exams cover all 8 types + media + 20.00 pts
+        expected_ui_types = [
+            "simple",
+            "multiple",
+            "truefalse",
+            "short",
+            "fill",
+            "dragdrop",
+            "matching",
+            "essay",
+        ]
+        sample_exam_1 = Exam.objects.filter(
+            title="Evaluación Completa de Prueba 1 · Todos los Tipos de Pregunta"
+        ).first()
+        sample_exam_2 = Exam.objects.filter(
+            title="Evaluación Completa de Prueba 2 · Simulacro Vencido (Todos los Tipos)"
+        ).first()
+        self.assertIsNotNone(sample_exam_1)
+        self.assertIsNotNone(sample_exam_2)
+        self.assertEqual(sample_exam_1.state, ExamState.CLOSED)
+        self.assertTrue(sample_exam_1.can_launch_test_mode)
+        self.assertEqual(sample_exam_2.state, ExamState.DEPLOYED)
+        self.assertTrue(sample_exam_2.is_expired)
+        self.assertFalse(sample_exam_2.can_unlock)
+        self.assertTrue(sample_exam_2.can_launch_test_mode)
+
+        for sample_ex in (sample_exam_1, sample_exam_2):
+            qs = list(sample_ex.questions.order_by("order_index"))
+            self.assertEqual(len(qs), 8)
+            self.assertEqual(
+                [(q.correct_answer_payload or {}).get("ui_type") for q in qs],
+                expected_ui_types,
+            )
+            self.assertEqual(
+                sum((q.max_points for q in qs), Decimal("0.00")),
+                Decimal("20.00"),
+            )
+            self.assertEqual(sample_ex.media.count(), 2)
+
+        # End-to-end dry-run test attempt across all 8 question types on Sample Exam 1
+        boss_client = self.client_class()
+        boss_client.force_login(sample_exam_1.creator)
+        self.assertRedirects(
+            boss_client.post(reverse("assessments:exam_test_start", args=[sample_exam_1.pk])),
+            reverse("assessments:exam_test_take", args=[sample_exam_1.pk]),
+        )
+        qs1 = {
+            (q.correct_answer_payload or {}).get("ui_type"): q
+            for q in sample_exam_1.questions.order_by("order_index")
+        }
+        submit_all_resp = boss_client.post(
+            reverse("assessments:exam_test_submit", args=[sample_exam_1.pk]),
+            data=json.dumps(
+                {
+                    "answers": {
+                        str(qs1["simple"].pk): "A",
+                        str(qs1["multiple"].pk): ["A", "C"],
+                        str(qs1["truefalse"].pk): "true",
+                        str(qs1["short"].pk): "Producto inicial funcional",
+                        str(qs1["fill"].pk): "prototipo",
+                        str(qs1["dragdrop"].pk): json.dumps(
+                            {"t1": "i1", "t2": "i2", "t3": "i3", "t4": "i4"}
+                        ),
+                        str(qs1["matching"].pk): json.dumps(
+                            {"a1": "b1", "a2": "b2", "a3": "b3", "a4": "b4"}
+                        ),
+                        str(qs1["essay"].pk): "Propuesta tecnologica escolar completa",
+                    }
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(submit_all_resp.status_code, 200)
+        self.assertEqual(submit_all_resp.json()["status"], SubmissionStatus.SUBMITTED)
+        boss_test_sub = Submission.objects.get(exam=sample_exam_1, is_test=True)
+        # Grade both manual questions (short + essay) -> full 20.00/20.00
+        grade_resp = boss_client.post(
+            reverse("assessments:submission_grade", args=[sample_exam_1.pk, boss_test_sub.pk]),
+            {
+                f"manual_score_{qs1['short'].pk}": "2,50",
+                f"manual_score_{qs1['essay'].pk}": "3,50",
+                "final_score": "20,00",
+                "feedback": "Prueba completa verificada",
+            },
+        )
+        self.assertEqual(grade_resp.status_code, 302)
+        boss_test_sub.refresh_from_db()
+        self.assertEqual(boss_test_sub.status, SubmissionStatus.GRADED)
+        self.assertEqual(boss_test_sub.final_score, Decimal("20.00"))
+        self.assertEqual(Submission.objects.filter(exam=sample_exam_1, is_test=False).count(), 0)
+
         # Second invocation is strictly idempotent (0 duplicates created)
         out2 = StringIO()
         call_command("restore_working_exams", stdout=out2)
-        self.assertIn("0 creados, 8 ya presentes, 0 entregas restauradas", out2.getvalue())
+        self.assertIn("0 creados, 10 ya presentes, 0 entregas restauradas", out2.getvalue())
 
-        # Schema guard detects unapplied 0016 on Vercel/prod startup and runs migrate assessments
+        # Schema guard detects unapplied 0018 on Vercel/prod startup and runs migrate assessments
         with connection.cursor() as cursor:
             cursor.execute(
                 "DELETE FROM django_migrations WHERE app = %s AND name = %s",
-                ["assessments", "0016_restore_working_test_exams"],
+                ["assessments", "0018_exam_fixed_max_score_thresholds"],
             )
         reset_schema_guard_cache()
         with patch("assessments.schema_guard.call_command") as mock_call_cmd:
@@ -2250,11 +2559,11 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             mock_call_cmd.assert_called_once_with(
                 "migrate", "assessments", interactive=False, verbosity=0
             )
-        # Re-record 0016 cleanly for test DB consistency
+        # Re-record 0018 cleanly for test DB consistency
         with connection.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO django_migrations (app, name, applied) VALUES (%s, %s, %s)",
-                ["assessments", "0016_restore_working_test_exams", timezone.now()],
+                ["assessments", "0018_exam_fixed_max_score_thresholds", timezone.now()],
             )
 
     def test_creator_config_cleanup_selectors_and_leave_reload_sin_nombre_guard(self):
@@ -2300,18 +2609,32 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn(".creator-dropdown-option", base_css)
         self.assertIn(".creator-dropdown-menu", base_css)
 
-        # 3) Back/reload confirmation modal and "sin nombre" draft persistence
+        # 3) Simplified back/reload confirmation modal (no redundant callout or repeated "sin nombre" in button)
         self.assertIn('id="creator-leave-confirm-modal"', html)
+        self.assertNotIn('id="creator-leave-unnamed-notice"', html)
+        self.assertNotIn('data-unnamed-draft-callout="true"', html)
+        self.assertNotIn("Aviso de borrador:", html)
         self.assertIn('id="creator-leave-stay-btn"', html)
         self.assertIn('id="creator-leave-save-btn"', html)
+        self.assertIn('>Guardar borrador y salir</span>', html)
         self.assertIn("sin nombre", html)
+        self.assertNotIn("Guardar borrador «sin nombre» y salir", builder_js)
+        self.assertNotIn("Guardar borrador «sin nombre» y recargar", builder_js)
         self.assertIn('const UNNAMED_DRAFT_TITLE = "sin nombre";', builder_js)
+        self.assertIn('const UNNAMED_DRAFT_NOTICE_KEY = "loyolaCreatorUnnamedDraftNotice";', builder_js)
+        self.assertIn("recordUnnamedDraftNotice", builder_js)
+        self.assertIn('code === "KeyR"', builder_js)
+        self.assertIn("BrowserRefresh", builder_js)
+        self.assertIn("guardCreatorReload", builder_js)
+        self.assertIn("persistEmergencyDraftOnUnload", builder_js)
         self.assertIn("openCreatorLeaveModal", builder_js)
         self.assertIn("armCreatorHistoryGuard", builder_js)
         self.assertIn("handleCreatorPopstate", builder_js)
         self.assertIn("creatorGuardNavigation", portal_js)
         self.assertIn("creatorHandlePopstate", portal_edu_js)
         self.assertIn("creatorGuardNavigation", portal_edu_js)
+        self.assertIn("renderPendingUnnamedDraftNotice", portal_edu_js)
+        self.assertIn("data-unnamed-draft-saved-banner", portal_edu_js)
 
         # 4) Backend saves untitled draft as "sin nombre", marks temporary, and blocks publishing until renamed
         save_url = reverse("assessments:exam_save_api")
@@ -2370,7 +2693,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                 {
                     "question_type": QuestionType.MULTIPLE_CHOICE,
                     "prompt_content": "¿Capital de Venezuela?",
-                    "max_points": Decimal("5.00"),
+                    "max_points": Decimal("10.00"),
                     "correct_answer_payload": {
                         "ui_type": "simple",
                         "options": [
@@ -2383,7 +2706,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                 {
                     "question_type": QuestionType.ESSAY,
                     "prompt_content": "Explica brevemente el proceso.",
-                    "max_points": Decimal("5.00"),
+                    "max_points": Decimal("10.00"),
                     "correct_answer_payload": {"ui_type": "essay"},
                 },
             ],
@@ -2413,7 +2736,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                 {
                     "question_type": QuestionType.TRUE_FALSE,
                     "prompt_content": "El modo prueba no afecta métricas reales.",
-                    "max_points": Decimal("5.00"),
+                    "max_points": Decimal("20.00"),
                     "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
                 },
             ],
@@ -2432,6 +2755,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now - timedelta(minutes=5),
             end_window=now + timedelta(hours=2),
             duration_minutes=60,
+            max_score=Decimal("5.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -2452,6 +2776,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             start_window=now + timedelta(hours=1),
             end_window=now + timedelta(hours=2),
             duration_minutes=30,
+            max_score=Decimal("5.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
@@ -2565,7 +2890,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             reverse("assessments:submission_grade", args=[expired_exam.pk, test_sub.pk]),
         )
 
-        # Grade the test submission manually and verify proportional normalization (9/10 * 20 = 18.00)
+        # Grade the test submission manually and verify exact score (10 auto + 8 manual = 18,00 / 20,00)
         grade_url = reverse("assessments:submission_grade", args=[expired_exam.pk, test_sub.pk])
         grade_get = self.client.get(grade_url)
         self.assertEqual(grade_get.status_code, 200)
@@ -2573,7 +2898,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         grade_post = self.client.post(
             grade_url,
             {
-                f"manual_score_{essay_q.pk}": "4,00",
+                f"manual_score_{essay_q.pk}": "8,00",
                 "final_score": "18,00",
                 "feedback": "Revision de simulacro docente",
             },
@@ -2695,6 +3020,77 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertRedirects(del_resp, reverse("assessments:exam_detail", args=[expired_exam.pk]))
         self.assertEqual(Submission.objects.filter(exam=expired_exam, is_test=True).count(), 1)
         self.assertTrue(Submission.objects.filter(pk=test_sub.pk, is_test=True).exists())
+
+    def test_delete_exam_from_evaluations_stays_on_evaluations_and_preserves_filters(self):
+        now = timezone.now()
+        exam_a = create_exam(
+            creator=self.educator,
+            title="Examen_Borrar_Evaluaciones_A",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Pregunta para borrar.",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+            ],
+        )
+        exam_b = create_exam(
+            creator=self.educator,
+            title="Examen_Borrar_Evaluaciones_B",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Segunda pregunta para borrar.",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+            ],
+        )
+
+        # 1) Deleting without filters stays on Evaluaciones (NOT homepage)
+        resp_default = self.client.post(reverse("assessments:exam_delete", args=[exam_a.pk]))
+        self.assertRedirects(
+            resp_default,
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=monitor",
+        )
+        self.assertTrue(Exam.objects.in_trash().filter(pk=exam_a.pk).exists())
+
+        # 2) Deleting with active grade/section filters keeps educator on Evaluaciones with those filters
+        from urllib.parse import urlencode
+
+        resp_filtered = self.client.post(
+            reverse("assessments:exam_delete", args=[exam_b.pk]),
+            {"grade": "4to Año", "section": "A"},
+        )
+        expected_qs = urlencode(
+            {
+                "view": "evaluations",
+                "subview": "monitor",
+                "grade": "4to Año",
+                "section": "A",
+            }
+        )
+        self.assertRedirects(
+            resp_filtered,
+            f"{reverse('assessments:educator_dashboard')}?{expected_qs}",
+        )
+        self.assertTrue(Exam.objects.in_trash().filter(pk=exam_b.pk).exists())
+
 
 
 

@@ -119,7 +119,7 @@ def ensure_runtime_schema(*, force=False):
                     cursor.execute(
                         "SELECT 1 FROM django_migrations "
                         "WHERE app = %s AND name = %s LIMIT 1",
-                        ["assessments", "0016_restore_working_test_exams"],
+                        ["assessments", "0018_exam_fixed_max_score_thresholds"],
                     )
                     if cursor.fetchone() is None:
                         needs_assessments_migrate = True

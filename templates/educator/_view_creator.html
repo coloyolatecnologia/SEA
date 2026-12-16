@@ -244,7 +244,13 @@
 
                         <div>
                             <label for="creator-max-score" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Nota máxima</label>
-                            <input type="text" id="creator-max-score" inputmode="decimal" autocomplete="off" maxlength="6" value="20,00" placeholder="20,00" class="no-number-spinner w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-bold tabular-nums focus:outline-none focus:border-neutral-900">
+                            <input type="hidden" id="creator-max-score" value="20,00">
+                            <div id="creator-max-score-options" data-max-score-selector="true" role="radiogroup" aria-label="Nota máxima de la evaluación" class="grid grid-cols-4 gap-1.5">
+                                <button type="button" role="radio" aria-checked="false" data-max-score-option="5.00" class="creator-threshold-btn text-xs font-bold py-2 rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50 transition-colors tabular-nums">5,00</button>
+                                <button type="button" role="radio" aria-checked="false" data-max-score-option="10.00" class="creator-threshold-btn text-xs font-bold py-2 rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50 transition-colors tabular-nums">10,00</button>
+                                <button type="button" role="radio" aria-checked="false" data-max-score-option="15.00" class="creator-threshold-btn text-xs font-bold py-2 rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50 transition-colors tabular-nums">15,00</button>
+                                <button type="button" role="radio" aria-checked="true" data-max-score-option="20.00" class="creator-threshold-btn is-selected text-xs font-bold py-2 rounded-lg border border-charcoal bg-charcoal text-white transition-colors tabular-nums">20,00</button>
+                            </div>
                             <p id="creator-max-score-error" class="hidden text-[10px] font-bold text-loyola mt-1" role="alert"></p>
                         </div>
                     </div>
@@ -298,7 +304,7 @@
                 </div>
                 <div class="min-w-0">
                     <h3 id="creator-leave-modal-title" class="text-base font-black text-neutral-900 leading-snug">¿Seguro que deseas salir?</h3>
-                    <p id="creator-leave-modal-message" class="text-xs text-neutral-600 mt-1.5 leading-relaxed">Tienes una evaluación en curso. Puedes guardarla como borrador «sin nombre» para no perder tu progreso, o continuar creando el examen.</p>
+                    <p id="creator-leave-modal-message" class="text-xs text-neutral-600 mt-1.5 leading-relaxed">Si sales ahora, esta evaluación se guardará como borrador («sin nombre») para no perder tu progreso, o puedes continuar creando el examen.</p>
                 </div>
             </div>
             <p id="creator-leave-modal-status" class="hidden text-[11px] font-bold text-loyola bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="status"></p>
@@ -306,7 +312,7 @@
                 <button type="button" id="creator-leave-stay-btn" class="px-4 py-2.5 rounded-xl text-xs font-bold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 transition-colors">Continuar creando</button>
                 <button type="button" id="creator-leave-save-btn" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-loyola hover:bg-red-800 transition-colors inline-flex items-center justify-center gap-2">
                     <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
-                    <span id="creator-leave-save-label">Guardar como borrador «sin nombre»</span>
+                    <span id="creator-leave-save-label">Guardar borrador y salir</span>
                 </button>
             </div>
         </div>

@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from assessments.domain.subjects import SUBJECT_NAMES
 from assessments.models import (
+    ALLOWED_EXAM_MAX_SCORES,
     TRASH_RETENTION_DAYS,
     Exam,
     ExamAuditAction,
@@ -28,8 +29,9 @@ from assessments.models import (
 MIN_QUESTION_POINTS = Decimal("0.10")
 DEFAULT_MAX_SCORE = Decimal("20.00")
 MAX_EXAM_POINTS = DEFAULT_MAX_SCORE
-MAX_TARGET_SCORE = Decimal("999.99")
-MAX_QUESTION_WEIGHT = Decimal("999.99")
+MAX_TARGET_SCORE = Decimal("20.00")
+MAX_QUESTION_WEIGHT = Decimal("20.00")
+ALLOWED_MAX_SCORES_LABEL = "5,00, 10,00, 15,00 o 20,00"
 RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título"
 UNNAMED_DRAFT_TITLE = "sin nombre"
 TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_"
@@ -216,22 +218,152 @@ def sync_exam_roster(exam, *, prune_unused_mismatched=False):
     return len(to_create)
 
 
+def _fmt_points_es(value):
+    dec = Decimal(str(value if value is not None else "0.00")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    return f"{dec:.2f}".replace(".", ",")
+
+
+def _to_cents(value):
+    dec = Decimal(str(value if value is not None else "0.00")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    return max(0, int((dec * 100).to_integral_value(rounding=ROUND_HALF_UP)))
+
+
+def _from_cents(cents):
+    return (Decimal(int(cents)) / Decimal("100")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+
+def _allocate_cents_proportionally(weights_cents, target_cents, *, min_item_cents=0):
+    """Allocate integer cents proportionally with any 0.01 rounding remainder on the final item."""
+    count = len(weights_cents)
+    if count == 0:
+        return []
+    target_cents = max(0, int(target_cents))
+    if count == 1:
+        return [target_cents]
+
+    clean_weights = [max(0, int(w)) for w in weights_cents]
+
+    def _pure_proportional(w_list, total_target):
+        n = len(w_list)
+        if n == 0:
+            return []
+        if n == 1:
+            return [total_target]
+        total_w = sum(w_list)
+        out = [0] * n
+        running = 0
+        for i in range(n - 1):
+            if total_w > 0:
+                raw_share = (Decimal(total_target) * Decimal(w_list[i])) / Decimal(total_w)
+            else:
+                raw_share = Decimal(total_target) / Decimal(n)
+            share = int(raw_share.to_integral_value(rounding=ROUND_HALF_UP))
+            share = max(0, min(share, total_target - running))
+            out[i] = share
+            running += share
+        out[-1] = max(0, total_target - running)
+        return out
+
+    allocated = _pure_proportional(clean_weights, target_cents)
+
+    floor_cents = max(0, int(min_item_cents))
+    if floor_cents > 0 and floor_cents * count <= target_cents:
+        pinned = {}
+        while True:
+            below = [i for i, val in enumerate(allocated) if i not in pinned and val < floor_cents]
+            if not below:
+                break
+            for i in below:
+                pinned[i] = floor_cents
+            free_indices = [i for i in range(count) if i not in pinned]
+            remaining = target_cents - sum(pinned.values())
+            if not free_indices:
+                allocated = [pinned[i] for i in range(count)]
+                allocated[-1] += target_cents - sum(allocated)
+                break
+            free_alloc = _pure_proportional([clean_weights[i] for i in free_indices], remaining)
+            next_alloc = [0] * count
+            for i, val in pinned.items():
+                next_alloc[i] = val
+            for idx_pos, orig_i in enumerate(free_indices):
+                next_alloc[orig_i] = free_alloc[idx_pos]
+            allocated = next_alloc
+
+    return allocated
+
+
+def rebalance_points_to_threshold(
+    weights,
+    target_max_score,
+    *,
+    locked_index=None,
+    locked_value=None,
+    min_item_points=Decimal("0.00"),
+):
+    """Proportionally rebalance Decimal weights in exact cents so sum(result) == target_max_score."""
+    target_dec = _normalize_max_score(target_max_score)
+    target_cents = _to_cents(target_dec)
+    min_cents = _to_cents(min_item_points)
+    weights_list = list(weights or [])
+    count = len(weights_list)
+    if count == 0:
+        return []
+    if count == 1:
+        return [target_dec]
+
+    weights_cents = [_to_cents(w) for w in weights_list]
+    if locked_index is not None and 0 <= locked_index < count:
+        raw_locked = weights_list[locked_index] if locked_value is None else locked_value
+        clamped_locked = max(0, min(target_cents, _to_cents(raw_locked)))
+        remaining_cents = target_cents - clamped_locked
+        other_indices = [idx for idx in range(count) if idx != locked_index]
+        other_weights = [weights_cents[idx] for idx in other_indices]
+        other_alloc = _allocate_cents_proportionally(
+            other_weights, remaining_cents, min_item_cents=min_cents
+        )
+        result_cents = [0] * count
+        result_cents[locked_index] = clamped_locked
+        for idx, alloc in zip(other_indices, other_alloc):
+            result_cents[idx] = alloc
+        return [_from_cents(c) for c in result_cents]
+
+    alloc = _allocate_cents_proportionally(
+        weights_cents, target_cents, min_item_cents=min_cents
+    )
+    return [_from_cents(c) for c in alloc]
+
+
 def _normalize_max_score(raw_max_score, *, default=DEFAULT_MAX_SCORE):
     if raw_max_score in (None, ""):
-        return Decimal(str(default)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    try:
-        text = str(raw_max_score).strip().replace(",", ".")
-        val = Decimal(text).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    except (InvalidOperation, TypeError, ValueError) as exc:
-        raise InvalidExam("La nota máxima de la evaluación es inválida.") from exc
-    if val < MIN_QUESTION_POINTS:
-        raise InvalidExam("La nota máxima de la evaluación debe ser al menos 0,10 puntos.")
-    if val > MAX_TARGET_SCORE:
-        raise InvalidExam("La nota máxima de la evaluación no puede superar 999,99 puntos.")
+        val = Decimal(str(default)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        try:
+            text = str(raw_max_score).strip().replace(",", ".")
+            val = Decimal(text).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise InvalidExam(
+                f"La nota máxima debe ser uno de los umbrales permitidos: {ALLOWED_MAX_SCORES_LABEL} puntos."
+            ) from exc
+    if val not in ALLOWED_EXAM_MAX_SCORES:
+        raise InvalidExam(
+            f"La nota máxima debe ser uno de los umbrales permitidos: {ALLOWED_MAX_SCORES_LABEL} puntos."
+        )
     return val
 
 
-def _normalize_question(question_data, order_index, *, allow_incomplete=False):
+def _normalize_question(
+    question_data,
+    order_index,
+    *,
+    allow_incomplete=False,
+    max_allowed_points=MAX_QUESTION_WEIGHT,
+):
     question_type = question_data.get("question_type")
     if question_type not in QuestionType.values:
         if allow_incomplete:
@@ -243,6 +375,9 @@ def _normalize_question(question_data, order_index, *, allow_incomplete=False):
     if not prompt_content and not allow_incomplete:
         raise InvalidExam("Cada pregunta necesita un enunciado.")
 
+    upper_limit = Decimal(str(max_allowed_points)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
     try:
         max_points = Decimal(str(question_data.get("max_points")).replace(",", ".")).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
@@ -254,17 +389,17 @@ def _normalize_question(question_data, order_index, *, allow_incomplete=False):
             raise InvalidExam("Cada pregunta necesita una puntuación válida.") from exc
     if max_points < MIN_QUESTION_POINTS:
         if allow_incomplete:
-            max_points = Decimal("1.00")
+            max_points = MIN_QUESTION_POINTS
         else:
             raise InvalidExam(
                 "Cada pregunta debe tener una puntuación mínima de 0,10 puntos."
             )
-    if max_points > MAX_QUESTION_WEIGHT:
+    if max_points > upper_limit:
         if allow_incomplete:
-            max_points = MAX_QUESTION_WEIGHT
+            max_points = upper_limit
         else:
             raise InvalidExam(
-                "La puntuación de cada pregunta no puede superar los 999,99 puntos."
+                f"La puntuación de cada pregunta no puede superar el máximo de la evaluación ({_fmt_points_es(upper_limit)} puntos)."
             )
 
     payload = question_data.get("correct_answer_payload") or {}
@@ -380,6 +515,7 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
                 question_data,
                 order_index,
                 allow_incomplete=allow_incomplete_questions,
+                max_allowed_points=resolved_max_score,
             )
             section = _section_for_question(exam, question_data) or default_section
             question_rows.append(
@@ -393,10 +529,20 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
         Question.objects.bulk_create(question_rows)
         total_points = sum(
             (row.max_points for row in question_rows), Decimal("0.00")
-        )
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if not allow_empty_questions and total_points < MIN_QUESTION_POINTS:
             raise InvalidExam(
                 "La evaluación debe tener al menos 0,10 puntos en total."
+            )
+        if (
+            not allow_empty_questions
+            and not allow_incomplete_questions
+            and question_rows
+            and total_points != resolved_max_score
+        ):
+            raise InvalidExam(
+                f"La suma de los puntos de las preguntas ({_fmt_points_es(total_points)} pts) "
+                f"debe coincidir exactamente con la nota máxima seleccionada ({_fmt_points_es(resolved_max_score)} pts)."
             )
         sync_exam_roster(exam)
 
@@ -470,6 +616,7 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
                     question_data,
                     order_index,
                     allow_incomplete=allow_incomplete_questions,
+                    max_allowed_points=resolved_max_score,
                 )
                 section_obj = _section_for_question(locked_exam, question_data)
                 if section_obj is None:
@@ -484,11 +631,39 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
             Question.objects.bulk_create(question_rows)
             total_points = sum(
                 (row.max_points for row in question_rows), Decimal("0.00")
-            )
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if not allow_empty_questions and total_points < MIN_QUESTION_POINTS:
                 raise InvalidExam(
                     "La evaluación debe tener al menos 0,10 puntos en total."
                 )
+            if (
+                not allow_empty_questions
+                and not allow_incomplete_questions
+                and question_rows
+                and total_points != resolved_max_score
+            ):
+                raise InvalidExam(
+                    f"La suma de los puntos de las preguntas ({_fmt_points_es(total_points)} pts) "
+                    f"debe coincidir exactamente con la nota máxima seleccionada ({_fmt_points_es(resolved_max_score)} pts)."
+                )
+        elif not has_submissions:
+            existing_qs = list(
+                Question.objects.filter(exam=locked_exam).order_by("order_index", "pk")
+            )
+            if existing_qs:
+                current_sum = sum(
+                    (q.max_points for q in existing_qs), Decimal("0.00")
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                if current_sum != resolved_max_score:
+                    rebalanced = rebalance_points_to_threshold(
+                        [q.max_points for q in existing_qs],
+                        resolved_max_score,
+                        min_item_points=MIN_QUESTION_POINTS,
+                    )
+                    for q_obj, new_pts in zip(existing_qs, rebalanced):
+                        if q_obj.max_points != new_pts:
+                            q_obj.max_points = new_pts
+                            q_obj.save(update_fields=["max_points"])
 
         scope_changed = (
             prev_grade != (locked_exam.grade or "").strip()
@@ -535,8 +710,13 @@ def get_exam_publish_blocker(exam):
                 sec_name = (sec.title or "Sección").strip()
                 return f'La sección "{sec_name}" aún no tiene preguntas. Edita y guarda el borrador antes de publicar.'
 
-    if exam.max_score is None or Decimal(str(exam.max_score)) < MIN_QUESTION_POINTS:
-        return "La nota máxima de la evaluación debe ser al menos 0,10 puntos."
+    if exam.max_score is None:
+        return f"La nota máxima debe ser uno de los umbrales permitidos: {ALLOWED_MAX_SCORES_LABEL} puntos."
+    exam_max_dec = Decimal(str(exam.max_score)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if exam_max_dec not in ALLOWED_EXAM_MAX_SCORES:
+        return f"La nota máxima debe ser uno de los umbrales permitidos: {ALLOWED_MAX_SCORES_LABEL} puntos."
 
     total_points = Decimal("0.00")
     for idx, question in enumerate(questions, start=1):
@@ -544,9 +724,14 @@ def get_exam_publish_blocker(exam):
             return f"La pregunta {idx} no tiene enunciado."
         if question.max_points is None or Decimal(str(question.max_points)) < MIN_QUESTION_POINTS:
             return f"La pregunta {idx} debe tener una puntuación mínima de 0,10 puntos."
-        q_pts = Decimal(str(question.max_points))
-        if q_pts > MAX_QUESTION_WEIGHT:
-            return f"La pregunta {idx} supera el máximo permitido de 999,99 puntos."
+        q_pts = Decimal(str(question.max_points)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if q_pts > exam_max_dec:
+            return (
+                f"La pregunta {idx} supera la nota máxima de la evaluación "
+                f"({_fmt_points_es(exam_max_dec)} puntos)."
+            )
         total_points += q_pts
 
         payload = question.correct_answer_payload or {}
@@ -589,8 +774,14 @@ def get_exam_publish_blocker(exam):
             if not complete_pairs:
                 return f"La pregunta {idx} necesita al menos un par completo antes de publicar."
 
+    total_points = total_points.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if total_points < MIN_QUESTION_POINTS:
         return "La evaluación debe tener al menos 0,10 puntos totales antes de publicar."
+    if total_points != exam_max_dec:
+        return (
+            f"La suma de las preguntas ({_fmt_points_es(total_points)} pts) debe coincidir "
+            f"exactamente con la nota máxima seleccionada ({_fmt_points_es(exam_max_dec)} pts)."
+        )
     return None
 
 

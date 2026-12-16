@@ -936,6 +936,13 @@
         setFilterValue("grading-year-filter", normGrade);
         syncYearScopedSectionSelect("grading-section-filter", normGrade, historyState.section);
 
+        document.querySelectorAll('form[data-delete-exam-form="true"]').forEach(function (form) {
+            var gInput = form.querySelector('input[name="grade"]');
+            var sInput = form.querySelector('input[name="section"]');
+            if (gInput) gInput.value = normGrade !== "ALL" ? normGrade : "";
+            if (sInput) sInput.value = historyState.section !== "ALL" ? historyState.section : "";
+        });
+
         var defaultSubject = getDefaultEducatorSubject();
         window._creatorContext = {
             subject: defaultSubject,
@@ -2469,6 +2476,88 @@
         });
     }
 
+    function renderPendingUnnamedDraftNotice() {
+        var raw = null;
+        try {
+            raw = window.sessionStorage.getItem("loyolaCreatorUnnamedDraftNotice");
+            if (raw) {
+                window.sessionStorage.removeItem("loyolaCreatorUnnamedDraftNotice");
+            }
+        } catch (_) {
+            return;
+        }
+        if (!raw) return;
+        var parsed = null;
+        try {
+            parsed = JSON.parse(raw);
+        } catch (_) {
+            return;
+        }
+        if (!parsed || (parsed.savedAt && Date.now() - Number(parsed.savedAt) > 180000)) {
+            return;
+        }
+        var container = byId("educator-views-container");
+        if (!container || !container.parentNode) return;
+        var existing = byId("unnamed-draft-saved-banner");
+        if (existing && existing.parentNode) {
+            existing.parentNode.removeChild(existing);
+        }
+        var banner = document.createElement("div");
+        banner.id = "unnamed-draft-saved-banner";
+        banner.setAttribute("data-unnamed-draft-saved-banner", "true");
+        banner.setAttribute("role", "status");
+        banner.setAttribute("aria-live", "polite");
+        banner.className = "mx-6 lg:mx-8 mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3 shadow-2xs";
+        var copy = document.createElement("div");
+        copy.className = "flex items-start gap-2.5 min-w-0 flex-1";
+        var icon = document.createElement("i");
+        icon.className = "fa-solid fa-floppy-disk text-amber-700 mt-0.5 shrink-0";
+        icon.setAttribute("aria-hidden", "true");
+        var textWrap = document.createElement("p");
+        textWrap.className = "m-0 leading-relaxed font-medium";
+        var strong = document.createElement("strong");
+        strong.className = "font-black";
+        strong.textContent = "Borrador guardado como «sin nombre»: ";
+        textWrap.appendChild(strong);
+        textWrap.appendChild(
+            document.createTextNode(
+                parsed.mode === "reload"
+                    ? "Tu evaluación sin título en progreso se resguardó automáticamente como borrador bajo «sin nombre» antes de recargar para que no pierdas tu avance."
+                    : "Tu evaluación sin título se guardó como borrador bajo «sin nombre» en Evaluaciones para que no pierdas tu avance."
+            )
+        );
+        copy.appendChild(icon);
+        copy.appendChild(textWrap);
+        banner.appendChild(copy);
+
+        var actions = document.createElement("div");
+        actions.className = "flex items-center gap-2 shrink-0";
+        if (parsed.examId && currentTopView !== "evaluations") {
+            var openLink = document.createElement("a");
+            openLink.href = "/educator/?view=evaluations&subview=monitor&draft=" + encodeURIComponent(String(parsed.examId));
+            openLink.className = "text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-950 hover:bg-amber-100 transition-colors";
+            openLink.textContent = "Ver en Evaluaciones";
+            actions.appendChild(openLink);
+        }
+        var closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "text-amber-800 hover:text-amber-950 text-xs font-bold px-2 py-1 rounded-lg";
+        closeBtn.setAttribute("aria-label", "Cerrar aviso");
+        closeBtn.textContent = "Entendido";
+        closeBtn.addEventListener("click", function () {
+            if (banner.parentNode) banner.parentNode.removeChild(banner);
+        });
+        actions.appendChild(closeBtn);
+        banner.appendChild(actions);
+
+        container.parentNode.insertBefore(banner, container);
+        if (typeof window.loyolaScheduleAutoDismiss === "function") {
+            window.loyolaScheduleAutoDismiss(banner, 9000, function (el) {
+                if (el && el.parentNode) el.parentNode.removeChild(el);
+            });
+        }
+    }
+
     function init() {
         if (window._educatorInitDone) return;
         bindInlineGradingListeners();
@@ -2534,6 +2623,7 @@
                 });
             }
         }
+        try { renderPendingUnnamedDraftNotice(); } catch (err) { console.error(err); }
         window._educatorInitDone = true;
     }
 

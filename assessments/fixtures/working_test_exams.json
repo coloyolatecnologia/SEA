@@ -3217,6 +3217,490 @@
       ],
       "media": [],
       "submissions": []
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Evaluación Completa de Prueba 1 · Todos los Tipos de Pregunta",
+      "subject": "ITP",
+      "grade": "4to Año",
+      "section": "A",
+      "state": "closed",
+      "is_manually_locked": true,
+      "allow_late_submissions": false,
+      "duration_minutes": 45,
+      "max_score": "20.00",
+      "start_window": "2026-12-16T12:00:00+00:00",
+      "end_window": "2026-12-16T13:30:00+00:00",
+      "deployed_at": "2026-12-16T12:00:00+00:00",
+      "sections": [
+        {
+          "title": "1. Selección y Comprensión Conceptual",
+          "description": "Preguntas de selección simple, selección múltiple y verdadero o falso con apoyo visual.",
+          "order_index": 1
+        },
+        {
+          "title": "2. Respuesta Corta y Completación",
+          "description": "Definición breve y completación de espacios con banco de palabras.",
+          "order_index": 2
+        },
+        {
+          "title": "3. Organización y Emparejamiento",
+          "description": "Actividad de arrastrar y soltar y emparejamiento de herramientas tecnológicas.",
+          "order_index": 3
+        },
+        {
+          "title": "4. Desarrollo Práctico con Recurso Multimedia",
+          "description": "Pregunta abierta de ensayo basada en el material visual adjunto.",
+          "order_index": 4
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "order_index": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "Observa el diagrama del filtro de agua por capas. ¿Qué etapa del proyecto tecnológico garantiza que la solución responda a una necesidad real de la comunidad?",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Diagnóstico participativo y levantamiento de requerimientos"
+              },
+              {
+                "key": "B",
+                "text": "Compra de materiales sin plano ni presupuesto"
+              },
+              {
+                "key": "C",
+                "text": "Diseño gráfico del afiche antes de probar el prototipo"
+              },
+              {
+                "key": "D",
+                "text": "Cierre de la bitácora sin registrar resultados"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona las dos prácticas que fortalecen la calidad técnica en un proyecto de Innovación Tecnológica Productiva.",
+          "max_points": "2.50",
+          "correct_answer_payload": {
+            "answer": "A",
+            "correct_keys": [
+              "A",
+              "C"
+            ],
+            "options": [
+              {
+                "key": "A",
+                "text": "Documentar cada iteración y sus pruebas en una bitácora técnica"
+              },
+              {
+                "key": "B",
+                "text": "Evitar cualquier prueba con usuarios hasta el día de la exposición"
+              },
+              {
+                "key": "C",
+                "text": "Verificar criterios medibles de seguridad, costo y durabilidad"
+              },
+              {
+                "key": "D",
+                "text": "Improvisar los roles del equipo sin cronograma"
+              }
+            ],
+            "ui_type": "multiple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 3,
+          "question_type": "true_false",
+          "prompt_content": "Realizar pruebas piloto con un prototipo económico permite detectar fallas antes de invertir en la versión definitiva.",
+          "max_points": "1.50",
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Explica en una oración breve qué es un producto mínimo viable y para qué sirve en un proyecto escolar.",
+          "max_points": "2.50",
+          "correct_answer_payload": {
+            "answer": "Version inicial funcional para validar la idea con usuarios reales",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 5,
+          "question_type": "short_answer",
+          "prompt_content": "Antes de construir la versión final, el equipo elabora un [___] que permite comprobar si el diseño resuelve el problema planteado.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "prototipo",
+            "options": [
+              {
+                "text": "prototipo",
+                "correct": true
+              },
+              {
+                "text": "inventario",
+                "correct": false
+              },
+              {
+                "text": "anuncio",
+                "correct": false
+              },
+              {
+                "text": "diploma",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 6,
+          "question_type": "essay",
+          "prompt_content": "Arrastra cada fase del ciclo de innovación tecnológica hacia la descripción que le corresponde.",
+          "max_points": "3.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Investigación",
+                "right": "Comprender el problema y escuchar a los usuarios"
+              },
+              {
+                "left": "Ideación",
+                "right": "Proponer alternativas viables y seleccionar la mejor"
+              },
+              {
+                "left": "Prototipado",
+                "right": "Construir un modelo funcional a baja escala"
+              },
+              {
+                "left": "Validación",
+                "right": "Evaluar el desempeño real y aplicar mejoras"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 7,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada herramienta de gestión con su función principal durante el proyecto.",
+          "max_points": "3.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Cronograma",
+                "right": "Distribuir tareas y fechas de entrega del equipo"
+              },
+              {
+                "left": "Presupuesto",
+                "right": "Calcular costos estimados de materiales y recursos"
+              },
+              {
+                "left": "Diagrama de flujo",
+                "right": "Representar paso a paso la lógica de un proceso"
+              },
+              {
+                "left": "Lista de cotejo",
+                "right": "Comprobar que se cumplen todos los requisitos técnicos"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 4,
+          "order_index": 8,
+          "question_type": "essay",
+          "prompt_content": "Con base en el recurso visual de apoyo, redacta una propuesta de mejora tecnológica para tu plantel indicando el problema, la solución propuesta y cómo medirías sus resultados.",
+          "max_points": "3.50",
+          "correct_answer_payload": {
+            "answer": "",
+            "ui_type": "essay"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "image",
+          "title": "Diagrama de apoyo — Filtro de agua por capas",
+          "url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTefgciI1mMg-5Ak6xEVekDJ04lR4Yj8rh9EBx7AUrzzdxXvnqCb2KUIpCC&s=10",
+          "file_name": "",
+          "order_index": 1,
+          "section_order": 1,
+          "question_order": null
+        },
+        {
+          "media_type": "image",
+          "title": "Recurso visual adjunto del proyecto (archivo JPEG)",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 2,
+          "section_order": 4,
+          "question_order": null
+        }
+      ],
+      "submissions": []
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Evaluación Completa de Prueba 2 · Simulacro Vencido (Todos los Tipos)",
+      "subject": "ITP",
+      "grade": "5to Año",
+      "section": "B",
+      "state": "deployed",
+      "is_manually_locked": true,
+      "allow_late_submissions": false,
+      "duration_minutes": 45,
+      "max_score": "20.00",
+      "start_window": "2026-12-10T12:00:00+00:00",
+      "end_window": "2026-12-10T13:30:00+00:00",
+      "deployed_at": "2026-12-10T12:00:00+00:00",
+      "sections": [
+        {
+          "title": "1. Fundamentos de Sistemas Productivos",
+          "description": "Selección simple, selección múltiple y verdadero o falso sobre sostenibilidad y eficiencia.",
+          "order_index": 1
+        },
+        {
+          "title": "2. Precisión Técnica y Lectura de Apoyo",
+          "description": "Respuesta corta y completación acompañadas de material de referencia.",
+          "order_index": 2
+        },
+        {
+          "title": "3. Clasificación y Correspondencia",
+          "description": "Arrastrar y soltar y emparejamiento de componentes y métricas.",
+          "order_index": 3
+        },
+        {
+          "title": "4. Análisis Abierto con Archivo Visual",
+          "description": "Desarrollo argumentado a partir de la imagen adjunta.",
+          "order_index": 4
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "order_index": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Cuál es la principal ventaja de un sistema de riego por goteo por gravedad frente al riego manual tradicional?",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "B",
+            "options": [
+              {
+                "key": "A",
+                "text": "Consume el doble de agua en menos tiempo"
+              },
+              {
+                "key": "B",
+                "text": "Dosifica el agua directamente a la raíz y reduce el desperdicio"
+              },
+              {
+                "key": "C",
+                "text": "Requiere obligatoriamente electricidad industrial"
+              },
+              {
+                "key": "D",
+                "text": "Impide el uso de materiales reutilizables"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona las dos características que definen una innovación tecnológica sostenible en el entorno escolar.",
+          "max_points": "2.50",
+          "correct_answer_payload": {
+            "answer": "A",
+            "correct_keys": [
+              "A",
+              "D"
+            ],
+            "options": [
+              {
+                "key": "A",
+                "text": "Aprovecha recursos locales o reutilizables con bajo impacto ambiental"
+              },
+              {
+                "key": "B",
+                "text": "Depende de repuestos costosos imposibles de mantener"
+              },
+              {
+                "key": "C",
+                "text": "Funciona una sola vez y luego se desecha por completo"
+              },
+              {
+                "key": "D",
+                "text": "Puede replicarse y mantenerse fácilmente por la comunidad educativa"
+              }
+            ],
+            "ui_type": "multiple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 3,
+          "question_type": "true_false",
+          "prompt_content": "Medir indicadores antes y después de implementar un prototipo permite comprobar de forma objetiva si generó mejoras.",
+          "max_points": "1.50",
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Menciona dos criterios que revisarías antes de aprobar un prototipo para su uso diario en el colegio.",
+          "max_points": "2.50",
+          "correct_answer_payload": {
+            "answer": "Seguridad funcional y facilidad de mantenimiento",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 5,
+          "question_type": "short_answer",
+          "prompt_content": "La evaluación de [___] analiza si un proyecto cuenta con los recursos técnicos, económicos y de tiempo necesarios para ejecutarse.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "factibilidad",
+            "options": [
+              {
+                "text": "factibilidad",
+                "correct": true
+              },
+              {
+                "text": "decoración",
+                "correct": false
+              },
+              {
+                "text": "improvisación",
+                "correct": false
+              },
+              {
+                "text": "azar",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 6,
+          "question_type": "essay",
+          "prompt_content": "Arrastra cada criterio de evaluación de proyectos hacia el ejemplo que mejor lo ilustra.",
+          "max_points": "3.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Usabilidad",
+                "right": "Cualquier estudiante comprende cómo operarlo sin instrucciones largas"
+              },
+              {
+                "left": "Eficiencia",
+                "right": "Reduce el consumo de tiempo y recursos frente al método anterior"
+              },
+              {
+                "left": "Seguridad",
+                "right": "No expone al usuario a bordes cortantes ni fallas eléctricas"
+              },
+              {
+                "left": "Escalabilidad",
+                "right": "Puede adaptarse para funcionar en varias secciones del plantel"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 7,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada documento técnico del proyecto con la información que concentra.",
+          "max_points": "3.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Ficha técnica",
+                "right": "Especificaciones, materiales y dimensiones del prototipo"
+              },
+              {
+                "left": "Manual de uso",
+                "right": "Instrucciones paso a paso para operar y cuidar el sistema"
+              },
+              {
+                "left": "Informe de pruebas",
+                "right": "Resultados medidos, fallas detectadas y ajustes aplicados"
+              },
+              {
+                "left": "Plan de mantenimiento",
+                "right": "Revisiones periódicas para prolongar la vida útil"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 4,
+          "order_index": 8,
+          "question_type": "essay",
+          "prompt_content": "Observa la imagen de referencia y explica cómo organizarías un equipo de cuatro estudiantes para diseñar, probar y presentar una solución tecnológica en dos semanas.",
+          "max_points": "3.50",
+          "correct_answer_payload": {
+            "answer": "",
+            "ui_type": "essay"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "document",
+          "title": "Guía de referencia — Educación digital e innovación (UNESCO)",
+          "url": "https://www.unesco.org/es/digital-education",
+          "file_name": "",
+          "order_index": 1,
+          "section_order": 2,
+          "question_order": null
+        },
+        {
+          "media_type": "image",
+          "title": "Archivo de apoyo visual del simulacro (JPEG)",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 2,
+          "section_order": 4,
+          "question_order": null
+        }
+      ],
+      "submissions": []
     }
   ]
 }

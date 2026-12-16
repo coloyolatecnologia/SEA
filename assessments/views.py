@@ -122,6 +122,7 @@ from assessments.use_cases.attempts import (
 )
 from assessments.use_cases.authoring import (
     ALL_SECTIONS_SENTINEL,
+    ALLOWED_EXAM_MAX_SCORES,
     DEFAULT_MAX_SCORE,
     EXAM_TITLE_INVALID_ERROR,
     MAX_EXAM_POINTS,
@@ -144,6 +145,7 @@ from assessments.use_cases.authoring import (
     is_temporary_draft_title,
     is_valid_exam_title,
     normalize_section_merge_key,
+    rebalance_points_to_threshold,
     restore_exam,
     sanitize_exam_title,
     set_exam_lock,
@@ -2932,6 +2934,8 @@ def exam_edit(request, pk):
 @role_required(UserRole.EDUCATOR)
 @require_POST
 def exam_delete(request, pk):
+    from urllib.parse import urlencode
+
     exam = get_object_or_404(Exam.objects.active(), pk=pk, creator=request.user)
     title = exam.title
     try:
@@ -2943,7 +2947,14 @@ def exam_delete(request, pk):
             request,
             f"Evaluación «{title}» movida a la papelera. Podrás restaurarla durante los próximos {TRASH_RETENTION_DAYS} días.",
         )
-    return redirect("assessments:educator_dashboard")
+    params = {"view": "evaluations", "subview": "monitor"}
+    grade_filter = (request.POST.get("grade") or "").strip()
+    section_filter = (request.POST.get("section") or "").strip()
+    if grade_filter and grade_filter.upper() != "ALL":
+        params["grade"] = grade_filter
+    if section_filter and section_filter.upper() != "ALL":
+        params["section"] = section_filter
+    return redirect(f"{reverse('assessments:educator_dashboard')}?{urlencode(params)}")
 
 
 @role_required(UserRole.EDUCATOR)
@@ -3701,7 +3712,7 @@ def _api_question_payload(question, *, strict_points=False):
     if points > MAX_QUESTION_WEIGHT:
         if strict_points:
             raise InvalidExam(
-                "La puntuación de cada pregunta no puede superar los 999,99 puntos."
+                f"La puntuación de cada pregunta no puede superar {format_spanish_score(MAX_QUESTION_WEIGHT)} puntos."
             )
         points = MAX_QUESTION_WEIGHT
 
@@ -3761,6 +3772,26 @@ def exam_save_api(request):
 
     autosave = bool(data.get("autosave", False))
     want_publish = bool(data.get("publish", False)) and not autosave
+
+    exam_id = data.get("exam_id")
+    existing_exam = None
+    if exam_id not in (None, ""):
+        try:
+            existing_exam = Exam.objects.active().get(pk=int(exam_id), creator=request.user)
+        except (TypeError, ValueError, Exam.DoesNotExist):
+            return JsonResponse(
+                {"ok": False, "error": "No se encontró la evaluación para editar."},
+                status=404,
+            )
+        if existing_exam.state != ExamState.DRAFT:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": "No se puede editar una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios.",
+                    "code": "EXAM_PUBLISHED_LOCKED",
+                },
+                status=403,
+            )
 
     title = (data.get("title") or "").strip()
     subject = (data.get("subject") or "").strip()
@@ -4027,29 +4058,44 @@ def exam_save_api(request):
                 },
                 status=400,
             )
+        if any(q["max_points"] > resolved_max_score for q in questions_payload):
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": (
+                        f"Ninguna pregunta puede superar la nota máxima seleccionada "
+                        f"({format_spanish_score(resolved_max_score)} pts)."
+                    ),
+                },
+                status=400,
+            )
+        if total_exam_points != resolved_max_score:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": (
+                        f"La suma de las preguntas ({format_spanish_score(total_exam_points)} pts) "
+                        f"debe coincidir exactamente con la nota máxima seleccionada "
+                        f"({format_spanish_score(resolved_max_score)} pts)."
+                    ),
+                },
+                status=400,
+            )
+    elif questions_payload and total_exam_points != resolved_max_score:
+        rebalanced_pts = rebalance_points_to_threshold(
+            [q["max_points"] for q in questions_payload],
+            resolved_max_score,
+            min_item_points=MIN_QUESTION_POINTS,
+        )
+        for q_item, new_pts in zip(questions_payload, rebalanced_pts):
+            q_item["max_points"] = new_pts
+        total_exam_points = sum(
+            (q["max_points"] for q in questions_payload), Decimal("0.00")
+        ).quantize(Decimal("0.01"))
 
     question_sections = [
         section_index for section_index, _raw in flat_questions
     ]
-    exam_id = data.get("exam_id")
-    existing_exam = None
-    if exam_id not in (None, ""):
-        try:
-            existing_exam = Exam.objects.active().get(pk=int(exam_id), creator=request.user)
-        except (TypeError, ValueError, Exam.DoesNotExist):
-            return JsonResponse(
-                {"ok": False, "error": "No se encontró la evaluación para editar."},
-                status=404,
-            )
-        if existing_exam.state != ExamState.DRAFT:
-            return JsonResponse(
-                {
-                    "ok": False,
-                    "error": "No se puede editar una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios.",
-                    "code": "EXAM_PUBLISHED_LOCKED",
-                },
-                status=403,
-            )
 
     try:
         if existing_exam is not None:
