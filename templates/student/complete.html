@@ -1,7 +1,7 @@
 {% extends "student/base.html" %}
 {% load static %}
 
-{% block title %}Intento enviado | Loyola Gumilla{% endblock %}
+{% block title %}{% if is_test_mode %}Prueba docente enviada{% else %}Intento enviado{% endif %} | Loyola Gumilla{% endblock %}
 {% block body_class %}exam-page completion-page{% endblock %}
 
 {% block header %}{% endblock %}
@@ -10,23 +10,23 @@
 <div class="student-shell student-shell-narrow completion-shell">
     <section class="card completion-card">
         <div class="completion-mark" aria-hidden="true">&#10003;</div>
-        <p class="eyebrow">Intento enviado</p>
+        <p class="eyebrow">{% if is_test_mode %}Modo prueba docente · Registro aislado{% else %}Intento enviado{% endif %}</p>
         <h1>{{ exam.title }}</h1>
         {% if submission.is_late %}
             <p class="lead">Tu entrega se registró como tardía.</p>
         {% endif %}
         {% if submission.status == "graded" %}
-            <p class="lead">Tu entrega ha sido calificada.</p>
+            <p class="lead">{% if is_test_mode %}Tu intento de prueba fue auto-calificado sin afectar métricas ni registros de estudiantes.{% else %}Tu entrega ha sido calificada.{% endif %}</p>
             <div class="score-display">
                 <span>{{ final_score_es|default:submission.final_score }}</span>
                 <small>de {{ max_score_es|default:total_points_es|default:total_points }}</small>
             </div>
             <div class="receipt-row">
                 <span>Estado</span>
-                <strong>Entregado · {{ submission.get_status_display }}</strong>
+                <strong>{% if is_test_mode %}Prueba · {{ submission.get_status_display }}{% else %}Entregado · {{ submission.get_status_display }}{% endif %}</strong>
             </div>
         {% else %}
-            <p class="lead">Recibimos tus respuestas. Tu docente revisará y calificará la entrega.</p>
+            <p class="lead">{% if is_test_mode %}Recibimos tus respuestas de prueba. Ya puedes revisar o probar la calificación manual.{% else %}Recibimos tus respuestas. Tu docente revisará y calificará la entrega.{% endif %}</p>
             <div class="receipt-row">
                 <span>Estado</span>
                 <strong>{{ submission.get_status_display }}</strong>
@@ -46,11 +46,29 @@
                 <strong style="white-space: pre-line; text-align: right;">{{ submission.feedback }}</strong>
             </div>
         {% endif %}
-        <div id="back-blocked-notice" class="notice" hidden role="status" aria-live="polite" style="margin-top:0.85rem;border-color:#fca5a5;background:#fef2f2;color:#991b1b;">
-            <strong>Evaluación finalizada</strong>
-            <p style="margin:0.2rem 0 0;">Tu entrega ya fue registrada. No es posible volver al examen anterior.</p>
-        </div>
-        <p class="small-note completion-closing-note">Contacta a tu profesor si tienes alguna duda. Ya puedes cerrar esta ventana.</p>
+        {% if is_test_mode %}
+            <div class="completion-test-actions" data-test-complete-actions="true">
+                {% if grade_test_url %}
+                    <a href="{{ grade_test_url }}" class="completion-test-btn completion-test-btn-primary">
+                        <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+                        {% if submission.status == "graded" %}Revisar calificación de prueba{% else %}Calificar prueba{% endif %}
+                    </a>
+                {% endif %}
+                {% if exam_detail_url %}
+                    <a href="{{ exam_detail_url }}" class="completion-test-btn completion-test-btn-secondary">
+                        <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+                        Volver al detalle
+                    </a>
+                {% endif %}
+            </div>
+            <p class="small-note completion-closing-note">Este intento pertenece al modo prueba docente y permanece aislado de las estadísticas reales.</p>
+        {% else %}
+            <div id="back-blocked-notice" class="notice" hidden role="status" aria-live="polite" style="margin-top:0.85rem;border-color:#fca5a5;background:#fef2f2;color:#991b1b;">
+                <strong>Evaluación finalizada</strong>
+                <p style="margin:0.2rem 0 0;">Tu entrega ya fue registrada. No es posible volver al examen anterior.</p>
+            </div>
+            <p class="small-note completion-closing-note">Contacta a tu profesor si tienes alguna duda. Ya puedes cerrar esta ventana.</p>
+        {% endif %}
     </section>
     <footer class="student-bottom-quote-bar">
         <blockquote class="loyola-detail-quote student-footer-quote">«Dios está en los detalles»</blockquote>
@@ -83,8 +101,17 @@
     }
 })();
 (() => {
+    const isTestMode = {{ is_test_mode|yesno:"true,false" }};
     const examToken = "{{ exam.link_token|escapejs }}";
     const submissionId = "{{ submission.pk|escapejs }}";
+    if (isTestMode) {
+        try {
+            if (submissionId) {
+                window.localStorage.removeItem("examTestDraft:" + submissionId);
+            }
+        } catch (_) {}
+        return;
+    }
     try {
         if (examToken) {
             window.sessionStorage.setItem("examSubmitted:" + examToken, "1");

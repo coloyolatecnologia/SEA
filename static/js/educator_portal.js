@@ -81,8 +81,33 @@
         return el;
     }
 
-    function switchTopView(name, skipHistoryPush) {
+    function switchTopView(name, skipHistoryPush, forceBypassGuard) {
         var view = VIEWS.indexOf(name) >= 0 ? name : "home";
+        if (
+            !forceBypassGuard &&
+            window._educatorInitDone &&
+            currentTopView === "creator" &&
+            view !== "creator" &&
+            typeof window.creatorGuardNavigation === "function" &&
+            typeof window.creatorHasActiveCreationProgress === "function" &&
+            window.creatorHasActiveCreationProgress()
+        ) {
+            window.creatorGuardNavigation(function (saveResult) {
+                var nextParams = new URLSearchParams();
+                if (view !== "home") {
+                    nextParams.set("view", view);
+                }
+                if (view === "evaluations") {
+                    nextParams.set("subview", "monitor");
+                    if (saveResult && saveResult.exam_id) {
+                        nextParams.set("draft", String(saveResult.exam_id));
+                    }
+                }
+                var nextQs = nextParams.toString();
+                window.location.assign(window.location.pathname + (nextQs ? ("?" + nextQs) : ""));
+            }, { mode: "navigate", targetView: view });
+            return false;
+        }
         currentTopView = view;
         document.body.classList.remove("student-mode");
         document.querySelectorAll(".view-section").forEach(function (section) {
@@ -124,14 +149,23 @@
                 }
             }
         }
+        if (view === "creator") {
+            if (typeof window.creatorSyncCustomSelects === "function") {
+                window.creatorSyncCustomSelects();
+            }
+            if (typeof window.creatorArmHistoryGuard === "function") {
+                window.creatorArmHistoryGuard();
+            }
+        }
         syncDashboardMonitorLifecycle();
+        return true;
     }
 
     function applyEducatorUrlState(targetUrlObj) {
         var params = targetUrlObj.searchParams;
         var nextView = params.get("view") || "home";
         var view = VIEWS.indexOf(nextView) >= 0 ? nextView : "home";
-        switchTopView(view, true);
+        switchTopView(view, true, true);
         if (view === "evaluations") {
             var g = params.get("grade") || "ALL";
             var s = params.get("section") || "ALL";
@@ -148,7 +182,20 @@
             if (parsed.pathname !== window.location.pathname) return false;
             if (parsed.pathname !== "/educator/" && parsed.pathname !== "/educator") return false;
             if (parsed.searchParams.get("edit") || parsed.searchParams.get("exam")) return false;
-            window.history.replaceState({ educatorView: parsed.searchParams.get("view") || "home" }, "", parsed.href);
+            var targetView = parsed.searchParams.get("view") || "home";
+            if (
+                currentTopView === "creator" &&
+                targetView !== "creator" &&
+                typeof window.creatorGuardNavigation === "function" &&
+                typeof window.creatorHasActiveCreationProgress === "function" &&
+                window.creatorHasActiveCreationProgress()
+            ) {
+                window.creatorGuardNavigation(function () {
+                    window.location.assign(parsed.href);
+                }, { mode: "back" });
+                return true;
+            }
+            window.history.replaceState({ educatorView: targetView }, "", parsed.href);
             applyEducatorUrlState(parsed);
             return true;
         } catch (_) {
@@ -232,7 +279,9 @@
     function handleSummaryBadgeClick(filterType) {
         var homeSection = byId("view-home");
         var wasOnHome = Boolean(homeSection && homeSection.classList.contains("active"));
-        switchTopView("home");
+        if (switchTopView("home") === false) {
+            return;
+        }
         closeModalById("summary-badge-modal");
         if (activeSummaryFilter === filterType) activeSummaryFilter = null;
         else activeSummaryFilter = filterType || null;
@@ -518,6 +567,9 @@
         }
         if (typeof window.creatorSyncMeta === "function") {
             window.creatorSyncMeta();
+        }
+        if (typeof window.creatorSyncCustomSelects === "function") {
+            window.creatorSyncCustomSelects();
         }
         if (typeof window.creatorWriteRecovery === "function") {
             window.creatorWriteRecovery({ assignTempTitle: false });
@@ -947,7 +999,9 @@
     }
 
     function openAllEvaluations() {
-        switchTopView("evaluations");
+        if (switchTopView("evaluations") === false) {
+            return;
+        }
         applyEvaluationsScope("ALL", "ALL", true);
         switchEvalSubtab("monitor");
     }
@@ -2276,7 +2330,9 @@
         var allowed = ["A", "B", "C"];
         var configured = Array.isArray(sectionsByGrade[selectedGrade]) ? sectionsByGrade[selectedGrade] : [];
         configured.forEach(function (sec) {
-            if (sec && allowed.indexOf(sec) < 0) allowed.push(sec);
+            var clean = String(sec || "").trim();
+            var lc = clean.toLowerCase();
+            if (clean && lc !== "todas" && lc !== "all" && allowed.indexOf(clean) < 0) allowed.push(clean);
         });
         sectionSelect.disabled = allowed.length === 0;
         var placeholder = document.createElement("option");
@@ -2289,11 +2345,10 @@
             opt.textContent = sec;
             sectionSelect.appendChild(opt);
         });
-        var allOpt = document.createElement("option");
-        allOpt.value = "TODAS";
-        allOpt.textContent = "Todas";
-        sectionSelect.appendChild(allOpt);
         sectionSelect.value = allowed.indexOf(current) >= 0 ? current : "";
+        if (typeof window.creatorSyncCustomSelects === "function") {
+            window.creatorSyncCustomSelects();
+        }
     }
 
     function initCreatorSelectors() {
@@ -2452,7 +2507,7 @@
                 } catch (_) {}
             }
             try {
-                var builderRoot = byId("creator-builder");
+                var builderRoot = byId("view-creator") || byId("creator-builder");
                 var userKey = (builderRoot && builderRoot.dataset.userKey) || "anon";
                 var raw = window.localStorage.getItem("loyolaCreatorRecoveryDraft:" + userKey);
                 if (!raw) return false;
@@ -2482,8 +2537,11 @@
         window._educatorInitDone = true;
     }
 
-    window.addEventListener("popstate", function () {
+    window.addEventListener("popstate", function (event) {
         if (!window._educatorInitDone) return;
+        if (typeof window.creatorHandlePopstate === "function" && window.creatorHandlePopstate(event)) {
+            return;
+        }
         try {
             var nowUrl = new URL(window.location.href);
             if (nowUrl.pathname === "/educator/" || nowUrl.pathname === "/educator") {

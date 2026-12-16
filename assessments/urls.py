@@ -120,6 +120,36 @@ urlpatterns = [
         name="exam_close",
     ),
     path(
+        "educator/exams/<int:pk>/test-run/",
+        views.exam_test_start,
+        name="exam_test_start",
+    ),
+    path(
+        "educator/exams/<int:pk>/test/take/",
+        views.exam_test_take,
+        name="exam_test_take",
+    ),
+    path(
+        "educator/exams/<int:pk>/test/heartbeat/",
+        views.exam_test_heartbeat,
+        name="exam_test_heartbeat",
+    ),
+    path(
+        "educator/exams/<int:pk>/test/submit/",
+        views.exam_test_submit,
+        name="exam_test_submit",
+    ),
+    path(
+        "educator/exams/<int:pk>/test/complete/",
+        views.exam_test_complete,
+        name="exam_test_complete",
+    ),
+    path(
+        "educator/exams/<int:pk>/test/<int:submission_id>/delete/",
+        views.exam_test_delete,
+        name="exam_test_delete",
+    ),
+    path(
         "educator/exams/<int:pk>/sections/",
         views.section_create,
         name="section_create",

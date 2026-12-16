@@ -1115,14 +1115,19 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         save_url = reverse("assessments:exam_save_api")
         today_iso = timezone.localdate().isoformat()
 
-        # Creator HTML exposes editable Nota máxima (default 20,00) & two-decimal totals with disabled initial publish button
+        # Creator HTML exposes clean Nota máxima (default 20,00) without scale/late clutter
         creator_resp = self.client.get(
             reverse("assessments:educator_dashboard") + "?view=creator"
         )
         self.assertEqual(creator_resp.status_code, 200)
         self.assertContains(creator_resp, 'id="creator-max-score"')
         self.assertContains(creator_resp, 'value="20,00"')
-        self.assertContains(creator_resp, 'id="creator-max-score-display"')
+        self.assertContains(creator_resp, ">Nota máxima</label>")
+        self.assertNotContains(creator_resp, "Nota máxima (escala)")
+        self.assertNotContains(creator_resp, "Por defecto 20,00")
+        self.assertNotContains(creator_resp, 'id="creator-max-score-display"')
+        self.assertNotContains(creator_resp, "Permitir entregas después de la fecha")
+        self.assertNotContains(creator_resp, 'id="creator-allow-late"')
         self.assertContains(creator_resp, 'id="creator-publish-btn"')
         self.assertContains(creator_resp, "creator-publish-disabled")
 

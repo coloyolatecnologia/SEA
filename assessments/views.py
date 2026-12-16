@@ -112,10 +112,13 @@ from assessments.use_cases.attempts import (
     ensure_attempt_open_state,
     exam_global_deadline,
     get_session_submission,
+    get_session_test_submission,
     save_answers,
     seconds_remaining,
     start_attempt,
+    start_educator_test_attempt,
     submit_attempt,
+    test_attempt_session_key,
 )
 from assessments.use_cases.authoring import (
     ALL_SECTIONS_SENTINEL,
@@ -126,6 +129,7 @@ from assessments.use_cases.authoring import (
     MIN_QUESTION_POINTS,
     RAW_DRAFT_PLACEHOLDER_TITLE,
     STANDARD_SECTIONS,
+    UNNAMED_DRAFT_TITLE,
     _normalize_max_score,
     close_exam,
     create_exam,
@@ -1026,20 +1030,38 @@ def _annotated_exams(queryset):
     return queryset.select_related("creator").annotate(
         question_count=Count("questions", distinct=True),
         roster_count=Count("roster_entries", distinct=True),
-        submission_count=Count("submissions", distinct=True),
+        submission_count=Count(
+            "submissions",
+            filter=Q(submissions__is_test=False),
+            distinct=True,
+        ),
         in_progress_count=Count(
             "submissions",
-            filter=Q(submissions__status=SubmissionStatus.IN_PROGRESS),
+            filter=Q(
+                submissions__is_test=False,
+                submissions__status=SubmissionStatus.IN_PROGRESS,
+            ),
             distinct=True,
         ),
         submitted_count=Count(
             "submissions",
-            filter=Q(submissions__status=SubmissionStatus.SUBMITTED),
+            filter=Q(
+                submissions__is_test=False,
+                submissions__status=SubmissionStatus.SUBMITTED,
+            ),
             distinct=True,
         ),
         graded_count=Count(
             "submissions",
-            filter=Q(submissions__status=SubmissionStatus.GRADED),
+            filter=Q(
+                submissions__is_test=False,
+                submissions__status=SubmissionStatus.GRADED,
+            ),
+            distinct=True,
+        ),
+        test_submission_count=Count(
+            "submissions",
+            filter=Q(submissions__is_test=True),
             distinct=True,
         ),
     )
@@ -1287,6 +1309,7 @@ def _grading_submissions(exams):
     submissions = (
         Submission.objects.filter(
             exam__in=exams,
+            is_test=False,
             status__in=(SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED),
         )
         .select_related("student", "exam")
@@ -1379,6 +1402,7 @@ def _stats_rows(exams):
         for submission in (
             Submission.objects.filter(
                 exam_id__in=grouped.keys(),
+                is_test=False,
                 status__in=(SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED),
             )
             .select_related("student")
@@ -1600,7 +1624,7 @@ def _monitor_payload(exam):
     effective_max_points_es = format_spanish_score(effective_max_points)
     roster_count = exam.roster_entries.count()
     submissions = (
-        Submission.objects.filter(exam=exam)
+        Submission.objects.filter(exam=exam, is_test=False)
         .select_related("student")
         .annotate(answered_count=Count("answers", distinct=True))
         .order_by("-last_activity_at", "-started_at")
@@ -1670,6 +1694,7 @@ def _monitor_payload(exam):
             "submitted": sum(1 for row in rows if row["status"] == SubmissionStatus.SUBMITTED),
             "graded": sum(1 for row in rows if row["status"] == SubmissionStatus.GRADED),
         },
+        "test_submission_count": Submission.objects.filter(exam=exam, is_test=True).count(),
         "max_points": float(effective_max_points),
         "max_points_es": effective_max_points_es,
         "submissions": rows,
@@ -1679,7 +1704,7 @@ def _monitor_payload(exam):
 def _dashboard_monitor_rows(exams):
     exam_list = list(exams)
     submissions = (
-        Submission.objects.filter(exam__in=exam_list)
+        Submission.objects.filter(exam__in=exam_list, is_test=False)
         .select_related("student", "exam")
         .order_by("-last_activity_at", "-submitted_at", "-started_at")
     )
@@ -2039,9 +2064,11 @@ def supervision_dashboard(request):
         "student_count": Student.objects.filter(is_archived=False).count(),
         "exam_count": len(exams),
         "submission_count": Submission.objects.filter(
-            exam__deleted_at__isnull=True
+            is_test=False,
+            exam__deleted_at__isnull=True,
         ).count(),
         "graded_count": Submission.objects.filter(
+            is_test=False,
             status=SubmissionStatus.GRADED,
             exam__deleted_at__isnull=True,
         ).count(),
@@ -2187,7 +2214,7 @@ def _serialize_exam_for_creator(exam):
         "allow_late": bool(exam.allow_late_submissions),
         "state": exam.state,
         "link_token": exam.link_token,
-        "has_submissions": exam.submissions.exists(),
+        "has_submissions": exam.submissions.filter(is_test=False).exists(),
         "detail_url": reverse("assessments:exam_detail", args=[exam.pk]),
         "sections": serialized_sections,
     }
@@ -2227,6 +2254,7 @@ def _educator_dashboard_context(request, *, edit_exam=None):
         gradable_subs = (
             Submission.objects.filter(
                 exam_id__in=active_exam_ids,
+                is_test=False,
                 status__in=(SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED),
             )
             .select_related("student")
@@ -2580,9 +2608,9 @@ def educator_stats(request):
             or Decimal("0")
         )
         submissions = list(
-            selected_exam.submissions.select_related("student").order_by(
-                "-started_at"
-            )
+            selected_exam.submissions.filter(is_test=False)
+            .select_related("student")
+            .order_by("-started_at")
         )
         graded = [
             submission
@@ -2852,7 +2880,7 @@ def exam_edit(request, pk):
         exam_is_valid = exam_form.is_valid()
         formset_is_valid = question_formset.is_valid()
         if exam_is_valid and formset_is_valid:
-            has_submissions = exam.submissions.exists()
+            has_submissions = exam.submissions.filter(is_test=False).exists()
             questions = (
                 None
                 if has_submissions
@@ -3754,7 +3782,12 @@ def exam_save_api(request):
     )
 
     if autosave:
-        title = sanitize_exam_title(title) or generate_temporary_draft_title()
+        fallback_title = (
+            UNNAMED_DRAFT_TITLE
+            if data.get("use_unnamed_title")
+            else generate_temporary_draft_title()
+        )
+        title = sanitize_exam_title(title) or fallback_title
         if not subject:
             avail_subj = _educator_subject_names(request.user)
             subject = avail_subj[0] if avail_subj else ""
@@ -4020,7 +4053,7 @@ def exam_save_api(request):
 
     try:
         if existing_exam is not None:
-            has_submissions = existing_exam.submissions.exists()
+            has_submissions = existing_exam.submissions.filter(is_test=False).exists()
             exam = update_exam(
                 exam=existing_exam,
                 educator=request.user,
@@ -4086,7 +4119,7 @@ def exam_save_api(request):
                     )
                 section_objects.append(target)
 
-        if existing_exam is None or not existing_exam.submissions.exists():
+        if existing_exam is None or not existing_exam.submissions.filter(is_test=False).exists():
             question_objects = list(
                 Question.objects.filter(exam=exam).order_by("order_index", "pk")
             )
@@ -4230,7 +4263,7 @@ def exam_save_api(request):
     saved_as_draft = exam.state == ExamState.DRAFT
 
     if draft_reason:
-        if exam.state == ExamState.DEPLOYED and not exam.submissions.exists():
+        if exam.state == ExamState.DEPLOYED and not exam.submissions.filter(is_test=False).exists():
             exam.state = ExamState.DRAFT
             exam.deployed_at = None
             exam.save(update_fields=["state", "deployed_at"])
@@ -4361,7 +4394,10 @@ def exam_update_schedule_api(request, pk):
     else:
         duration = exam.duration_minutes
 
-    if exam.submissions.filter(status__in=[SubmissionStatus.IN_PROGRESS, SubmissionStatus.SUBMITTED]).exists():
+    if exam.submissions.filter(
+        is_test=False,
+        status__in=[SubmissionStatus.IN_PROGRESS, SubmissionStatus.SUBMITTED],
+    ).exists():
         return JsonResponse({
             "ok": False,
             "error": "No se puede cambiar la fecha de un examen con entregas en curso o enviadas",
@@ -4378,7 +4414,7 @@ def exam_update_schedule_api(request, pk):
             if (
                 (start_local_date != today_local or start > timezone.now() + timezone.timedelta(minutes=2))
                 and locked_exam.state == ExamState.DEPLOYED
-                and not locked_exam.submissions.exists()
+                and not locked_exam.submissions.filter(is_test=False).exists()
             ):
                 locked_exam.state = ExamState.DRAFT
                 locked_exam.deployed_at = None
@@ -4527,13 +4563,24 @@ def exam_detail(request, pk):
     questions = list(exam.questions.all())
     section_choices = _section_choices(exam)
     submissions = list(
-        exam.submissions.select_related("student")
+        exam.submissions.filter(is_test=False)
+        .select_related("student")
         .prefetch_related("answers")
         .order_by("-started_at")
     )
     for sub in submissions:
         if sub.status in (SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED):
             sub.exam = exam
+            compute_submission_breakdown(sub, backfill=True)
+    test_submissions = list(
+        exam.submissions.filter(is_test=True)
+        .select_related("tested_by")
+        .prefetch_related("answers")
+        .order_by("-started_at")
+    )
+    for sub in test_submissions:
+        sub.exam = exam
+        if sub.status in (SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED):
             compute_submission_breakdown(sub, backfill=True)
     question_rows = []
     for index, question in enumerate(questions, start=1):
@@ -4618,6 +4665,17 @@ def exam_detail(request, pk):
     ).quantize(Decimal("0.01"))
     effective_max_points_es = format_spanish_score(effective_max_points)
     for sub in submissions:
+        sub.final_score_es = (
+            format_spanish_score(sub.final_score)
+            if sub.final_score is not None
+            else None
+        )
+        sub.max_score_es = format_spanish_score(
+            sub.target_max_score
+            if sub.target_max_score is not None
+            else effective_max_points
+        )
+    for sub in test_submissions:
         sub.final_score_es = (
             format_spanish_score(sub.final_score)
             if sub.final_score is not None
@@ -4843,6 +4901,8 @@ def exam_detail(request, pk):
         "question_rows": question_rows,
         "question_count": len(questions),
         "submissions": submissions,
+        "test_submissions": test_submissions,
+        "test_submission_count": len(test_submissions),
         "sections": sections,
         "section_rows": section_rows,
         "orphan_question_rows": orphan_question_rows,
@@ -5319,6 +5379,7 @@ def educator_grade_direct(request):
         pending = (
             Submission.objects.filter(
                 exam_id__in=exam_ids,
+                is_test=False,
                 status=SubmissionStatus.SUBMITTED,
             )
             .select_related("student", "exam")
@@ -5330,6 +5391,7 @@ def educator_grade_direct(request):
         return (
             Submission.objects.filter(
                 exam_id__in=exam_ids,
+                is_test=False,
                 status=SubmissionStatus.GRADED,
             )
             .select_related("student", "exam")
@@ -5373,6 +5435,7 @@ def exam_grade_direct(request, pk):
     first_pending = (
         Submission.objects.filter(
             exam=exam,
+            is_test=False,
             status=SubmissionStatus.SUBMITTED,
         )
         .select_related("student")
@@ -5382,6 +5445,7 @@ def exam_grade_direct(request, pk):
     target_submission = first_pending or (
         Submission.objects.filter(
             exam=exam,
+            is_test=False,
             status=SubmissionStatus.GRADED,
         )
         .select_related("student")
@@ -5410,7 +5474,7 @@ def submission_grade(request, pk, submission_id):
     )
     close_expired_submissions(exam=exam)
     submission = get_object_or_404(
-        Submission.objects.select_related("student", "exam"),
+        Submission.objects.select_related("student", "tested_by", "exam"),
         pk=submission_id,
         exam=exam,
     )
@@ -5537,35 +5601,48 @@ def submission_grade(request, pk, submission_id):
                     row["display_manual_score"] = posted_manual_scores[qid_str]
                     row["display_manual_score_es"] = posted_manual_scores[qid_str]
         else:
-            next_ungraded = (
+            next_qs = (
                 Submission.objects.filter(
                     exam=exam,
+                    is_test=submission.is_test,
                     status=SubmissionStatus.SUBMITTED,
                 )
                 .exclude(pk=submission.pk)
-                .order_by("student__last_name", "student__first_name", "pk")
-                .first()
+            )
+            next_ungraded = (
+                next_qs.order_by("-started_at", "pk").first()
+                if submission.is_test
+                else next_qs.order_by("student__last_name", "student__first_name", "pk").first()
             )
             if next_ungraded is not None:
                 messages.success(
                     request,
-                    f"Calificación guardada ({submission.student.full_name}). Mostrando siguiente entrega pendiente.",
+                    f"Calificación guardada ({submission.participant_name}). "
+                    f"Mostrando siguiente {'prueba' if submission.is_test else 'entrega'} pendiente.",
                 )
                 return redirect(
                     "assessments:submission_grade",
                     pk=exam.pk,
                     submission_id=next_ungraded.pk,
                 )
-            messages.success(request, "Calificación guardada.")
+            messages.success(
+                request,
+                "Calificación de prueba guardada." if submission.is_test else "Calificación guardada.",
+            )
             return redirect("assessments:exam_detail", pk=exam.pk)
 
-    gradable_submissions = list(
+    gradable_qs = (
         Submission.objects.filter(
             exam=exam,
+            is_test=submission.is_test,
             status__in=(SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED),
         )
-        .select_related("student")
-        .order_by("student__last_name", "student__first_name", "pk")
+        .select_related("student", "tested_by")
+    )
+    gradable_submissions = list(
+        gradable_qs.order_by("-started_at", "pk")
+        if submission.is_test
+        else gradable_qs.order_by("student__last_name", "student__first_name", "pk")
     )
     for item_sub in gradable_submissions:
         item_sub.final_score_es = (
@@ -5745,36 +5822,19 @@ def student_entry(request, link_token):
     )
 
 
-@never_cache
-def student_take(request, link_token):
-    exam = _find_exam(link_token)
-    if exam is None:
-        return _render_unavailable(
-            request,
-            "Este enlace de evaluación no es válido.",
-            status=404,
-        )
-
-    submission = get_session_submission(request.session, exam)
-    if submission is None:
-        return redirect("assessments:student_entry", link_token=exam.link_token)
-
-    if submission.status != SubmissionStatus.IN_PROGRESS:
-        return redirect("assessments:student_complete", link_token=exam.link_token)
-
-    if not ensure_attempt_open_state(submission):
-        messages.info(
-            request,
-            "Se agotó el tiempo. Tus respuestas guardadas fueron enviadas.",
-        )
-        return redirect("assessments:student_complete", link_token=exam.link_token)
-
-    questions = list(exam.questions.all())
-    if not questions:
-        close_attempt(submission)
-        messages.info(request, "Esta evaluación no tiene preguntas y fue cerrada.")
-        return redirect("assessments:student_complete", link_token=exam.link_token)
-
+def _build_take_context(
+    exam,
+    submission,
+    questions,
+    *,
+    heartbeat_url,
+    submit_url,
+    complete_url,
+    local_storage_key,
+    is_test_mode=False,
+    exam_detail_url="",
+    test_exam_token="",
+):
     answer_map = {
         answer.question_id: answer
         for answer in submission.answers.all()
@@ -5821,10 +5881,7 @@ def student_take(request, link_token):
                 answer.student_response_payload if answer is not None else {}
             ),
         }
-        
-        # Pass ui_type for essay/short variants so the student template renders the right control
-            
-        # Add dragdrop data
+
         if ui_type == "dragdrop":
             items = payload.get("items", [])
             targets = payload.get("targets", [])
@@ -5840,7 +5897,6 @@ def student_take(request, link_token):
                 saved_mapping = {}
 
             if not items or not targets:
-                # Creator stores dragdrop as pairs {left,right}; normalize for the student UI.
                 pairs = _api_pair_rows(payload.get("pairs"))
                 items = [
                     {"id": f"i{idx}", "text": pair["left"]}
@@ -5852,7 +5908,6 @@ def student_take(request, link_token):
                     for idx, pair in enumerate(pairs, start=1)
                     if pair.get("right")
                 ]
-                # Map saved legacy shape (item->target text/label) to normalized ids.
                 normalized_mapping = {}
                 text_to_target = {str(t["label"]).strip(): t["id"] for t in targets}
                 text_to_item = {str(i["text"]).strip(): i["id"] for i in items}
@@ -5880,7 +5935,6 @@ def student_take(request, link_token):
                 1 for target in row_data["dragdrop_targets"] if target.get("filled_item")
             )
 
-        # Add matching data
         elif ui_type == "matching":
             pairs = _api_pair_rows(payload.get("pairs"))
             items_a = [
@@ -5897,20 +5951,20 @@ def student_take(request, link_token):
             row_data["matching_items_a"] = items_a
             row_data["matching_items_b"] = items_b
 
-        # Add fill-in-the-blank data
         elif question.question_type == QuestionType.SHORT_ANSWER and ui_type == "fill":
             raw_options = payload.get("options") or []
             options = []
-            for index, raw_option in enumerate(raw_options):
+            for opt_index, raw_option in enumerate(raw_options):
                 if isinstance(raw_option, dict):
                     text = str(raw_option.get("text") or "").strip()
                 else:
                     text = str(raw_option).strip()
                 if text:
-                    options.append({"key": option_letter(index), "text": text})
+                    options.append({"key": option_letter(opt_index), "text": text})
             row_data["options"] = options
-        
+
         question_rows.append(row_data)
+
     section_media_map = {}
     for section in exam.sections.order_by("order_index", "pk"):
         section_media_map[section.pk] = [
@@ -5931,8 +5985,6 @@ def student_take(request, link_token):
         if media.section_id is None and media.question_id is None
     ]
 
-    # Collect any media from sections that have no questions of their own and attach it
-    # to the immediately following question in section order.
     section_ids_with_questions = {row["section_id"] for row in question_rows}
     ordered_sections = list(exam.sections.order_by("order_index", "pk"))
     orphan_media_before_section = {}
@@ -5946,16 +5998,17 @@ def student_take(request, link_token):
             orphan_media_before_section[section.pk] = list(pending_orphan_media)
             pending_orphan_media = []
 
-    # Attach section-level (and general / preceding orphan) multimedia seamlessly to its following question(s)
-    # so questions referencing a multimedia resource remain visually connected to it.
     total_q = len(question_rows)
     for idx, row in enumerate(question_rows):
         prev_sec = question_rows[idx - 1]["section_id"] if idx > 0 else object()
-        next_sec = question_rows[idx + 1]["section_id"] if idx + 1 < total_q else object()
         is_first_in_section = row["section_id"] != prev_sec
 
         sec_media = section_media_map.get(row["section_id"], [])
-        carried_media = orphan_media_before_section.get(row["section_id"], []) if is_first_in_section else []
+        carried_media = (
+            orphan_media_before_section.get(row["section_id"], [])
+            if is_first_in_section
+            else []
+        )
         leading_media = []
         if idx == 0 and general_media:
             leading_media.extend(general_media)
@@ -6000,9 +6053,12 @@ def student_take(request, link_token):
     exam_max_score = Decimal(
         str(exam.max_score if exam.max_score is not None else DEFAULT_MAX_SCORE)
     ).quantize(Decimal("0.01"))
-    context = {
+    return {
         "exam": exam,
         "submission": submission,
+        "is_test_mode": is_test_mode,
+        "exam_detail_url": exam_detail_url,
+        "test_exam_token": test_exam_token,
         "question_rows": question_rows,
         "section_rows": section_rows,
         "general_media": general_media,
@@ -6015,18 +6071,123 @@ def student_take(request, link_token):
         "deadline": deadline,
         "server_now": now,
         "remaining_seconds": seconds_remaining(submission, now),
-        "heartbeat_url": reverse(
+        "heartbeat_url": heartbeat_url,
+        "submit_url": submit_url,
+        "complete_url": complete_url,
+        "local_storage_key": local_storage_key,
+        "server_saved_at": (
+            submission.last_activity_at.isoformat()
+            if submission.last_activity_at
+            else ""
+        ),
+    }
+
+
+def _build_complete_context(
+    exam,
+    submission,
+    *,
+    is_test_mode=False,
+    exam_detail_url="",
+    grade_test_url="",
+):
+    total_points = (
+        exam.questions.aggregate(total=Sum("max_points"))["total"]
+        or Decimal("0.00")
+    )
+    target_max_score = Decimal(
+        str(
+            submission.target_max_score
+            if submission.target_max_score is not None
+            else (exam.max_score if exam.max_score is not None else DEFAULT_MAX_SCORE)
+        )
+    ).quantize(Decimal("0.01"))
+    submitted_timestamp = (
+        submission.submitted_at
+        or submission.last_activity_at
+        or submission.graded_at
+    )
+    submitted_local_date = ""
+    submitted_local_time = ""
+    if submitted_timestamp is not None:
+        from datetime import timezone as dt_timezone
+
+        try:
+            from zoneinfo import ZoneInfo
+
+            caracas_tz = ZoneInfo("America/Caracas")
+        except Exception:
+            caracas_tz = dt_timezone(timezone.timedelta(hours=-4))
+        local_dt = submitted_timestamp.astimezone(caracas_tz)
+        submitted_local_date = local_dt.strftime("%d/%m/%Y")
+        submitted_local_time = local_dt.strftime("%H:%M:%S")
+    return {
+        "exam": exam,
+        "submission": submission,
+        "is_test_mode": is_test_mode,
+        "exam_detail_url": exam_detail_url,
+        "grade_test_url": grade_test_url,
+        "total_points": total_points,
+        "total_points_es": format_spanish_score(total_points),
+        "max_score": target_max_score,
+        "max_score_es": format_spanish_score(target_max_score),
+        "final_score_es": (
+            format_spanish_score(submission.final_score)
+            if submission.final_score is not None
+            else None
+        ),
+        "submitted_timestamp": submitted_timestamp,
+        "submitted_local_date": submitted_local_date,
+        "submitted_local_time": submitted_local_time,
+    }
+
+
+@never_cache
+def student_take(request, link_token):
+    exam = _find_exam(link_token)
+    if exam is None:
+        return _render_unavailable(
+            request,
+            "Este enlace de evaluación no es válido.",
+            status=404,
+        )
+
+    submission = get_session_submission(request.session, exam)
+    if submission is None:
+        return redirect("assessments:student_entry", link_token=exam.link_token)
+
+    if submission.status != SubmissionStatus.IN_PROGRESS:
+        return redirect("assessments:student_complete", link_token=exam.link_token)
+
+    if not ensure_attempt_open_state(submission):
+        messages.info(
+            request,
+            "Se agotó el tiempo. Tus respuestas guardadas fueron enviadas.",
+        )
+        return redirect("assessments:student_complete", link_token=exam.link_token)
+
+    questions = list(exam.questions.all())
+    if not questions:
+        close_attempt(submission)
+        messages.info(request, "Esta evaluación no tiene preguntas y fue cerrada.")
+        return redirect("assessments:student_complete", link_token=exam.link_token)
+
+    context = _build_take_context(
+        exam,
+        submission,
+        questions,
+        heartbeat_url=reverse(
             "assessments:student_heartbeat",
             args=[exam.link_token],
         ),
-        "submit_url": reverse(
+        submit_url=reverse(
             "assessments:student_submit",
             args=[exam.link_token],
         ),
-        "complete_url": _complete_url(exam),
-        "local_storage_key": f"examDraft:{submission.pk}",
-        "server_saved_at": submission.last_activity_at.isoformat() if submission.last_activity_at else "",
-    }
+        complete_url=_complete_url(exam),
+        local_storage_key=f"examDraft:{submission.pk}",
+        is_test_mode=False,
+    )
     return _apply_no_store_headers(render(request, "student/take.html", context))
 
 
@@ -6150,53 +6311,269 @@ def student_complete(request, link_token):
         if ensure_attempt_open_state(submission):
             return redirect("assessments:student_take", link_token=exam.link_token)
 
-    total_points = (
-        exam.questions.aggregate(total=Sum("max_points"))["total"]
-        or Decimal("0.00")
-    )
-    target_max_score = Decimal(
-        str(
-            submission.target_max_score
-            if submission.target_max_score is not None
-            else (exam.max_score if exam.max_score is not None else DEFAULT_MAX_SCORE)
-        )
-    ).quantize(Decimal("0.01"))
-    submitted_timestamp = (
-        submission.submitted_at
-        or submission.last_activity_at
-        or submission.graded_at
-    )
-    submitted_local_date = ""
-    submitted_local_time = ""
-    if submitted_timestamp is not None:
-        from datetime import timezone as dt_timezone
-
-        try:
-            from zoneinfo import ZoneInfo
-
-            caracas_tz = ZoneInfo("America/Caracas")
-        except Exception:
-            caracas_tz = dt_timezone(timezone.timedelta(hours=-4))
-        local_dt = submitted_timestamp.astimezone(caracas_tz)
-        submitted_local_date = local_dt.strftime("%d/%m/%Y")
-        submitted_local_time = local_dt.strftime("%H:%M:%S")
-    context = {
-        "exam": exam,
-        "submission": submission,
-        "total_points": total_points,
-        "total_points_es": format_spanish_score(total_points),
-        "max_score": target_max_score,
-        "max_score_es": format_spanish_score(target_max_score),
-        "final_score_es": (
-            format_spanish_score(submission.final_score)
-            if submission.final_score is not None
-            else None
-        ),
-        "submitted_timestamp": submitted_timestamp,
-        "submitted_local_date": submitted_local_date,
-        "submitted_local_time": submitted_local_time,
-    }
+    context = _build_complete_context(exam, submission, is_test_mode=False)
     return _apply_no_store_headers(render(request, "student/complete.html", context))
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_test_start(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.active(),
+        pk=pk,
+        creator=request.user,
+    )
+    try:
+        start_educator_test_attempt(
+            exam=exam,
+            educator=request.user,
+            session=request.session,
+        )
+    except (ExamUnavailable, OperationNotAllowed) as exc:
+        messages.error(request, str(exc))
+        return redirect("assessments:exam_detail", pk=exam.pk)
+    return redirect("assessments:exam_test_take", pk=exam.pk)
+
+
+def _resolve_educator_test_submission(request, exam, *, prefer_open=True):
+    requested_id = (request.GET.get("submission") or "").strip()
+    if requested_id.isdigit():
+        explicit = (
+            Submission.objects.select_related("exam", "tested_by")
+            .filter(
+                pk=int(requested_id),
+                exam=exam,
+                is_test=True,
+                tested_by=request.user,
+            )
+            .first()
+        )
+        if explicit is not None:
+            request.session[test_attempt_session_key(exam.pk)] = explicit.pk
+            return explicit
+
+    submission = get_session_test_submission(request.session, exam, request.user)
+    if submission is not None:
+        return submission
+
+    qs = Submission.objects.select_related("exam", "tested_by").filter(
+        exam=exam,
+        is_test=True,
+        tested_by=request.user,
+    )
+    if prefer_open:
+        qs = qs.filter(status=SubmissionStatus.IN_PROGRESS)
+    else:
+        qs = qs.exclude(status=SubmissionStatus.IN_PROGRESS)
+    fallback = qs.order_by("-started_at").first()
+    if fallback is not None:
+        request.session[test_attempt_session_key(exam.pk)] = fallback.pk
+    return fallback
+
+
+@role_required(UserRole.EDUCATOR)
+@never_cache
+def exam_test_take(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.active(),
+        pk=pk,
+        creator=request.user,
+    )
+    submission = _resolve_educator_test_submission(request, exam, prefer_open=True)
+    if submission is None:
+        messages.info(
+            request,
+            "Inicia una prueba docente desde el detalle de la evaluación.",
+        )
+        return redirect("assessments:exam_detail", pk=exam.pk)
+
+    if submission.status != SubmissionStatus.IN_PROGRESS:
+        return redirect("assessments:exam_test_complete", pk=exam.pk)
+
+    if not ensure_attempt_open_state(submission):
+        messages.info(
+            request,
+            "Se agotó el tiempo de la prueba. Tus respuestas guardadas fueron enviadas.",
+        )
+        return redirect("assessments:exam_test_complete", pk=exam.pk)
+
+    questions = list(exam.questions.all())
+    if not questions:
+        close_attempt(submission)
+        messages.info(request, "Esta evaluación no tiene preguntas para probar.")
+        return redirect("assessments:exam_detail", pk=exam.pk)
+
+    context = _build_take_context(
+        exam,
+        submission,
+        questions,
+        heartbeat_url=reverse("assessments:exam_test_heartbeat", args=[exam.pk]),
+        submit_url=reverse("assessments:exam_test_submit", args=[exam.pk]),
+        complete_url=reverse("assessments:exam_test_complete", args=[exam.pk]),
+        local_storage_key=f"examTestDraft:{submission.pk}",
+        is_test_mode=True,
+        exam_detail_url=reverse("assessments:exam_detail", args=[exam.pk]),
+        test_exam_token=f"test-{submission.pk}",
+    )
+    return _apply_no_store_headers(render(request, "student/take.html", context))
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_test_heartbeat(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.active(),
+        pk=pk,
+        creator=request.user,
+    )
+    complete_url = reverse("assessments:exam_test_complete", args=[exam.pk])
+    submission = get_session_test_submission(request.session, exam, request.user)
+    if submission is None:
+        return JsonResponse(
+            {"error": "Inicia una prueba antes de guardar respuestas."},
+            status=403,
+        )
+
+    if submission.status != SubmissionStatus.IN_PROGRESS:
+        return JsonResponse(
+            {
+                "status": submission.status,
+                "redirect": complete_url,
+            }
+        )
+
+    try:
+        answers = _answers_from_request(request)
+        saved_count, submission = save_answers(
+            submission_id=submission.pk,
+            answers=answers,
+        )
+    except AttemptClosed:
+        submission.refresh_from_db()
+        return JsonResponse(
+            {
+                "status": submission.status,
+                "closed": True,
+                "redirect": complete_url,
+            },
+            status=409,
+        )
+    except AttemptNotFound:
+        return JsonResponse(
+            {"error": "No se pudo encontrar este intento de prueba."},
+            status=410,
+        )
+    except InvalidAnswer as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    now = timezone.now()
+    return JsonResponse(
+        {
+            "status": submission.status,
+            "saved": saved_count,
+            "remaining_seconds": seconds_remaining(submission, now),
+            "deadline": effective_deadline(submission).isoformat(),
+            "server_time": now.isoformat(),
+        }
+    )
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_test_submit(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.active(),
+        pk=pk,
+        creator=request.user,
+    )
+    complete_url = reverse("assessments:exam_test_complete", args=[exam.pk])
+    submission = get_session_test_submission(request.session, exam, request.user)
+    if submission is None:
+        return JsonResponse(
+            {"error": "Inicia una prueba antes de enviarla."},
+            status=403,
+        )
+
+    if submission.status != SubmissionStatus.IN_PROGRESS:
+        return JsonResponse(
+            {
+                "status": submission.status,
+                "error": "Esta prueba ya fue enviada.",
+                "redirect": complete_url,
+            },
+            status=409,
+        )
+
+    try:
+        answers = _answers_from_request(request)
+        submission = submit_attempt(
+            submission_id=submission.pk,
+            answers=answers,
+        )
+    except AttemptNotFound:
+        return JsonResponse(
+            {"error": "No se pudo encontrar este intento de prueba."},
+            status=410,
+        )
+    except InvalidAnswer as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    return JsonResponse(
+        {
+            "status": submission.status,
+            "redirect": complete_url,
+        }
+    )
+
+
+@role_required(UserRole.EDUCATOR)
+@never_cache
+def exam_test_complete(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.active(),
+        pk=pk,
+        creator=request.user,
+    )
+    submission = _resolve_educator_test_submission(request, exam, prefer_open=False)
+    if submission is None:
+        return redirect("assessments:exam_detail", pk=exam.pk)
+
+    if submission.status == SubmissionStatus.IN_PROGRESS:
+        if ensure_attempt_open_state(submission):
+            return redirect("assessments:exam_test_take", pk=exam.pk)
+
+    context = _build_complete_context(
+        exam,
+        submission,
+        is_test_mode=True,
+        exam_detail_url=reverse("assessments:exam_detail", args=[exam.pk]),
+        grade_test_url=reverse(
+            "assessments:submission_grade", args=[exam.pk, submission.pk]
+        ),
+    )
+    return _apply_no_store_headers(render(request, "student/complete.html", context))
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_test_delete(request, pk, submission_id):
+    exam = get_object_or_404(
+        Exam.objects.active(),
+        pk=pk,
+        creator=request.user,
+    )
+    submission = get_object_or_404(
+        Submission,
+        pk=submission_id,
+        exam=exam,
+        is_test=True,
+    )
+    session_key = test_attempt_session_key(exam.pk)
+    if request.session.get(session_key) == submission.pk:
+        request.session.pop(session_key, None)
+    submission.delete()
+    messages.success(request, "Intento de prueba eliminado.")
+    return redirect("assessments:exam_detail", pk=exam.pk)
 
 
 @role_required(UserRole.ADMIN, UserRole.EDUCATOR)

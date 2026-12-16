@@ -62,8 +62,12 @@ def _ensure_local_media_file(rel_path):
         return cleaned
     bundled = BUNDLED_MEDIA_DIR / Path(cleaned).name
     if bundled.is_file():
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(bundled, dest)
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(bundled, dest)
+        except OSError:
+            # Read-only serverless filesystems (e.g. Vercel /var/task) cannot write MEDIA_ROOT.
+            pass
     return cleaned
 
 
@@ -114,15 +118,17 @@ class Command(BaseCommand):
             email = (edu_spec.get("email") or "").strip().lower()
             if not email:
                 continue
-            user, created = User.objects.get_or_create(
-                email=email,
-                defaults={
-                    "first_name": edu_spec.get("first_name", ""),
-                    "last_name": edu_spec.get("last_name", ""),
-                    "role": edu_spec.get("role") or UserRole.EDUCATOR,
-                    "is_active": True,
-                },
-            )
+            user = User.objects.filter(email__iexact=email).first()
+            created = False
+            if user is None:
+                user = User.objects.create(
+                    email=email,
+                    first_name=edu_spec.get("first_name", ""),
+                    last_name=edu_spec.get("last_name", ""),
+                    role=edu_spec.get("role") or UserRole.EDUCATOR,
+                    is_active=True,
+                )
+                created = True
             if created:
                 user.set_password(default_password)
                 user.save(update_fields=["password"])

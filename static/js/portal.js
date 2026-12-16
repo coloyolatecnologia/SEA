@@ -284,7 +284,46 @@
             sync();
         };
 
+        window.portalGetPreviousUrl = function () {
+            stack = readStack();
+            const stored = Number(sessionStorage.getItem(stateKey));
+            const curIdx = Number.isFinite(stored) && stored >= 0 && stored < stack.length
+                ? stored
+                : Math.max(0, stack.length - 1);
+            if (curIdx > 0 && stack[curIdx - 1]) {
+                return stack[curIdx - 1];
+            }
+            return resolveFallbackParentHref();
+        };
+
+        window.portalStepBackHistory = function () {
+            stack = readStack();
+            if (idx > stack.length - 1) idx = Math.max(0, stack.length - 1);
+            if (idx > 0) {
+                idx -= 1;
+                const saved = writeStack(stack, idx);
+                stack = saved.stack;
+                idx = saved.idx;
+                sync();
+                return stack[idx];
+            }
+            const parentHref = resolveFallbackParentHref();
+            if (parentHref) {
+                stack = [parentHref].concat(stack);
+                idx = 0;
+                const saved = writeStack(stack, idx);
+                stack = saved.stack;
+                idx = saved.idx;
+                sync();
+                return parentHref;
+            }
+            return "";
+        };
+
         window.addEventListener("popstate", function () {
+            if (typeof window.creatorIsPopstateGuarded === "function" && window.creatorIsPopstateGuarded()) {
+                return;
+            }
             const nowHref = window.location.href;
             if (!isPermittedPortalUrl(nowHref)) return;
             stack = readStack();
@@ -309,34 +348,61 @@
         });
 
         if (back) back.addEventListener("click", function () {
-            stack = readStack();
-            if (idx > stack.length - 1) idx = Math.max(0, stack.length - 1);
-            if (idx > 0) {
-                idx -= 1;
-                const saved = writeStack(stack, idx);
-                stack = saved.stack;
-                idx = saved.idx;
-                navigateToStackHref(stack[idx]);
+            const performBack = function (saveResult) {
+                stack = readStack();
+                if (idx > stack.length - 1) idx = Math.max(0, stack.length - 1);
+                if (idx > 0) {
+                    idx -= 1;
+                    const saved = writeStack(stack, idx);
+                    stack = saved.stack;
+                    idx = saved.idx;
+                    if (saveResult && saveResult.ok) {
+                        if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
+                        window.location.href = stack[idx];
+                        return;
+                    }
+                    navigateToStackHref(stack[idx]);
+                    return;
+                }
+                const parentHref = resolveFallbackParentHref();
+                if (parentHref) {
+                    stack = [parentHref].concat(stack);
+                    idx = 0;
+                    const saved = writeStack(stack, idx);
+                    stack = saved.stack;
+                    idx = saved.idx;
+                    if (saveResult && saveResult.ok) {
+                        if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
+                        window.location.href = parentHref;
+                        return;
+                    }
+                    navigateToStackHref(parentHref);
+                }
+            };
+            if (typeof window.creatorGuardNavigation === "function" && window.creatorGuardNavigation(performBack, { mode: "back" })) {
                 return;
             }
-            const parentHref = resolveFallbackParentHref();
-            if (parentHref) {
-                stack = [parentHref].concat(stack);
-                idx = 0;
+            performBack(null);
+        });
+        if (forward) forward.addEventListener("click", function () {
+            const performForward = function (saveResult) {
+                stack = readStack();
+                if (idx >= stack.length - 1) return;
+                idx += 1;
                 const saved = writeStack(stack, idx);
                 stack = saved.stack;
                 idx = saved.idx;
-                navigateToStackHref(parentHref);
+                if (saveResult && saveResult.ok) {
+                    if (typeof window.showLoyolaLoader === "function") window.showLoyolaLoader();
+                    window.location.href = stack[idx];
+                    return;
+                }
+                navigateToStackHref(stack[idx]);
+            };
+            if (typeof window.creatorGuardNavigation === "function" && window.creatorGuardNavigation(performForward, { mode: "navigate" })) {
+                return;
             }
-        });
-        if (forward) forward.addEventListener("click", function () {
-            stack = readStack();
-            if (idx >= stack.length - 1) return;
-            idx += 1;
-            const saved = writeStack(stack, idx);
-            stack = saved.stack;
-            idx = saved.idx;
-            navigateToStackHref(stack[idx]);
+            performForward(null);
         });
     }
 

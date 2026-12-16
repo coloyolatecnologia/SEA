@@ -129,7 +129,6 @@
     }
 
     var STANDARD_SECTIONS = ["A", "B", "C"];
-    var ALL_SENTINEL = "TODAS";
     var sectionsByGrade = {};
     try {
         sectionsByGrade = JSON.parse(catalogNode.textContent || "{}") || {};
@@ -139,50 +138,35 @@
 
     var initialSelection = sectionSelect.value;
 
+    function isTodasToken(val) {
+        var lc = String(val || "").trim().toLowerCase();
+        return lc === "todas" || lc === "all" || lc === "todas las secciones";
+    }
+
     function sectionsForGrade(grade) {
         var merged = STANDARD_SECTIONS.slice();
         var configured = Array.isArray(sectionsByGrade[grade]) ? sectionsByGrade[grade] : [];
         configured.forEach(function (sec) {
-            if (sec && merged.indexOf(sec) < 0) merged.push(sec);
+            var clean = String(sec || "").trim();
+            if (clean && !isTodasToken(clean) && merged.indexOf(clean) < 0) merged.push(clean);
         });
         return merged;
     }
 
-    function expandTodasIfSelected() {
-        var val = String(sectionSelect.value || "").trim();
-        if (val.toUpperCase() !== ALL_SENTINEL) {
-            return;
-        }
-        var pool = sectionsForGrade(gradeSelect.value);
-        var canonical = pool.join(",");
-        var display = pool.join(", ");
-        var existing = sectionSelect.querySelector('option[data-expanded-sections="1"]');
-        if (!existing) {
-            existing = document.createElement("option");
-            existing.setAttribute("data-expanded-sections", "1");
-            var todasOpt = sectionSelect.querySelector('option[value="' + ALL_SENTINEL + '"]');
-            if (todasOpt) {
-                sectionSelect.insertBefore(existing, todasOpt);
-            } else {
-                sectionSelect.appendChild(existing);
-            }
-        }
-        existing.value = canonical;
-        existing.textContent = display;
-        existing.hidden = false;
-        existing.disabled = false;
-        sectionSelect.value = canonical;
-    }
-
     function refresh(preserveLegacy) {
         var visible = sectionsForGrade(gradeSelect.value);
-        if (preserveLegacy && initialSelection && visible.indexOf(initialSelection) < 0) {
+        if (preserveLegacy && initialSelection && !isTodasToken(initialSelection) && visible.indexOf(initialSelection) < 0) {
             visible.push(initialSelection);
         }
         Array.prototype.forEach.call(sectionSelect.options, function (option) {
-            if (!option.value || option.value === ALL_SENTINEL || option.getAttribute("data-expanded-sections") === "1") {
+            if (!option.value) {
                 option.hidden = false;
                 option.disabled = false;
+                return;
+            }
+            if (isTodasToken(option.value) || isTodasToken(option.textContent)) {
+                option.hidden = true;
+                option.disabled = true;
                 return;
             }
             var show = visible.indexOf(option.value) >= 0;
@@ -190,16 +174,14 @@
             option.disabled = !show;
         });
         var cur = String(sectionSelect.value || "").trim();
-        if (cur && cur !== ALL_SENTINEL && cur.indexOf(",") < 0 && visible.indexOf(cur) < 0) {
+        if (cur && (isTodasToken(cur) || (cur.indexOf(",") < 0 && visible.indexOf(cur) < 0))) {
             sectionSelect.value = "";
         }
-        expandTodasIfSelected();
     }
 
     gradeSelect.addEventListener("change", function () {
         refresh(false);
     });
-    sectionSelect.addEventListener("change", expandTodasIfSelected);
     refresh(true);
 })();
 

@@ -36,6 +36,7 @@
     const MAX_TARGET_SCORE = 999.99;
     const MAX_QUESTION_WEIGHT = 999.99;
     const RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título";
+    const UNNAMED_DRAFT_TITLE = "sin nombre";
     const TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_";
     const EXAM_TITLE_ALLOWED_RE = /^[\p{L}\p{Nd} _.]+$/u;
     const EXAM_TITLE_DISALLOWED_RE = /[^\p{L}\p{Nd} _.]/gu;
@@ -47,18 +48,13 @@
         return (
             !text ||
             text === RAW_DRAFT_PLACEHOLDER_TITLE ||
+            text === UNNAMED_DRAFT_TITLE ||
             text.indexOf(TEMP_DRAFT_TITLE_PREFIX) === 0
         );
     }
 
     function generateTemporaryDraftTitle() {
-        const now = new Date();
-        const y = now.getFullYear();
-        const m = String(now.getMonth() + 1).padStart(2, "0");
-        const d = String(now.getDate()).padStart(2, "0");
-        const hh = String(now.getHours()).padStart(2, "0");
-        const mm = String(now.getMinutes()).padStart(2, "0");
-        return "Borrador_temporal_" + y + m + d + "_" + hh + mm;
+        return UNNAMED_DRAFT_TITLE;
     }
 
     function isValidExamTitle(raw) {
@@ -151,6 +147,7 @@
         generated: 0,
         simulationSubmitted: null,
         editingExamId: null,
+        loadedExistingExamId: null,
         editingLinkToken: "",
         editingOriginalDate: "",
         tempTitle: "",
@@ -160,7 +157,13 @@
         autosaving: false,
         savingExplicit: false,
         dirty: false,
+        hasUserModifiedSinceLoad: false,
         suppressDirty: false,
+        allowLeaveBypass: false,
+        historyGuardArmed: false,
+        leaveModalOpen: false,
+        leaveModalBusy: false,
+        pendingLeaveAction: null,
         activeUploads: 0,
     };
 
@@ -546,6 +549,10 @@
         updateTotals();
         syncStudentMeta();
         bindPersistenceLifecycle();
+        bindLeaveConfirmationModal();
+        if (hasActiveExamCreationProgress()) {
+            armCreatorHistoryGuard();
+        }
         window.creatorSetAllCollapsed = setAllCollapsed;
         window.creatorLoadExam = loadExamIntoCreator;
         window.creatorResetForNew = resetCreatorForNew;
@@ -553,6 +560,13 @@
         window.creatorHasRecovery = hasRecoverySnapshot;
         window.creatorWriteRecovery = writeRecoverySnapshot;
         window.creatorSyncMeta = syncStudentMeta;
+        window.creatorHasActiveCreationProgress = hasActiveExamCreationProgress;
+        window.creatorGuardNavigation = guardCreatorNavigation;
+        window.creatorHandlePopstate = handleCreatorPopstate;
+        window.creatorIsPopstateGuarded = function () {
+            return Boolean(state.leaveModalOpen || hasActiveExamCreationProgress());
+        };
+        window.creatorArmHistoryGuard = armCreatorHistoryGuard;
     }
 
     function getLocalTodayIso() {
@@ -601,7 +615,7 @@
         if (!payload) return false;
         if ((payload.title || "").trim()) return true;
         if ((payload.grade || "").trim() || (payload.section || "").trim()) return true;
-        if (payload.allow_late) return true;
+        if (payload.date && payload.date !== getActiveTodayIso()) return true;
         if (payload.duration && Number(payload.duration) !== 45) return true;
         if (payload.max_score && Math.abs(Number(payload.max_score) - DEFAULT_MAX_SCORE) > 0.001) return true;
         const secs = Array.isArray(payload.sections) ? payload.sections : [];
@@ -645,18 +659,17 @@
     function ensureTempTitleOnPayload(payload, assignTempTitle) {
         if (!payload) return payload;
         const currentTitle = String(payload.title || "").trim();
-        if (currentTitle) {
-            if (!isTemporaryDraftTitle(currentTitle)) {
-                state.tempTitle = "";
-            }
-            payload.is_temp_title = isTemporaryDraftTitle(currentTitle);
+        if (currentTitle && !isTemporaryDraftTitle(currentTitle)) {
+            state.tempTitle = "";
+            payload.is_temp_title = false;
             return payload;
         }
         if (assignTempTitle) {
-            if (!state.tempTitle) {
-                state.tempTitle = generateTemporaryDraftTitle();
-            }
-            payload.title = state.tempTitle;
+            state.tempTitle = UNNAMED_DRAFT_TITLE;
+            payload.title = UNNAMED_DRAFT_TITLE;
+            payload.is_temp_title = true;
+            payload.use_unnamed_title = true;
+        } else if (currentTitle) {
             payload.is_temp_title = true;
         }
         return payload;
@@ -716,15 +729,18 @@
         if (!parsed.editingExamId) {
             const heading = document.getElementById("creator-page-heading");
             if (heading) heading.textContent = "Creador de Exámenes";
+            state.loadedExistingExamId = null;
         }
         setAutosaveStatus("Borrador recuperado", "saved");
         showFeedback(
             restoredTitle && isTemporaryDraftTitle(restoredTitle)
-                ? "Se recuperó tu avance con el título temporal «" + restoredTitle + "». Puedes cambiarlo cuando gustes."
+                ? "Se recuperó tu avance como borrador «" + restoredTitle + "». Puedes cambiar el título cuando gustes."
                 : "Se recuperó tu borrador guardado automáticamente para continuar donde quedaste.",
             "info"
         );
         state.dirty = true;
+        state.hasUserModifiedSinceLoad = true;
+        armCreatorHistoryGuard();
         scheduleAutosave(600);
         return true;
     }
@@ -741,6 +757,9 @@
     function markDirtyAndPersist() {
         if (state.suppressDirty || state.savingExplicit) return;
         state.dirty = true;
+        state.hasUserModifiedSinceLoad = true;
+        state.allowLeaveBypass = false;
+        armCreatorHistoryGuard();
         writeRecoverySnapshot({ assignTempTitle: false });
         if (!navigator.onLine) {
             writeRecoverySnapshot({ assignTempTitle: true });
@@ -761,16 +780,22 @@
 
     async function autosaveDraft(useKeepalive, opts) {
         const forceSave = Boolean(opts && opts.force);
-        if (!root || state.savingExplicit) return;
-        if (!useKeepalive && state.autosaving) return;
-        if (!state.dirty && !forceSave) return;
+        const allowWhenEmpty = Boolean(opts && opts.allowEmpty);
+        if (!root || state.savingExplicit) return { ok: false };
+        if (!useKeepalive && state.autosaving && !forceSave) return { ok: false };
+        if (!state.dirty && !forceSave) return { ok: false };
         const payload = collectPayload({ keepEmptySections: true });
-        if (!hasMeaningfulDraftContent(payload)) return;
+        if (!allowWhenEmpty && !hasMeaningfulDraftContent(payload)) return { ok: false };
         ensureTempTitleOnPayload(payload, true);
+        if (opts && opts.forceTitle) {
+            payload.title = opts.forceTitle;
+            payload.is_temp_title = isTemporaryDraftTitle(opts.forceTitle);
+        }
+        payload.use_unnamed_title = true;
         writeRecoverySnapshot({ assignTempTitle: true });
 
         const csrfToken = getCsrfToken();
-        if (!csrfToken) return;
+        if (!csrfToken) return { ok: false };
 
         payload.autosave = true;
         payload.publish = false;
@@ -778,7 +803,7 @@
 
         if (!navigator.onLine) {
             setAutosaveStatus("Sin conexión · Guardado local", "error");
-            return;
+            return { ok: false, offline: true, title: payload.title };
         }
 
         state.autosaving = true;
@@ -804,18 +829,317 @@
                 if (result.is_temp_title && result.title) {
                     state.tempTitle = result.title;
                 }
-                writeRecoverySnapshot({ assignTempTitle: Boolean(result.is_temp_title) });
+                if (!opts || !opts.skipRecoveryWrite) {
+                    writeRecoverySnapshot({ assignTempTitle: Boolean(result.is_temp_title) });
+                }
                 const nowStr = new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
                 setAutosaveStatus("Borrador guardado · " + nowStr, "saved");
-            } else {
-                setAutosaveStatus("Resguardado localmente", "neutral");
+                return result;
             }
+            setAutosaveStatus("Resguardado localmente", "neutral");
+            return { ok: false, error: (result && result.error) || "" };
         } catch (_) {
             writeRecoverySnapshot({ assignTempTitle: true });
             setAutosaveStatus("Sin red · Resguardado local", "error");
+            return { ok: false, offline: true, title: payload.title };
         } finally {
             state.autosaving = false;
         }
+    }
+
+    function isCreatorViewVisible() {
+        return Boolean(root && root.classList.contains("active"));
+    }
+
+    function hasActiveExamCreationProgress() {
+        if (!isCreatorViewVisible() || state.savingExplicit || state.allowLeaveBypass) {
+            return false;
+        }
+        if (state.activeUploads > 0) {
+            return true;
+        }
+        const payload = collectPayload({ keepEmptySections: true });
+        if (state.loadedExistingExamId) {
+            return Boolean(state.hasUserModifiedSinceLoad || state.dirty);
+        }
+        return Boolean(
+            state.hasUserModifiedSinceLoad ||
+            state.dirty ||
+            hasMeaningfulDraftContent(payload)
+        );
+    }
+
+    function armCreatorHistoryGuard() {
+        if (state.historyGuardArmed || !hasActiveExamCreationProgress()) {
+            return;
+        }
+        if (!window.history || typeof window.history.pushState !== "function") {
+            return;
+        }
+        try {
+            const currentHref = window.location.href;
+            const existingState = (window.history.state && typeof window.history.state === "object")
+                ? Object.assign({}, window.history.state)
+                : {};
+            if (!existingState.creatorGuardSentinel) {
+                window.history.replaceState(
+                    Object.assign({}, existingState, { educatorView: "creator", creatorGuardBase: true }),
+                    "",
+                    currentHref
+                );
+                window.history.pushState(
+                    { educatorView: "creator", creatorGuardSentinel: true },
+                    "",
+                    currentHref
+                );
+            }
+            state.historyGuardArmed = true;
+        } catch (_) {
+            /* history API may be restricted */
+        }
+    }
+
+    function resolveCurrentDraftDisplayTitle() {
+        const titleEl = document.getElementById("creator-title");
+        const raw = titleEl ? String(titleEl.value || "").trim() : "";
+        if (!raw || isTemporaryDraftTitle(raw)) {
+            return { isUntitled: true, label: UNNAMED_DRAFT_TITLE };
+        }
+        return { isUntitled: false, label: raw };
+    }
+
+    function closeCreatorLeaveModal() {
+        const modal = document.getElementById("creator-leave-confirm-modal");
+        if (modal) {
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+        const statusEl = document.getElementById("creator-leave-modal-status");
+        if (statusEl) {
+            statusEl.textContent = "";
+            statusEl.classList.add("hidden");
+        }
+        state.leaveModalOpen = false;
+        state.leaveModalBusy = false;
+        state.pendingLeaveAction = null;
+    }
+
+    function openCreatorLeaveModal(options) {
+        const opts = options || {};
+        const mode = opts.mode || "navigate";
+        const proceed = typeof opts.proceed === "function" ? opts.proceed : null;
+        const modal = document.getElementById("creator-leave-confirm-modal");
+        if (!modal) {
+            if (proceed) proceed(null);
+            return;
+        }
+        if (state.leaveModalOpen) {
+            return;
+        }
+
+        const titleEl = document.getElementById("creator-leave-modal-title");
+        const messageEl = document.getElementById("creator-leave-modal-message");
+        const saveBtn = document.getElementById("creator-leave-save-btn");
+        const saveLabel = document.getElementById("creator-leave-save-label");
+        const stayBtn = document.getElementById("creator-leave-stay-btn");
+        const statusEl = document.getElementById("creator-leave-modal-status");
+
+        const titleInfo = resolveCurrentDraftDisplayTitle();
+        const isReload = mode === "reload";
+
+        if (titleEl) {
+            titleEl.textContent = isReload
+                ? "¿Seguro que deseas recargar la página?"
+                : "¿Seguro que deseas salir del creador?";
+        }
+        if (messageEl) {
+            if (isReload) {
+                messageEl.textContent = titleInfo.isUntitled
+                    ? "Tienes una evaluación en progreso sin título. Si recargas ahora, puedes guardarla como borrador «sin nombre» para no perder tu avance, o continuar creando el examen."
+                    : "Tienes cambios en curso en «" + titleInfo.label + "». Puedes guardar el borrador antes de recargar para no perder tu avance, o continuar creando el examen.";
+            } else {
+                messageEl.textContent = titleInfo.isUntitled
+                    ? "Has comenzado a crear una evaluación sin título. ¿Deseas guardarla como borrador «sin nombre» para no perder tu progreso, o continuar creando el examen?"
+                    : "Tienes cambios en curso en «" + titleInfo.label + "». ¿Deseas guardar el borrador antes de salir, o continuar creando el examen?";
+            }
+        }
+        if (saveLabel) {
+            if (isReload) {
+                saveLabel.textContent = titleInfo.isUntitled
+                    ? "Guardar borrador «sin nombre» y recargar"
+                    : "Guardar borrador y recargar";
+            } else {
+                saveLabel.textContent = titleInfo.isUntitled
+                    ? "Guardar borrador «sin nombre» y salir"
+                    : "Guardar borrador y salir";
+            }
+        }
+        if (saveBtn) saveBtn.disabled = false;
+        if (stayBtn) stayBtn.disabled = false;
+        if (statusEl) {
+            statusEl.textContent = "";
+            statusEl.classList.add("hidden");
+        }
+
+        state.pendingLeaveAction = { mode: mode, proceed: proceed };
+        state.leaveModalOpen = true;
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+        if (stayBtn) {
+            window.requestAnimationFrame(function () {
+                try { stayBtn.focus(); } catch (_) {}
+            });
+        }
+    }
+
+    async function confirmCreatorLeaveAndSave() {
+        if (state.leaveModalBusy || !state.pendingLeaveAction) {
+            return;
+        }
+        const pending = state.pendingLeaveAction;
+        const isReload = pending.mode === "reload";
+        const saveBtn = document.getElementById("creator-leave-save-btn");
+        const saveLabel = document.getElementById("creator-leave-save-label");
+        const stayBtn = document.getElementById("creator-leave-stay-btn");
+        const statusEl = document.getElementById("creator-leave-modal-status");
+        const titleInfo = resolveCurrentDraftDisplayTitle();
+
+        state.leaveModalBusy = true;
+        if (saveBtn) saveBtn.disabled = true;
+        if (stayBtn) stayBtn.disabled = true;
+        if (saveLabel) saveLabel.textContent = "Guardando borrador...";
+        if (statusEl) statusEl.classList.add("hidden");
+
+        window.clearTimeout(state.autosaveTimer);
+        const saveResult = await autosaveDraft(false, {
+            force: true,
+            allowEmpty: true,
+            forceTitle: titleInfo.isUntitled ? UNNAMED_DRAFT_TITLE : titleInfo.label,
+            skipRecoveryWrite: !isReload,
+        });
+
+        if (isReload) {
+            writeRecoverySnapshot({ assignTempTitle: true });
+        } else {
+            if (saveResult && saveResult.ok) {
+                clearRecoverySnapshot();
+            } else {
+                writeRecoverySnapshot({ assignTempTitle: true });
+            }
+            state.dirty = false;
+            state.hasUserModifiedSinceLoad = false;
+            state.historyGuardArmed = false;
+        }
+
+        const proceedFn = pending.proceed;
+        closeCreatorLeaveModal();
+        state.allowLeaveBypass = true;
+        if (typeof proceedFn === "function") {
+            proceedFn(saveResult);
+        }
+    }
+
+    function bindLeaveConfirmationModal() {
+        const modal = document.getElementById("creator-leave-confirm-modal");
+        if (!modal || modal.dataset.leaveModalBound === "1") {
+            return;
+        }
+        modal.dataset.leaveModalBound = "1";
+        const stayBtn = document.getElementById("creator-leave-stay-btn");
+        const saveBtn = document.getElementById("creator-leave-save-btn");
+
+        if (stayBtn) {
+            stayBtn.addEventListener("click", function () {
+                if (!state.leaveModalBusy) {
+                    closeCreatorLeaveModal();
+                }
+            });
+        }
+        if (saveBtn) {
+            saveBtn.addEventListener("click", function () {
+                confirmCreatorLeaveAndSave();
+            });
+        }
+        modal.addEventListener("click", function (event) {
+            if (event.target === modal && !state.leaveModalBusy) {
+                closeCreatorLeaveModal();
+            }
+        });
+        document.addEventListener("keydown", function (event) {
+            if (event.key === "Escape" && state.leaveModalOpen && !state.leaveModalBusy) {
+                event.preventDefault();
+                closeCreatorLeaveModal();
+            }
+        });
+    }
+
+    function guardCreatorNavigation(proceedFn, options) {
+        const opts = options || {};
+        if (!hasActiveExamCreationProgress()) {
+            if (typeof proceedFn === "function") {
+                proceedFn(null);
+            }
+            return false;
+        }
+        openCreatorLeaveModal({
+            mode: opts.mode || "navigate",
+            proceed: function (saveResult) {
+                if (typeof proceedFn === "function") {
+                    proceedFn(saveResult);
+                }
+            },
+        });
+        return true;
+    }
+
+    function resolveExitDestinationAfterBack(saveResult) {
+        if (typeof window.portalGetPreviousUrl === "function") {
+            const prevUrl = window.portalGetPreviousUrl();
+            if (prevUrl) {
+                try {
+                    const parsed = new URL(prevUrl, window.location.origin);
+                    const isSameCreator =
+                        (parsed.pathname === "/educator/" || parsed.pathname === "/educator") &&
+                        (parsed.searchParams.get("view") || "home") === "creator";
+                    if (!isSameCreator) {
+                        return parsed.href;
+                    }
+                } catch (_) {}
+            }
+        }
+        if (saveResult && saveResult.evaluations_url) {
+            return saveResult.evaluations_url;
+        }
+        if (saveResult && saveResult.exam_id) {
+            return "/educator/?view=evaluations&subview=monitor&draft=" + encodeURIComponent(saveResult.exam_id);
+        }
+        return "/educator/?view=evaluations&subview=monitor";
+    }
+
+    function handleCreatorPopstate() {
+        if (state.allowLeaveBypass || !hasActiveExamCreationProgress()) {
+            return false;
+        }
+        try {
+            const creatorHref = window.location.pathname + "?view=creator";
+            window.history.pushState(
+                { educatorView: "creator", creatorGuardSentinel: true },
+                "",
+                creatorHref
+            );
+            state.historyGuardArmed = true;
+        } catch (_) {}
+        openCreatorLeaveModal({
+            mode: "back",
+            proceed: function (saveResult) {
+                if (typeof window.portalStepBackHistory === "function") {
+                    window.portalStepBackHistory();
+                }
+                const targetUrl = resolveExitDestinationAfterBack(saveResult);
+                window.location.assign(targetUrl);
+            },
+        });
+        return true;
     }
 
     function bindPersistenceLifecycle() {
@@ -830,7 +1154,7 @@
             }
         });
         document.addEventListener("visibilitychange", function () {
-            if (document.visibilityState === "hidden") {
+            if (document.visibilityState === "hidden" && !state.allowLeaveBypass && !state.savingExplicit) {
                 const snap = writeRecoverySnapshot({ assignTempTitle: true });
                 if (snap && (state.dirty || !state.editingExamId)) {
                     autosaveDraft(true, { force: true });
@@ -838,21 +1162,98 @@
             }
         });
         window.addEventListener("pagehide", function () {
+            if (state.allowLeaveBypass || state.savingExplicit) {
+                return;
+            }
             const snap = writeRecoverySnapshot({ assignTempTitle: true });
             if (snap && (state.dirty || !state.editingExamId)) {
                 autosaveDraft(true, { force: true });
             }
         });
         window.addEventListener("beforeunload", function (event) {
+            if (state.allowLeaveBypass || state.savingExplicit) {
+                return;
+            }
+            const activeProgress = hasActiveExamCreationProgress();
             const snap = writeRecoverySnapshot({ assignTempTitle: true });
-            if (snap && (state.dirty || !state.editingExamId)) {
+            if (snap && (state.dirty || !state.editingExamId || activeProgress)) {
                 autosaveDraft(true, { force: true });
             }
-            if (state.activeUploads > 0) {
+            if (activeProgress || state.activeUploads > 0) {
                 event.preventDefault();
-                event.returnValue = "Hay una carga multimedia en progreso.";
+                event.returnValue = state.activeUploads > 0
+                    ? "Hay una carga multimedia en progreso."
+                    : "Tienes una evaluación en curso. Se guardará como borrador «sin nombre» si recargas o sales.";
             }
         });
+        window.addEventListener("keydown", function (event) {
+            if (!hasActiveExamCreationProgress() || state.leaveModalOpen) {
+                return;
+            }
+            const key = String(event.key || "").toLowerCase();
+            const isReloadShortcut =
+                key === "f5" ||
+                ((event.ctrlKey || event.metaKey) && !event.altKey && key === "r");
+            if (!isReloadShortcut) {
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            openCreatorLeaveModal({
+                mode: "reload",
+                proceed: function () {
+                    window.location.reload();
+                },
+            });
+        }, true);
+        document.addEventListener("click", function (event) {
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                return;
+            }
+            if (!hasActiveExamCreationProgress() || state.leaveModalOpen) {
+                return;
+            }
+            const anchor = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+            if (!anchor) return;
+            if (anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) {
+                return;
+            }
+            const rawHref = (anchor.getAttribute("href") || "").trim();
+            if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("javascript:") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) {
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            const targetHref = anchor.href;
+            openCreatorLeaveModal({
+                mode: "navigate",
+                proceed: function () {
+                    window.location.assign(targetHref);
+                },
+            });
+        }, true);
+        document.addEventListener("submit", function (event) {
+            if (event.defaultPrevented || !hasActiveExamCreationProgress() || state.leaveModalOpen) {
+                return;
+            }
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement) || (root && root.contains(form))) {
+                return;
+            }
+            if (form.dataset.creatorLeaveConfirmed === "1") {
+                delete form.dataset.creatorLeaveConfirmed;
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            openCreatorLeaveModal({
+                mode: "navigate",
+                proceed: function () {
+                    form.dataset.creatorLeaveConfirmed = "1";
+                    form.submit();
+                },
+            });
+        }, true);
     }
 
     function bindEvents() {
@@ -938,7 +1339,6 @@
         }
 
         const STANDARD_SECTIONS = ["A", "B", "C"];
-        const ALL_SECTIONS_SENTINEL = "TODAS";
         const gradeSelect = document.getElementById("creator-grade");
         const sectionSelect = document.getElementById("creator-section");
         const sectionsChipsEl = document.getElementById("creator-sections-chips");
@@ -952,6 +1352,11 @@
             }
         }
 
+        function isTodasToken(val) {
+            const lc = String(val || "").trim().toLowerCase();
+            return lc === "todas" || lc === "all" || lc === "todas las secciones";
+        }
+
         function getAvailableSectionsForGrade(grade) {
             const g = String(grade || "").trim();
             if (!g) return [];
@@ -959,7 +1364,7 @@
             const merged = STANDARD_SECTIONS.slice();
             raw.forEach(function (sec) {
                 const s = String(sec || "").trim();
-                if (s && merged.indexOf(s) < 0) merged.push(s);
+                if (s && !isTodasToken(s) && merged.indexOf(s) < 0) merged.push(s);
             });
             return merged;
         }
@@ -969,16 +1374,14 @@
             const pool = available.length ? available : STANDARD_SECTIONS.slice();
             const text = String(rawValue || "").trim();
             if (!text) return [];
-            const lower = text.toLowerCase();
-            if (lower === "todas" || lower === "all" || lower === "todas las secciones") {
+            if (isTodasToken(text)) {
                 return pool.slice();
             }
             const out = [];
             text.split(/[,;]+/).forEach(function (part) {
                 let cleaned = String(part || "").trim();
                 if (!cleaned) return;
-                const lc = cleaned.toLowerCase();
-                if (lc === "todas" || lc === "all") {
+                if (isTodasToken(cleaned)) {
                     pool.forEach(function (sec) {
                         if (out.indexOf(sec) < 0) out.push(sec);
                     });
@@ -1035,6 +1438,257 @@
             });
         }
 
+        const customDropdownControllers = [];
+
+        function closeAllCreatorDropdowns(exceptController) {
+            customDropdownControllers.forEach(function (ctrl) {
+                if (ctrl && ctrl !== exceptController) {
+                    ctrl.close(false);
+                }
+            });
+        }
+
+        function syncAllCreatorDropdowns() {
+            customDropdownControllers.forEach(function (ctrl) {
+                if (ctrl) ctrl.sync();
+            });
+        }
+
+        function createCreatorCustomDropdown(selectEl, kind) {
+            if (!selectEl || selectEl.dataset.customDropdownBound === "1") {
+                return null;
+            }
+            const fieldHost = selectEl.closest("[data-creator-select-field]") || selectEl.parentElement;
+            if (!fieldHost) {
+                return null;
+            }
+            selectEl.dataset.customDropdownBound = "1";
+            selectEl.classList.add("is-enhanced");
+            selectEl.setAttribute("tabindex", "-1");
+            selectEl.setAttribute("aria-hidden", "true");
+
+            const menuId = selectEl.id + "-listbox";
+            const wrapper = document.createElement("div");
+            wrapper.className = "creator-dropdown" + (kind === "section" ? " align-right" : "");
+            wrapper.setAttribute("data-creator-dropdown", kind);
+
+            const trigger = document.createElement("button");
+            trigger.type = "button";
+            trigger.className = "creator-dropdown-trigger";
+            trigger.setAttribute("role", "combobox");
+            trigger.setAttribute("aria-haspopup", "listbox");
+            trigger.setAttribute("aria-expanded", "false");
+            trigger.setAttribute("aria-controls", menuId);
+            trigger.setAttribute("data-creator-dropdown-trigger", kind);
+
+            const labelEl = fieldHost.querySelector('label[for="' + selectEl.id + '"]');
+            if (labelEl) {
+                if (!labelEl.id) {
+                    labelEl.id = selectEl.id + "-label";
+                }
+                trigger.setAttribute("aria-labelledby", labelEl.id);
+                labelEl.addEventListener("click", function (ev) {
+                    ev.preventDefault();
+                    if (!trigger.disabled) {
+                        trigger.focus();
+                        controller.toggle();
+                    }
+                });
+            }
+
+            const triggerLabel = document.createElement("span");
+            triggerLabel.className = "creator-dropdown-trigger-label";
+            const chevron = document.createElement("i");
+            chevron.className = "fa-solid fa-chevron-down creator-dropdown-chevron";
+            chevron.setAttribute("aria-hidden", "true");
+            trigger.append(triggerLabel, chevron);
+
+            const menu = document.createElement("div");
+            menu.id = menuId;
+            menu.className = "creator-dropdown-menu hidden";
+            menu.setAttribute("role", "listbox");
+            menu.setAttribute("data-dropdown-kind", kind);
+            menu.setAttribute("data-creator-dropdown-menu", kind);
+
+            wrapper.append(trigger, menu);
+            selectEl.insertAdjacentElement("afterend", wrapper);
+
+            const controller = {
+                isOpen: false,
+                sync: function () {
+                    const isDisabled = Boolean(selectEl.disabled);
+                    trigger.disabled = isDisabled;
+                    trigger.setAttribute("aria-disabled", isDisabled ? "true" : "false");
+                    if (isDisabled && this.isOpen) {
+                        this.close(false);
+                    }
+
+                    const options = Array.prototype.slice.call(selectEl.options || []);
+                    const selectedOption = options.find(function (opt) { return opt.selected; }) || options[0];
+                    const selectedValue = String(selectEl.value || "").trim();
+                    const placeholderOpt = options.find(function (opt) { return !String(opt.value || "").trim(); });
+                    const displayText = selectedValue
+                        ? ((selectedOption && selectedOption.textContent) || selectedValue)
+                        : ((placeholderOpt && placeholderOpt.textContent) || (kind === "grade" ? "Seleccione un año" : "Seleccione una sección"));
+
+                    triggerLabel.textContent = displayText;
+                    trigger.classList.toggle("is-placeholder", !selectedValue);
+
+                    menu.innerHTML = "";
+                    const selectable = options.filter(function (opt) {
+                        const val = String(opt.value || "").trim();
+                        if (!val || opt.hidden || opt.disabled) return false;
+                        if (kind === "section" && (isTodasToken(val) || isTodasToken(opt.textContent))) {
+                            return false;
+                        }
+                        return true;
+                    });
+
+                    if (!selectable.length) {
+                        const empty = document.createElement("div");
+                        empty.className = "creator-dropdown-empty";
+                        empty.textContent = kind === "grade" ? "Sin años registrados" : "Sin secciones disponibles";
+                        menu.appendChild(empty);
+                        return;
+                    }
+
+                    selectable.forEach(function (opt) {
+                        const optVal = String(opt.value || "").trim();
+                        const optLabel = String(opt.textContent || optVal).trim();
+                        const isSelected = optVal === selectedValue;
+
+                        const btn = document.createElement("button");
+                        btn.type = "button";
+                        btn.className = "creator-dropdown-option" + (isSelected ? " is-selected" : "");
+                        btn.setAttribute("role", "option");
+                        btn.setAttribute("data-option-value", optVal);
+                        btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+
+                        const textSpan = document.createElement("span");
+                        textSpan.className = "creator-dropdown-option-text";
+                        textSpan.textContent = optLabel;
+
+                        const checkSpan = document.createElement("span");
+                        checkSpan.className = "creator-dropdown-option-check";
+                        checkSpan.setAttribute("aria-hidden", "true");
+                        checkSpan.innerHTML = '<i class="fa-solid fa-check"></i>';
+
+                        btn.append(textSpan, checkSpan);
+                        btn.addEventListener("click", function () {
+                            const changed = selectEl.value !== optVal;
+                            selectEl.value = optVal;
+                            controller.close(true);
+                            controller.sync();
+                            if (changed) {
+                                selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+                            }
+                        });
+                        menu.appendChild(btn);
+                    });
+                },
+                open: function () {
+                    if (selectEl.disabled) return;
+                    closeAllCreatorDropdowns(this);
+                    this.sync();
+                    this.isOpen = true;
+                    wrapper.classList.add("is-open");
+                    menu.classList.remove("hidden");
+                    trigger.setAttribute("aria-expanded", "true");
+
+                    const rect = trigger.getBoundingClientRect();
+                    const spaceBelow = window.innerHeight - rect.bottom;
+                    const spaceAbove = rect.top;
+                    wrapper.classList.toggle("open-up", spaceBelow < 220 && spaceAbove > spaceBelow);
+
+                    const selectedBtn = menu.querySelector(".creator-dropdown-option.is-selected");
+                    if (selectedBtn && typeof selectedBtn.scrollIntoView === "function") {
+                        try { selectedBtn.scrollIntoView({ block: "nearest" }); } catch (_) {}
+                    }
+                },
+                close: function (restoreFocus) {
+                    if (!this.isOpen) return;
+                    this.isOpen = false;
+                    wrapper.classList.remove("is-open", "open-up");
+                    menu.classList.add("hidden");
+                    trigger.setAttribute("aria-expanded", "false");
+                    if (restoreFocus) {
+                        try { trigger.focus(); } catch (_) {}
+                    }
+                },
+                toggle: function () {
+                    if (this.isOpen) {
+                        this.close(true);
+                    } else {
+                        this.open();
+                    }
+                },
+                contains: function (node) {
+                    return wrapper.contains(node);
+                },
+            };
+
+            trigger.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                controller.toggle();
+            });
+
+            trigger.addEventListener("keydown", function (ev) {
+                if (ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Enter" || ev.key === " ") {
+                    ev.preventDefault();
+                    if (!controller.isOpen) {
+                        controller.open();
+                    }
+                    const items = Array.prototype.slice.call(menu.querySelectorAll(".creator-dropdown-option"));
+                    if (!items.length) return;
+                    const activeIdx = items.findIndex(function (el) { return el.classList.contains("is-selected"); });
+                    const targetIdx = activeIdx >= 0 ? activeIdx : (ev.key === "ArrowUp" ? items.length - 1 : 0);
+                    try { items[targetIdx].focus(); } catch (_) {}
+                } else if (ev.key === "Escape" && controller.isOpen) {
+                    ev.preventDefault();
+                    controller.close(true);
+                }
+            });
+
+            menu.addEventListener("keydown", function (ev) {
+                const items = Array.prototype.slice.call(menu.querySelectorAll(".creator-dropdown-option"));
+                if (!items.length) return;
+                const currentIdx = items.indexOf(document.activeElement);
+                if (ev.key === "ArrowDown") {
+                    ev.preventDefault();
+                    const next = items[(currentIdx + 1 + items.length) % items.length];
+                    if (next) next.focus();
+                } else if (ev.key === "ArrowUp") {
+                    ev.preventDefault();
+                    const prev = items[(currentIdx - 1 + items.length) % items.length];
+                    if (prev) prev.focus();
+                } else if (ev.key === "Home") {
+                    ev.preventDefault();
+                    items[0].focus();
+                } else if (ev.key === "End") {
+                    ev.preventDefault();
+                    items[items.length - 1].focus();
+                } else if (ev.key === "Escape") {
+                    ev.preventDefault();
+                    controller.close(true);
+                } else if (ev.key === "Tab") {
+                    controller.close(false);
+                }
+            });
+
+            customDropdownControllers.push(controller);
+            controller.sync();
+            return controller;
+        }
+
+        document.addEventListener("pointerdown", function (event) {
+            const insideAny = customDropdownControllers.some(function (ctrl) {
+                return ctrl && ctrl.contains(event.target);
+            });
+            if (!insideAny) {
+                closeAllCreatorDropdowns(null);
+            }
+        });
+
         function applyExpandedSectionValue(rawValue, triggerChange) {
             if (!sectionSelect) return [];
             const selectedGrade = gradeSelect ? (gradeSelect.value || "").trim() : "";
@@ -1051,7 +1705,7 @@
                 const exists = Array.prototype.some.call(sectionSelect.options, function (opt) {
                     return opt.value === single;
                 });
-                if (!exists) {
+                if (!exists && !isTodasToken(single)) {
                     const extraOpt = document.createElement("option");
                     extraOpt.value = single;
                     extraOpt.textContent = single;
@@ -1065,16 +1719,12 @@
                 resolvedOpt.value = canonical;
                 resolvedOpt.textContent = display;
                 resolvedOpt.setAttribute("data-expanded-sections", "1");
-                const todasOpt = sectionSelect.querySelector('option[value="' + ALL_SECTIONS_SENTINEL + '"]');
-                if (todasOpt) {
-                    sectionSelect.insertBefore(resolvedOpt, todasOpt);
-                } else {
-                    sectionSelect.appendChild(resolvedOpt);
-                }
+                sectionSelect.appendChild(resolvedOpt);
                 sectionSelect.value = canonical;
             }
 
             renderSelectedSectionChips(expanded);
+            syncAllCreatorDropdowns();
             if (triggerChange) {
                 syncStudentMeta();
                 syncPublishButtonState();
@@ -1096,6 +1746,7 @@
                 sectionSelect.appendChild(opt);
                 sectionSelect.value = "";
                 renderSelectedSectionChips([]);
+                syncAllCreatorDropdowns();
                 syncStudentMeta();
                 syncPublishButtonState();
                 return;
@@ -1112,20 +1763,19 @@
                 opt.textContent = sec;
                 sectionSelect.appendChild(opt);
             });
-            if (allowed.length > 1) {
-                const allOpt = document.createElement("option");
-                allOpt.value = ALL_SECTIONS_SENTINEL;
-                allOpt.textContent = "Todas";
-                sectionSelect.appendChild(allOpt);
-            }
             const prevExpanded = expandSectionsInput(previousSection, selectedGrade).filter(function (s) {
                 return allowed.indexOf(s) >= 0;
             });
             applyExpandedSectionValue(prevExpanded.join(","), false);
+            syncAllCreatorDropdowns();
             syncStudentMeta();
             syncPublishButtonState();
         }
+        if (gradeSelect) {
+            createCreatorCustomDropdown(gradeSelect, "grade");
+        }
         if (sectionSelect) {
+            createCreatorCustomDropdown(sectionSelect, "section");
             sectionSelect.addEventListener("change", function () {
                 const rawVal = (sectionSelect.value || "").trim();
                 applyExpandedSectionValue(rawVal, false);
@@ -1138,6 +1788,7 @@
             syncSectionsForGrade();
         }
         window.creatorSyncSectionsForGrade = syncSectionsForGrade;
+        window.creatorSyncCustomSelects = syncAllCreatorDropdowns;
         window.creatorSetSectionValue = function (val) {
             return applyExpandedSectionValue(val, false);
         };
@@ -1165,10 +1816,14 @@
         if (!root) return;
         state.suppressDirty = true;
         state.editingExamId = null;
+        state.loadedExistingExamId = null;
         state.editingLinkToken = "";
         state.editingOriginalDate = "";
         state.tempTitle = "";
         state.dirty = false;
+        state.hasUserModifiedSinceLoad = false;
+        state.allowLeaveBypass = false;
+        state.historyGuardArmed = false;
         window.clearTimeout(state.autosaveTimer);
         clearFeedbackBanner();
         const heading = document.getElementById("creator-page-heading");
@@ -1177,13 +1832,14 @@
         if (subtitle) subtitle.textContent = "Diseña la evaluación por secciones, con ocho tipos de pregunta y simulación del estudiante.";
         const titleField = document.getElementById("creator-title");
         const maxScoreField = document.getElementById("creator-max-score");
-        const lateField = document.getElementById("creator-allow-late");
         if (titleField) titleField.value = "";
         if (maxScoreField) maxScoreField.value = formatNumber(DEFAULT_MAX_SCORE);
         setCreatorMaxScoreError("");
-        if (lateField) lateField.checked = false;
         if (typeof window.creatorSetSectionValue === "function") {
             window.creatorSetSectionValue("");
+        }
+        if (typeof window.creatorSyncCustomSelects === "function") {
+            window.creatorSyncCustomSelects();
         }
         setAutosaveStatus("Autoguardado activo", "neutral");
         enforceDateMinConstraint();
@@ -1207,6 +1863,10 @@
         }
         state.suppressDirty = true;
         state.editingExamId = examData.id || null;
+        state.loadedExistingExamId = examData.id || null;
+        state.hasUserModifiedSinceLoad = false;
+        state.dirty = false;
+        state.allowLeaveBypass = false;
         state.editingOriginalDate = examData.date || "";
 
         const heading = document.getElementById("creator-page-heading");
@@ -1225,7 +1885,6 @@
         const dateEl = document.getElementById("creator-date");
         const durationEl = document.getElementById("creator-duration");
         const maxScoreEl = document.getElementById("creator-max-score");
-        const lateEl = document.getElementById("creator-allow-late");
 
         state.editingLinkToken = examData.link_token || "";
 
@@ -1245,6 +1904,9 @@
                 setSelectValueWithFallback(sectionEl, examData.section);
             }
         }
+        if (typeof window.creatorSyncCustomSelects === "function") {
+            window.creatorSyncCustomSelects();
+        }
         if (dateEl && examData.date) {
             const activeToday = getActiveTodayIso();
             dateEl.setAttribute("min", activeToday);
@@ -1260,7 +1922,6 @@
             );
             setCreatorMaxScoreError("");
         }
-        if (lateEl) lateEl.checked = Boolean(examData.allow_late);
 
         if (sectionsContainer) {
             sectionsContainer.innerHTML = "";
@@ -3425,13 +4086,6 @@
         points = roundHalfUp2(points);
         totalQuestions.textContent = String(cards.length);
         totalPoints.textContent = formatNumber(points);
-        const maxScoreDisp = root.querySelector("#creator-max-score-display");
-        const targetMax = getTargetMaxScore();
-        if (maxScoreDisp) {
-            maxScoreDisp.textContent = formatNumber(
-                !Number.isNaN(targetMax) && targetMax >= MIN_POINTS ? targetMax : DEFAULT_MAX_SCORE
-            );
-        }
         if (totalPointsCard) {
             const invalidTotal = cards.length === 0 || points < MIN_POINTS;
             totalPointsCard.classList.toggle("border-red-300", invalidTotal);
@@ -3701,7 +4355,6 @@
         const sectionField = document.getElementById("creator-section");
         const dateField = document.getElementById("creator-date");
         const durationField = document.getElementById("creator-duration");
-        const lateField = document.getElementById("creator-allow-late");
         const parsedMaxScore = getTargetMaxScore();
 
         const rawGradeVal = gradeField ? gradeField.value : "";
@@ -3719,7 +4372,7 @@
             date: dateField ? dateField.value : "",
             duration: durationField ? parseInt(durationField.value, 10) : 45,
             max_score: Number.isNaN(parsedMaxScore) ? DEFAULT_MAX_SCORE : roundHalfUp2(parsedMaxScore),
-            allow_late: Boolean(lateField && lateField.checked),
+            allow_late: false,
             sections: sections,
         };
         if (state.editingExamId) {
@@ -3949,6 +4602,9 @@
             }
 
             state.dirty = false;
+            state.hasUserModifiedSinceLoad = false;
+            state.allowLeaveBypass = true;
+            state.historyGuardArmed = false;
             if (result.published || result.state !== "draft") {
                 state.editingExamId = null;
             }

@@ -138,6 +138,14 @@
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap">
                                     <div class="flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
+                                        {% if exam.can_launch_test_mode and exam.question_count %}
+                                            <form method="post" action="{% url 'assessments:exam_test_start' exam.pk %}" class="inline-flex shrink-0">
+                                                {% csrf_token %}
+                                                <button type="submit" data-test-mode-btn="true" title="Ejecutar prueba docente aislada sin desbloquear la evaluación ni afectar estadísticas" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-neutral-50 border border-neutral-300 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 transition-colors whitespace-nowrap">
+                                                    <i class="fa-solid fa-flask text-[10px] text-neutral-500" aria-hidden="true"></i> Probar
+                                                </button>
+                                            </form>
+                                        {% endif %}
                                         <a href="{% url 'assessments:exam_detail' exam.pk %}" class="bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800 whitespace-nowrap">Ver detalle</a>
                                         <a href="{{ exam.direct_grade_url }}" data-direct-grade-link="true" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-loyola hover:bg-red-800 text-white whitespace-nowrap">Calificar</a>
                                         <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="text-loyola font-bold underline whitespace-nowrap px-1">Estadísticas</a>

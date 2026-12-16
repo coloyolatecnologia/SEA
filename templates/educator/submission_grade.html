@@ -8,12 +8,17 @@
 <section class="p-8 max-w-7xl mx-auto space-y-6">
     <div class="flex flex-wrap items-start justify-between border-b border-neutral-200 pb-4 gap-4">
         <div>
-            <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">Revisión de Entrega</p>
-            <h2 class="text-2xl font-black text-neutral-900">{{ submission.student.first_name }} {{ submission.student.last_name }}</h2>
-            <p class="text-xs text-neutral-500 mt-1">{{ submission.student.id_number_display }} · {{ submission.student.grade }}-{{ submission.student.section }} · {{ exam.title }}</p>
+            <p class="text-[10px] font-bold text-loyola uppercase tracking-widest">{% if submission.is_test %}Revisión de Prueba Docente{% else %}Revisión de Entrega{% endif %}</p>
+            <h2 class="text-2xl font-black text-neutral-900">{{ submission.participant_name }}</h2>
+            <p class="text-xs text-neutral-500 mt-1">{{ submission.participant_meta }} · {{ exam.title }}</p>
             <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-2">«Dios está en los detalles»</blockquote>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            {% if submission.is_test %}
+                <span data-test-grade-badge="true" class="inline-flex items-center gap-1.5 bg-neutral-100 text-neutral-700 border border-neutral-300 px-3 py-1 rounded-full font-bold text-[10px]">
+                    <i class="fa-solid fa-flask text-[9px] text-neutral-500" aria-hidden="true"></i> Prueba docente · Sin impacto en estadísticas
+                </span>
+            {% endif %}
             {% if submission.is_late %}<span class="bg-neutral-100 text-neutral-800 border border-neutral-300 px-3 py-1 rounded-full font-bold text-[10px]">Entrega tardía</span>{% endif %}
             {% if submission.status == "submitted" %}
                 <span class="loyola-status-pill loyola-status-pill-pending bg-loyola text-white px-3 py-1 rounded-full font-bold text-[10px]">Pendiente</span>
@@ -60,7 +65,7 @@
                     </div>
                     {% if not row.is_fill_blank %}
                     <div>
-                        <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Respuesta del estudiante</span>
+                        <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">{% if submission.is_test %}Respuesta registrada (prueba){% else %}Respuesta del estudiante{% endif %}</span>
                         {% if row.has_response %}
                             <div class="mt-1 text-xs text-neutral-900 rounded-lg p-3 border {% if row.auto_graded and row.is_correct %}bg-white/90 border-emerald-200{% elif row.auto_graded %}bg-white/90 border-red-200{% else %}bg-neutral-50 border-neutral-200{% endif %}">{{ row.response|linebreaksbr }}</div>
                         {% else %}
@@ -110,18 +115,18 @@
                     {% for error in form.feedback.errors %}<p class="text-[11px] font-semibold text-red-700">{{ error }}</p>{% endfor %}
                 </div>
                 <div id="grade-form-client-error" class="hidden bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold rounded-xl px-3 py-2"></div>
-                <button type="submit" id="grade-submit-btn" {% if not can_grade_points %}disabled{% endif %} class="w-full {% if not can_grade_points %}bg-neutral-300 text-neutral-500 cursor-not-allowed{% else %}bg-loyola hover:bg-red-800 text-white{% endif %} text-xs font-bold py-3 rounded-xl transition-colors">Guardar Nota del Examen</button>
+                <button type="submit" id="grade-submit-btn" {% if not can_grade_points %}disabled{% endif %} class="w-full {% if not can_grade_points %}bg-neutral-300 text-neutral-500 cursor-not-allowed{% else %}bg-loyola hover:bg-red-800 text-white{% endif %} text-xs font-bold py-3 rounded-xl transition-colors">{% if submission.is_test %}Guardar Nota de Prueba{% else %}Guardar Nota del Examen{% endif %}</button>
                 {% if not can_grade_points %}
                     <p class="text-[11px] font-bold text-loyola">No se puede calificar una evaluación con 0 puntos totales o preguntas menores a 0,10 puntos.</p>
                 {% endif %}
             </form>
             {% if gradable_submissions|length > 1 %}
                 <div class="border-t border-neutral-100 pt-3 space-y-2">
-                    <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregas de esta evaluación</p>
+                    <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">{% if submission.is_test %}Pruebas docentes de esta evaluación{% else %}Entregas de esta evaluación{% endif %}</p>
                     <div class="max-h-48 overflow-y-auto space-y-1.5 p-1">
                         {% for item in gradable_submissions %}
                             <a href="{% url 'assessments:submission_grade' exam.pk item.pk %}" {% if item.pk == submission.pk %}data-selected-student="true" aria-current="page"{% endif %} class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-[11px] transition-all {% if item.pk == submission.pk %}grading-row-selected border-2 border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/75 font-black text-neutral-900{% else %}border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700{% endif %}">
-                                <span class="truncate">{{ item.student.full_name }}</span>
+                                <span class="truncate">{{ item.participant_name }}</span>
                                 <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums {% if item.status == 'graded' %}loyola-success-pill bg-[#14532d] text-white border border-[#0f3f22]{% else %}bg-loyola text-white{% endif %}">
                                     {% if item.status == 'graded' %}{{ item.final_score_es|default:"0,00" }}{% else %}Pendiente{% endif %}
                                 </span>

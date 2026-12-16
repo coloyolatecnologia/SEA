@@ -404,14 +404,15 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(creator_map["5to Grado"][:3], ["A", "B", "C"])
         self.assertContains(dash_resp, 'id="creator-sections-chips"')
 
-        # Classic ExamForm also exposes A, B, C, and Todas
+        # Classic ExamForm exposes A, B, C without "Todas"
         classic_resp = self.client.get(f"{reverse('assessments:exam_create')}?classic=1")
         self.assertEqual(classic_resp.status_code, 200)
         sec_choices = dict(classic_resp.context["exam_form"].fields["section"].choices)
         self.assertIn("A", sec_choices)
         self.assertIn("B", sec_choices)
         self.assertIn("C", sec_choices)
-        self.assertEqual(sec_choices.get("TODAS"), "Todas")
+        self.assertNotIn("TODAS", sec_choices)
+        self.assertNotIn("Todas", sec_choices.values())
 
         # Save & publish exam with section="Todas" -> expands to "A,B,C" (never stored as "Todas")
         save_resp = self.client.post(
@@ -2203,11 +2204,14 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
 
     def test_restore_working_exams_command_restores_all_exams_idempotently(self):
         from io import StringIO
+        from unittest.mock import patch
         from django.core.management import call_command
+        from django.db import connection
+        from assessments.schema_guard import ensure_runtime_schema, reset_schema_guard_cache
 
         out1 = StringIO()
         call_command("restore_working_exams", "--refresh-windows", stdout=out1)
-        self.assertIn("7 creados, 0 ya presentes, 12 entregas restauradas", out1.getvalue())
+        self.assertIn("8 creados, 0 ya presentes, 12 entregas restauradas", out1.getvalue())
         self.assertTrue(
             Exam.objects.filter(title="Bases de la ITP en Venezuela").exists()
         )
@@ -2221,11 +2225,478 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                 title="Evaluación Completa · Todos los Tipos de Pregunta (ITP)"
             ).exists()
         )
+        new_test_exam = Exam.objects.filter(
+            title="Simulacro de Verificación · Diseño y Prototipado (ITP)"
+        ).first()
+        self.assertIsNotNone(new_test_exam)
+        self.assertEqual(new_test_exam.state, ExamState.CLOSED)
+        self.assertEqual(new_test_exam.questions.count(), 6)
+        self.assertTrue(new_test_exam.can_launch_test_mode)
 
         # Second invocation is strictly idempotent (0 duplicates created)
         out2 = StringIO()
         call_command("restore_working_exams", stdout=out2)
-        self.assertIn("0 creados, 7 ya presentes, 0 entregas restauradas", out2.getvalue())
+        self.assertIn("0 creados, 8 ya presentes, 0 entregas restauradas", out2.getvalue())
+
+        # Schema guard detects unapplied 0016 on Vercel/prod startup and runs migrate assessments
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM django_migrations WHERE app = %s AND name = %s",
+                ["assessments", "0016_restore_working_test_exams"],
+            )
+        reset_schema_guard_cache()
+        with patch("assessments.schema_guard.call_command") as mock_call_cmd:
+            self.assertTrue(ensure_runtime_schema(force=True))
+            mock_call_cmd.assert_called_once_with(
+                "migrate", "assessments", interactive=False, verbosity=0
+            )
+        # Re-record 0016 cleanly for test DB consistency
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO django_migrations (app, name, applied) VALUES (%s, %s, %s)",
+                ["assessments", "0016_restore_working_test_exams", timezone.now()],
+            )
+
+    def test_creator_config_cleanup_selectors_and_leave_reload_sin_nombre_guard(self):
+        from assessments.use_cases.authoring import (
+            UNNAMED_DRAFT_TITLE,
+            get_exam_publish_blocker,
+            is_temporary_draft_title,
+        )
+
+        dash_resp = self.client.get(reverse("assessments:educator_dashboard") + "?view=creator")
+        self.assertEqual(dash_resp.status_code, 200)
+        html = dash_resp.content.decode("utf-8")
+
+        # 1) Configuración de Evaluación cleanup
+        self.assertNotIn("Permitir entregas después de la fecha", html)
+        self.assertNotIn('id="creator-allow-late"', html)
+        self.assertIn(">Nota máxima</label>", html)
+        self.assertNotIn("Nota máxima (escala)", html)
+        self.assertNotIn("Por defecto 20,00", html)
+        self.assertNotIn("Escala:", html)
+        self.assertNotIn('id="creator-max-score-display"', html)
+
+        # 2) Refined AÑO & SECCIÓN selectors (no "Todas", outlined dropdown styling & hooks)
+        self.assertIn('data-creator-select-field="grade"', html)
+        self.assertIn('data-creator-select-field="section"', html)
+        builder_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js"
+        ).read_text(encoding="utf-8")
+        portal_edu_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "educator_portal.js"
+        ).read_text(encoding="utf-8")
+        portal_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "portal.js"
+        ).read_text(encoding="utf-8")
+        base_css = (
+            Path(settings.BASE_DIR) / "static" / "css" / "base.css"
+        ).read_text(encoding="utf-8")
+
+        self.assertNotIn('allOpt.textContent = "Todas"', builder_js)
+        self.assertNotIn('allOpt.textContent = "Todas"', portal_edu_js)
+        self.assertIn("createCreatorCustomDropdown", builder_js)
+        self.assertIn("creator-dropdown-option", builder_js)
+        self.assertIn(".creator-dropdown-option", base_css)
+        self.assertIn(".creator-dropdown-menu", base_css)
+
+        # 3) Back/reload confirmation modal and "sin nombre" draft persistence
+        self.assertIn('id="creator-leave-confirm-modal"', html)
+        self.assertIn('id="creator-leave-stay-btn"', html)
+        self.assertIn('id="creator-leave-save-btn"', html)
+        self.assertIn("sin nombre", html)
+        self.assertIn('const UNNAMED_DRAFT_TITLE = "sin nombre";', builder_js)
+        self.assertIn("openCreatorLeaveModal", builder_js)
+        self.assertIn("armCreatorHistoryGuard", builder_js)
+        self.assertIn("handleCreatorPopstate", builder_js)
+        self.assertIn("creatorGuardNavigation", portal_js)
+        self.assertIn("creatorHandlePopstate", portal_edu_js)
+        self.assertIn("creatorGuardNavigation", portal_edu_js)
+
+        # 4) Backend saves untitled draft as "sin nombre", marks temporary, and blocks publishing until renamed
+        save_url = reverse("assessments:exam_save_api")
+        resp = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "",
+                    "subject": "ITP",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "autosave": True,
+                    "use_unnamed_title": True,
+                    "sections": [
+                        {
+                            "title": "Tema del Docente",
+                            "questions": [
+                                {"type": "short", "prompt": "Pregunta antes de recargar", "points": "5,00"}
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["title"], UNNAMED_DRAFT_TITLE)
+        self.assertTrue(body["is_temp_title"])
+        unnamed_exam = Exam.objects.get(pk=body["exam_id"])
+        self.assertEqual(unnamed_exam.title, "sin nombre")
+        self.assertEqual(unnamed_exam.state, ExamState.DRAFT)
+        self.assertTrue(is_temporary_draft_title(unnamed_exam.title))
+        self.assertIsNotNone(get_exam_publish_blocker(unnamed_exam))
+
+    def test_educator_test_mode_on_closed_and_expired_exams_preserves_locks_and_isolates_metrics(self):
+        from assessments.models import ExamList, User, UserRole
+        from assessments.use_cases.authoring import close_exam, set_exam_lock
+        from assessments.use_cases.exceptions import OperationNotAllowed
+
+        now = timezone.now()
+
+        # 1) Time-expired locked deployed exam (1 auto MC + 1 manual essay, max_score=20)
+        expired_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Vencido_Prueba",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.MULTIPLE_CHOICE,
+                    "prompt_content": "¿Capital de Venezuela?",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "simple",
+                        "options": [
+                            {"key": "A", "text": "Caracas"},
+                            {"key": "B", "text": "Valencia"},
+                        ],
+                        "answer": "A",
+                    },
+                },
+                {
+                    "question_type": QuestionType.ESSAY,
+                    "prompt_content": "Explica brevemente el proceso.",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "essay"},
+                },
+            ],
+        )
+        expired_exam = deploy_exam(exam=expired_exam, educator=self.educator)
+        Exam.objects.filter(pk=expired_exam.pk).update(
+            start_window=now - timedelta(hours=3),
+            end_window=now - timedelta(hours=1),
+            is_manually_locked=True,
+        )
+        expired_exam.refresh_from_db()
+        mc_q = expired_exam.questions.filter(question_type=QuestionType.MULTIPLE_CHOICE).first()
+        essay_q = expired_exam.questions.filter(question_type=QuestionType.ESSAY).first()
+
+        # 2) Closed exam (future window, closed by educator) with 1 auto TF question
+        closed_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Cerrado_Prueba",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "El modo prueba no afecta métricas reales.",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+            ],
+        )
+        closed_exam = deploy_exam(exam=closed_exam, educator=self.educator)
+        closed_exam, _ = close_exam(exam=closed_exam, educator=self.educator)
+        tf_q = closed_exam.questions.first()
+
+        # 3) Active unexpired exam & Draft exam (must NOT allow test mode)
+        active_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Activo_Sin_Prueba",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=5),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=60,
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Pregunta activa.",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+            ],
+        )
+        active_exam = deploy_exam(exam=active_exam, educator=self.educator)
+
+        draft_exam = create_exam(
+            creator=self.educator,
+            title="Borrador_Sin_Prueba",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Pregunta borrador.",
+                    "max_points": Decimal("5.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+            ],
+        )
+
+        self.assertTrue(expired_exam.can_launch_test_mode)
+        self.assertTrue(closed_exam.can_launch_test_mode)
+        self.assertFalse(active_exam.can_launch_test_mode)
+        self.assertFalse(draft_exam.can_launch_test_mode)
+
+        # UI controls: evaluaciones row & exam_detail
+        eval_resp = self.client.get(reverse("assessments:educator_dashboard") + "?view=evaluations")
+        self.assertEqual(eval_resp.status_code, 200)
+        eval_html = eval_resp.content.decode("utf-8")
+        self.assertIn("flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap", eval_html)
+        self.assertIn("w-[6.5rem]", eval_html)
+        self.assertEqual(eval_html.count('data-test-mode-btn="true"'), 2)
+
+        exp_detail = self.client.get(reverse("assessments:exam_detail", args=[expired_exam.pk]))
+        self.assertContains(exp_detail, 'data-test-mode-launch="true"')
+        self.assertContains(exp_detail, 'data-lock-action-btn="expired"')
+        self.assertNotContains(exp_detail, 'data-test-submissions-panel="true"')
+
+        act_detail = self.client.get(reverse("assessments:exam_detail", args=[active_exam.pk]))
+        self.assertNotContains(act_detail, 'data-test-mode-launch="true"')
+        draft_detail = self.client.get(reverse("assessments:exam_detail", args=[draft_exam.pk]))
+        self.assertNotContains(draft_detail, 'data-test-mode-launch="true"')
+
+        # Refused on active & draft exams
+        self.client.post(reverse("assessments:exam_test_start", args=[active_exam.pk]))
+        self.client.post(reverse("assessments:exam_test_start", args=[draft_exam.pk]))
+        self.assertEqual(Submission.objects.filter(is_test=True).count(), 0)
+
+        # Launch test mode on expired_exam
+        start_resp = self.client.post(reverse("assessments:exam_test_start", args=[expired_exam.pk]))
+        self.assertRedirects(
+            start_resp,
+            reverse("assessments:exam_test_take", args=[expired_exam.pk]),
+        )
+        test_sub = Submission.objects.get(exam=expired_exam, is_test=True)
+        self.assertIsNone(test_sub.student)
+        self.assertEqual(test_sub.tested_by_id, self.educator.pk)
+        self.assertEqual(test_sub.status, SubmissionStatus.IN_PROGRESS)
+
+        # Regular student access & expired-exam unlocking rules stay 100% intact!
+        expired_exam.refresh_from_db()
+        self.assertTrue(expired_exam.is_manually_locked)
+        self.assertFalse(expired_exam.can_unlock)
+        with self.assertRaises(OperationNotAllowed):
+            set_exam_lock(exam=expired_exam, actor=self.educator, locked=False)
+        self.assertFalse(
+            ExamList.objects.filter(exam=expired_exam, is_used=True).exists()
+        )
+        student_client = self.client_class()
+        student_entry_resp = student_client.get(
+            reverse("assessments:student_entry", args=[expired_exam.link_token])
+        )
+        self.assertEqual(student_entry_resp.status_code, 410)
+        student_post_resp = student_client.post(
+            reverse("assessments:student_entry", args=[expired_exam.link_token]),
+            {"cedula": self.student.id_number},
+        )
+        self.assertEqual(student_post_resp.status_code, 410)
+
+        # Take page renders isolated test tokens & indicator
+        take_resp = self.client.get(reverse("assessments:exam_test_take", args=[expired_exam.pk]))
+        self.assertEqual(take_resp.status_code, 200)
+        self.assertContains(take_resp, 'data-test-mode-indicator="true"')
+        self.assertContains(take_resp, f'data-exam-token="test-{test_sub.pk}"')
+        self.assertContains(take_resp, f'data-local-storage-key="examTestDraft:{test_sub.pk}"')
+
+        # Heartbeat saves answers while exam is expired & locked
+        hb_resp = self.client.post(
+            reverse("assessments:exam_test_heartbeat", args=[expired_exam.pk]),
+            data=json.dumps(
+                {
+                    "answers": {
+                        str(mc_q.pk): "A",
+                        str(essay_q.pk): "Explicacion de prueba docente",
+                    }
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(hb_resp.status_code, 200)
+        self.assertEqual(hb_resp.json()["saved"], 2)
+
+        # Submit test attempt
+        sub_resp = self.client.post(
+            reverse("assessments:exam_test_submit", args=[expired_exam.pk]),
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(sub_resp.status_code, 200)
+        self.assertEqual(sub_resp.json()["status"], SubmissionStatus.SUBMITTED)
+        test_sub.refresh_from_db()
+        self.assertEqual(test_sub.status, SubmissionStatus.SUBMITTED)
+        self.assertFalse(test_sub.is_late)
+
+        # Complete page offers direct grading & return links without locking real token
+        comp_resp = self.client.get(reverse("assessments:exam_test_complete", args=[expired_exam.pk]))
+        self.assertEqual(comp_resp.status_code, 200)
+        self.assertContains(comp_resp, 'data-test-complete-actions="true"')
+        self.assertContains(
+            comp_resp,
+            reverse("assessments:submission_grade", args=[expired_exam.pk, test_sub.pk]),
+        )
+
+        # Grade the test submission manually and verify proportional normalization (9/10 * 20 = 18.00)
+        grade_url = reverse("assessments:submission_grade", args=[expired_exam.pk, test_sub.pk])
+        grade_get = self.client.get(grade_url)
+        self.assertEqual(grade_get.status_code, 200)
+        self.assertContains(grade_get, 'data-test-grade-badge="true"')
+        grade_post = self.client.post(
+            grade_url,
+            {
+                f"manual_score_{essay_q.pk}": "4,00",
+                "final_score": "18,00",
+                "feedback": "Revision de simulacro docente",
+            },
+        )
+        self.assertEqual(grade_post.status_code, 302)
+        test_sub.refresh_from_db()
+        self.assertEqual(test_sub.status, SubmissionStatus.GRADED)
+        self.assertEqual(test_sub.final_score, Decimal("18.00"))
+        self.assertEqual(test_sub.feedback, "Revision de simulacro docente")
+
+        # Also test auto-graded closed_exam dry run
+        self.client.post(reverse("assessments:exam_test_start", args=[closed_exam.pk]))
+        closed_submit = self.client.post(
+            reverse("assessments:exam_test_submit", args=[closed_exam.pk]),
+            data=json.dumps({"answers": {str(tf_q.pk): "true"}}),
+            content_type="application/json",
+        )
+        self.assertEqual(closed_submit.status_code, 200)
+        self.assertEqual(closed_submit.json()["status"], SubmissionStatus.GRADED)
+        closed_test_sub = Submission.objects.get(exam=closed_exam, is_test=True)
+        self.assertEqual(closed_test_sub.final_score, Decimal("20.00"))
+
+        # Verify COMPLETE isolation from real student metrics, monitor, grading queues & admin supervision
+        detail_after = self.client.get(reverse("assessments:exam_detail", args=[expired_exam.pk]))
+        self.assertEqual(detail_after.context["submission_count"], 0)
+        self.assertEqual(detail_after.context["graded_count"], 0)
+        self.assertEqual(detail_after.context["submitted_count"], 0)
+        self.assertEqual(detail_after.context["in_progress_count"], 0)
+        self.assertEqual(detail_after.context["submissions"], [])
+        self.assertEqual(detail_after.context["test_submission_count"], 1)
+        self.assertContains(detail_after, 'data-test-submissions-panel="true"')
+        self.assertContains(detail_after, f'data-test-submission-row="test-{test_sub.pk}"')
+
+        mon_resp = self.client.get(reverse("assessments:exam_monitor_api", args=[expired_exam.pk]))
+        mon_data = mon_resp.json()
+        self.assertEqual(mon_data["counts"]["total"], 0)
+        self.assertEqual(mon_data["counts"]["graded"], 0)
+        self.assertEqual(mon_data["submissions"], [])
+        self.assertEqual(mon_data["test_submission_count"], 1)
+
+        edu_mon = self.client.get(reverse("assessments:educator_monitor_api")).json()
+        self.assertEqual(edu_mon["submissions"], [])
+        self.assertEqual(edu_mon["counts"]["graded"], 0)
+        self.assertEqual(edu_mon["counts"]["total"], 0)
+
+        dash_ctx = self.client.get(reverse("assessments:educator_dashboard") + "?view=evaluations").context
+        self.assertEqual(dash_ctx["grading_submissions"], [])
+        self.assertEqual(dash_ctx["monitor_submissions"], [])
+        self.assertEqual(dash_ctx["submission_count"], 0)
+
+        stats_resp = self.client.get(
+            reverse("assessments:educator_stats") + f"?classic=1&exam={expired_exam.pk}"
+        )
+        self.assertEqual(stats_resp.context["stats"]["submission_count"], 0)
+        self.assertEqual(stats_resp.context["stats"]["student_rows"], [])
+
+        # Direct grading queues ignore test runs
+        direct_resp = self.client.get(reverse("assessments:exam_grade_direct", args=[expired_exam.pk]))
+        self.assertRedirects(direct_resp, reverse("assessments:exam_detail", args=[expired_exam.pk]))
+
+        # Admin supervision dashboard counts exclude test runs
+        admin_user = User.objects.create_user(
+            email="admin_testmode@loyola.edu",
+            password="AdminPassword123!",
+            role=UserRole.ADMIN,
+            first_name="Admin",
+            last_name="Supervision",
+        )
+        admin_client = self.client_class()
+        admin_client.force_login(admin_user)
+        sup_resp = admin_client.get(reverse("assessments:supervision"))
+        self.assertEqual(sup_resp.status_code, 200)
+        self.assertEqual(sup_resp.context["submission_count"], 0)
+        self.assertEqual(sup_resp.context["graded_count"], 0)
+
+        # Multiple test runs allowed on same exam (partial unique constraint does not block is_test=True)
+        self.client.post(reverse("assessments:exam_test_start", args=[expired_exam.pk]))
+        self.assertEqual(Submission.objects.filter(exam=expired_exam, is_test=True).count(), 2)
+        second_test_sub = (
+            Submission.objects.filter(exam=expired_exam, is_test=True)
+            .exclude(pk=test_sub.pk)
+            .first()
+        )
+
+        # Access control: anonymous, admin, and non-owner educator cannot access test routes
+        anon_client = self.client_class()
+        self.assertEqual(
+            anon_client.post(reverse("assessments:exam_test_start", args=[expired_exam.pk])).status_code,
+            302,
+        )
+        self.assertEqual(
+            admin_client.post(reverse("assessments:exam_test_start", args=[expired_exam.pk])).status_code,
+            403,
+        )
+        other_edu = User.objects.create_user(
+            email="other_edu_testmode@loyola.edu",
+            password="OtherPassword123!",
+            role=UserRole.EDUCATOR,
+            first_name="Otro",
+            last_name="Docente",
+        )
+        other_client = self.client_class()
+        other_client.force_login(other_edu)
+        self.assertEqual(
+            other_client.post(reverse("assessments:exam_test_start", args=[expired_exam.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            other_client.post(
+                reverse("assessments:exam_test_delete", args=[expired_exam.pk, test_sub.pk])
+            ).status_code,
+            404,
+        )
+
+        # Delete a single test run cleanly
+        del_resp = self.client.post(
+            reverse("assessments:exam_test_delete", args=[expired_exam.pk, second_test_sub.pk])
+        )
+        self.assertRedirects(del_resp, reverse("assessments:exam_detail", args=[expired_exam.pk]))
+        self.assertEqual(Submission.objects.filter(exam=expired_exam, is_test=True).count(), 1)
+        self.assertTrue(Submission.objects.filter(pk=test_sub.pk, is_test=True).exists())
+
+
 
 
 

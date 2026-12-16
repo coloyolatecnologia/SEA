@@ -208,9 +208,9 @@
                         </div>
 
                         <div class="grid grid-cols-2 gap-3">
-                            <div>
+                            <div class="creator-select-field min-w-0" data-creator-select-field="grade">
                                 <label for="creator-grade" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Año</label>
-                                <select id="creator-grade" class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium">
+                                <select id="creator-grade" class="creator-select-native w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium">
                                     <option value="">Seleccione un año</option>
                                     {% for level in academic_levels %}
                                         {% for grade in level.grades %}
@@ -221,9 +221,9 @@
                                     {% endfor %}
                                 </select>
                             </div>
-                            <div>
+                            <div class="creator-select-field min-w-0" data-creator-select-field="section">
                                 <label for="creator-section" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Sección</label>
-                                <select id="creator-section" disabled class="w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium disabled:bg-neutral-100 disabled:text-neutral-400 disabled:cursor-not-allowed">
+                                <select id="creator-section" disabled class="creator-select-native w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-medium disabled:bg-neutral-100 disabled:text-neutral-400 disabled:cursor-not-allowed">
                                     <option value="">Seleccione un año primero</option>
                                 </select>
                             </div>
@@ -243,18 +243,10 @@
                         </div>
 
                         <div>
-                            <div class="flex items-center justify-between gap-2 mb-1">
-                                <label for="creator-max-score" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider">Nota máxima (escala)</label>
-                                <span class="text-[10px] font-semibold text-neutral-500">Por defecto 20,00</span>
-                            </div>
+                            <label for="creator-max-score" class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Nota máxima</label>
                             <input type="text" id="creator-max-score" inputmode="decimal" autocomplete="off" maxlength="6" value="20,00" placeholder="20,00" class="no-number-spinner w-full text-xs border border-neutral-300 rounded-lg px-3 py-2 bg-white font-bold tabular-nums focus:outline-none focus:border-neutral-900">
                             <p id="creator-max-score-error" class="hidden text-[10px] font-bold text-loyola mt-1" role="alert"></p>
                         </div>
-
-                        <label class="flex items-center gap-2 text-[11px] font-bold text-neutral-700 pt-1">
-                            <input type="checkbox" id="creator-allow-late" class="rounded border-neutral-300 text-loyola focus:ring-loyola">
-                            Permitir entregas después de la fecha
-                        </label>
                     </div>
 
                     <div id="creator-totals-summary" class="grid grid-cols-2 gap-2 border-t border-neutral-100 pt-3">
@@ -262,12 +254,9 @@
                             <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Preguntas</span>
                             <span id="creator-total-questions" class="text-base font-black text-neutral-900 tabular-nums">0</span>
                         </div>
-                        <div id="creator-total-points-card" class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 flex flex-col justify-center gap-0.5">
-                            <div class="flex items-center justify-between gap-1">
-                                <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Puntos</span>
-                                <span class="text-sm font-black text-neutral-900 leading-tight whitespace-nowrap"><span id="creator-total-points" class="tabular-nums">0,00</span> <span class="text-[10px] font-bold text-neutral-500">pts</span></span>
-                            </div>
-                            <span class="text-[10px] font-semibold text-neutral-500 text-right tabular-nums">Escala: <strong id="creator-max-score-display" class="text-neutral-700">20,00</strong> pts</span>
+                        <div id="creator-total-points-card" class="bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                            <span class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Total Puntos</span>
+                            <span class="text-sm font-black text-neutral-900 leading-tight whitespace-nowrap"><span id="creator-total-points" class="tabular-nums">0,00</span> <span class="text-[10px] font-bold text-neutral-500">pts</span></span>
                         </div>
                     </div>
 
@@ -297,6 +286,28 @@
                     </button>
                     <div id="student-simulation-result" class="hidden loyola-success-banner bg-[#14532d] border border-[#0f3f22] text-white text-xs font-bold p-3 rounded-xl"></div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="creator-leave-confirm-modal" class="hidden fixed inset-0 z-[70] items-center justify-center bg-neutral-900/55 backdrop-blur-[2px] p-4" role="dialog" aria-modal="true" aria-labelledby="creator-leave-modal-title" aria-describedby="creator-leave-modal-message" data-creator-leave-backdrop>
+        <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-md p-6 shadow-2xl modal-animate space-y-4" role="document">
+            <div class="flex items-start gap-3.5">
+                <div class="w-10 h-10 rounded-xl bg-red-50 border border-red-100 text-loyola flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-triangle-exclamation text-base" aria-hidden="true"></i>
+                </div>
+                <div class="min-w-0">
+                    <h3 id="creator-leave-modal-title" class="text-base font-black text-neutral-900 leading-snug">¿Seguro que deseas salir?</h3>
+                    <p id="creator-leave-modal-message" class="text-xs text-neutral-600 mt-1.5 leading-relaxed">Tienes una evaluación en curso. Puedes guardarla como borrador «sin nombre» para no perder tu progreso, o continuar creando el examen.</p>
+                </div>
+            </div>
+            <p id="creator-leave-modal-status" class="hidden text-[11px] font-bold text-loyola bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="status"></p>
+            <div class="pt-3 border-t border-neutral-100 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
+                <button type="button" id="creator-leave-stay-btn" class="px-4 py-2.5 rounded-xl text-xs font-bold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 transition-colors">Continuar creando</button>
+                <button type="button" id="creator-leave-save-btn" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-loyola hover:bg-red-800 transition-colors inline-flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
+                    <span id="creator-leave-save-label">Guardar como borrador «sin nombre»</span>
+                </button>
             </div>
         </div>
     </div>

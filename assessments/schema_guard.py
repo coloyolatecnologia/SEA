@@ -84,11 +84,13 @@ def ensure_runtime_schema(*, force=False):
                             cursor, "assessments_submission"
                         )
                     }
-                    if "raw_earned_points" not in sub_cols or "target_max_score" not in sub_cols:
+                    if (
+                        "raw_earned_points" not in sub_cols
+                        or "target_max_score" not in sub_cols
+                        or "is_test" not in sub_cols
+                        or "tested_by_id" not in sub_cols
+                    ):
                         needs_assessments_migrate = True
-                if needs_assessments_migrate:
-                    call_command("migrate", "assessments", interactive=False, verbosity=0)
-
                 if "django_migrations" in existing_tables:
                     cursor.execute(
                         "SELECT 1 FROM django_migrations "
@@ -112,6 +114,18 @@ def ensure_runtime_schema(*, force=False):
                                     timezone.now(),
                                 ],
                             )
+
+                if not needs_assessments_migrate and "django_migrations" in existing_tables:
+                    cursor.execute(
+                        "SELECT 1 FROM django_migrations "
+                        "WHERE app = %s AND name = %s LIMIT 1",
+                        ["assessments", "0016_restore_working_test_exams"],
+                    )
+                    if cursor.fetchone() is None:
+                        needs_assessments_migrate = True
+
+                if needs_assessments_migrate:
+                    call_command("migrate", "assessments", interactive=False, verbosity=0)
 
             if added_any_column:
                 logger.info(

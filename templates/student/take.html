@@ -12,7 +12,7 @@
     data-heartbeat-url="{{ heartbeat_url }}"
     data-submit-url="{{ submit_url }}"
     data-complete-url="{{ complete_url }}"
-    data-exam-token="{{ exam.link_token }}"
+    data-exam-token="{{ test_exam_token|default:exam.link_token }}"
     data-remaining-seconds="{{ remaining_seconds }}"
     data-deadline-iso="{{ deadline|date:'c' }}"
     data-server-now-iso="{{ server_now|date:'c' }}"
@@ -287,7 +287,14 @@
             <div class="card sidebar-card">
                 <div class="exam-sidebar-meta" data-exam-sidebar-meta>
                     <div class="exam-sidebar-status-row">
-                        <span class="exam-sidebar-live-pill">Evaluación en curso</span>
+                        {% if is_test_mode %}
+                            <span class="exam-sidebar-live-pill is-test-mode" data-test-mode-indicator="true">
+                                <i class="fa-solid fa-flask" aria-hidden="true"></i>
+                                Modo prueba docente
+                            </span>
+                        {% else %}
+                            <span class="exam-sidebar-live-pill">Evaluación en curso</span>
+                        {% endif %}
                     </div>
                     {% if exam.subject or exam.grade or exam.section %}
                         <div class="exam-sidebar-course-details" data-exam-course-details>
@@ -324,8 +331,18 @@
                     </div>
                 </div>
                 <p class="save-status" data-save-status>Todos los cambios guardados</p>
-                <button type="button" class="button button-wide" data-submit-exam>Enviar evaluación</button>
-                <p class="small-note">El cronómetro está sincronizado con el inicio de la evaluación. Cerrar o actualizar la página no lo detiene.</p>
+                <button type="button" class="button button-wide" data-submit-exam>{% if is_test_mode %}Enviar prueba{% else %}Enviar evaluación{% endif %}</button>
+                {% if is_test_mode %}
+                    <p class="small-note">Simulacro aislado para docentes. No modifica el acceso de estudiantes ni afecta estadísticas reales.</p>
+                    {% if exam_detail_url %}
+                        <a href="{{ exam_detail_url }}" class="exam-test-back-link">
+                            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+                            Volver al detalle
+                        </a>
+                    {% endif %}
+                {% else %}
+                    <p class="small-note">El cronómetro está sincronizado con el inicio de la evaluación. Cerrar o actualizar la página no lo detiene.</p>
+                {% endif %}
             </div>
         </aside>
     </div>

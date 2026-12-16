@@ -434,6 +434,27 @@ class Exam(models.Model):
         return bool(self.end_window and timezone.now() >= self.end_window)
 
     @property
+    def is_time_expired(self):
+        now = timezone.now()
+        if self.end_window and now >= self.end_window:
+            return True
+        if self.state == ExamState.DEPLOYED and self.deployed_at is not None:
+            clock_start = self.deployed_at
+            if self.start_window is not None and self.start_window > self.deployed_at:
+                clock_start = self.start_window
+            if now >= clock_start + timedelta(minutes=self.duration_minutes):
+                return True
+        return False
+
+    @property
+    def can_launch_test_mode(self):
+        return (
+            self.deleted_at is None
+            and self.state != ExamState.DRAFT
+            and (self.state == ExamState.CLOSED or self.is_time_expired)
+        )
+
+    @property
     def can_unlock(self):
         return (
             self.deleted_at is None
@@ -773,6 +794,14 @@ class ExamMedia(models.Model):
         return "link"
 
 
+class SubmissionQuerySet(models.QuerySet):
+    def real(self):
+        return self.filter(is_test=False)
+
+    def test_runs(self):
+        return self.filter(is_test=True)
+
+
 class Submission(models.Model):
     exam = models.ForeignKey(
         Exam,
@@ -782,7 +811,17 @@ class Submission(models.Model):
     student = models.ForeignKey(
         Student,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="submissions",
+    )
+    is_test = models.BooleanField(default=False, db_index=True)
+    tested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="test_submissions",
     )
     status = models.CharField(
         max_length=16,
@@ -831,6 +870,8 @@ class Submission(models.Model):
         related_name="graded_submissions",
     )
 
+    objects = SubmissionQuerySet.as_manager()
+
     class Meta:
         constraints = [
             models.CheckConstraint(
@@ -845,14 +886,41 @@ class Submission(models.Model):
                 condition=~models.Q(status=SubmissionStatus.IN_PROGRESS) | ~models.Q(is_late=True),
                 name="submission_late_requires_closed",
             ),
+            models.CheckConstraint(
+                condition=models.Q(is_test=True) | models.Q(student__isnull=False),
+                name="submission_student_required_unless_test",
+            ),
             models.UniqueConstraint(
                 fields=["exam", "student"],
+                condition=models.Q(is_test=False, student__isnull=False),
                 name="unique_exam_student_submission",
             ),
         ]
 
+    @property
+    def participant_name(self):
+        if self.is_test:
+            if self.tested_by_id and self.tested_by:
+                full_name = (self.tested_by.get_full_name() or "").strip()
+                if full_name:
+                    return f"{full_name} (Prueba)"
+                return f"{self.tested_by.email} (Prueba)"
+            return "Prueba docente"
+        if self.student_id and self.student:
+            return self.student.full_name
+        return "Estudiante"
+
+    @property
+    def participant_meta(self):
+        if self.is_test:
+            return "Modo prueba docente · Aislado de estadísticas"
+        if self.student_id and self.student:
+            return f"{self.student.id_number_display} · {self.student.grade}-{self.student.section}"
+        return ""
+
     def __str__(self):
-        return f"Submission {self.pk} ({self.status})"
+        prefix = "Test Submission" if self.is_test else "Submission"
+        return f"{prefix} {self.pk} ({self.status})"
 
 
 class StudentAnswer(models.Model):

@@ -339,7 +339,7 @@ class ExamForm(forms.ModelForm):
                 "class": "no-number-spinner",
             }
         ),
-        help_text="Escala objetivo sobre la cual se normaliza la calificación final (por defecto 20,00).",
+        help_text="",
     )
 
     def __init__(self, *args, **kwargs):
@@ -375,19 +375,27 @@ class ExamForm(forms.ModelForm):
             )
             section_choices = (
                 [("", "Seleccione una sección")]
-                + [(section, section) for section in allowed_sections]
-                + [(ALL_SECTIONS_SENTINEL, "Todas")]
+                + [
+                    (section, section)
+                    for section in allowed_sections
+                    if str(section).strip().upper() != ALL_SECTIONS_SENTINEL
+                    and str(section).strip().lower() != "todas"
+                ]
             )
         else:
             grade_choices = [("", "Seleccione un año")] + academic_grade_choices()
             base_sections = list(STANDARD_SECTIONS)
             for sec_val, _sec_label in academic_section_choices():
-                if sec_val and sec_val not in base_sections:
+                if (
+                    sec_val
+                    and sec_val not in base_sections
+                    and str(sec_val).strip().upper() != ALL_SECTIONS_SENTINEL
+                    and str(sec_val).strip().lower() != "todas"
+                ):
                     base_sections.append(sec_val)
             section_choices = (
                 [("", "Seleccione una sección")]
                 + [(section, section) for section in base_sections]
-                + [(ALL_SECTIONS_SENTINEL, "Todas")]
             )
         current_values = {
             "grade": [getattr(self.instance, "grade", None)],

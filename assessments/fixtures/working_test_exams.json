@@ -3048,6 +3048,175 @@
           ]
         }
       ]
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Simulacro de Verificación · Diseño y Prototipado (ITP)",
+      "subject": "ITP",
+      "grade": "5to Año",
+      "section": "A",
+      "state": "closed",
+      "is_manually_locked": true,
+      "allow_late_submissions": false,
+      "duration_minutes": 30,
+      "max_score": "20.00",
+      "start_window": "2026-12-16T12:00:00+00:00",
+      "end_window": "2026-12-16T13:00:00+00:00",
+      "deployed_at": "2026-12-16T12:00:00+00:00",
+      "sections": [
+        {
+          "title": "1. Fundamentos de Diseño y Prototipado",
+          "description": "Conceptos clave de diseño centrado en el usuario y validación temprana.",
+          "order_index": 1
+        },
+        {
+          "title": "2. Aplicación Práctica y Evaluación",
+          "description": "Emparejamiento de herramientas, completación y análisis breve.",
+          "order_index": 2
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "order_index": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Cuál es el propósito principal de construir un prototipo de baja fidelidad al inicio de un proyecto tecnológico?",
+          "max_points": "3.00",
+          "correct_answer_payload": {
+            "answer": "B",
+            "options": [
+              {
+                "key": "A",
+                "text": "Entregar el producto final sin pasar por pruebas con usuarios"
+              },
+              {
+                "key": "B",
+                "text": "Validar ideas rápidamente y detectar mejoras antes de invertir en desarrollo completo"
+              },
+              {
+                "key": "C",
+                "text": "Reemplazar por completo la documentación técnica del proyecto"
+              },
+              {
+                "key": "D",
+                "text": "Aumentar los costos de materiales desde la primera semana"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 2,
+          "question_type": "true_false",
+          "prompt_content": "Probar un prototipo con usuarios reales antes de la implementación final ayuda a corregir fallas tempranas y mejorar la usabilidad.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 3,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona las dos acciones que forman parte de una iteración efectiva de diseño centrado en el usuario.",
+          "max_points": "4.00",
+          "correct_answer_payload": {
+            "answer": "A",
+            "correct_keys": [
+              "A",
+              "C"
+            ],
+            "options": [
+              {
+                "key": "A",
+                "text": "Escuchar la retroalimentación directa de quienes usarán la solución"
+              },
+              {
+                "key": "B",
+                "text": "Ignorar los errores encontrados durante las pruebas piloto"
+              },
+              {
+                "key": "C",
+                "text": "Ajustar el prototipo con base en las observaciones recolectadas"
+              },
+              {
+                "key": "D",
+                "text": "Evitar definir criterios medibles de éxito"
+              }
+            ],
+            "ui_type": "multiple"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 4,
+          "question_type": "short_answer",
+          "prompt_content": "En la metodología Design Thinking, la fase de [___] busca comprender las necesidades reales de los usuarios antes de definir el problema.",
+          "max_points": "3.00",
+          "correct_answer_payload": {
+            "answer": "empatizar",
+            "options": [
+              {
+                "text": "empatizar",
+                "correct": true
+              },
+              {
+                "text": "improvisar",
+                "correct": false
+              },
+              {
+                "text": "archivar",
+                "correct": false
+              },
+              {
+                "text": "descartar",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 5,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada herramienta de planificación tecnológica con su utilidad principal.",
+          "max_points": "4.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Wireframe",
+                "right": "Esquema visual sencillo de la estructura de una pantalla"
+              },
+              {
+                "left": "Mapa de empatía",
+                "right": "Síntesis de lo que el usuario ve, dice, piensa y siente"
+              },
+              {
+                "left": "Prueba de usabilidad",
+                "right": "Observación guiada para medir qué tan fácil es usar la solución"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 6,
+          "question_type": "essay",
+          "prompt_content": "Describe en un párrafo cómo aplicarías un prototipo sencillo para mejorar una actividad cotidiana en tu comunidad educativa.",
+          "max_points": "4.00",
+          "correct_answer_payload": {
+            "answer": "",
+            "ui_type": "essay"
+          }
+        }
+      ],
+      "media": [],
+      "submissions": []
     }
   ]
 }

@@ -153,7 +153,7 @@ class RosterInline(admin.TabularInline):
 class SubmissionInline(admin.TabularInline):
     model = Submission
     extra = 0
-    fields = ("student", "status", "is_late", "submitted_at", "final_score", "feedback")
+    fields = ("student", "is_test", "tested_by", "status", "is_late", "submitted_at", "final_score", "feedback")
     readonly_fields = ("submitted_at",)
 
 
@@ -276,6 +276,8 @@ class SubmissionAdmin(admin.ModelAdmin):
     list_display = (
         "exam",
         "student",
+        "is_test",
+        "tested_by",
         "status",
         "is_late",
         "submitted_at",
@@ -284,8 +286,8 @@ class SubmissionAdmin(admin.ModelAdmin):
         "target_max_score",
         "final_score",
     )
-    list_filter = ("status", "is_late")
-    search_fields = ("student__id_number", "student__first_name", "exam__title")
+    list_filter = ("is_test", "status", "is_late")
+    search_fields = ("student__id_number", "student__first_name", "tested_by__email", "exam__title")
 
 
 class StudentAnswerAdmin(admin.ModelAdmin):

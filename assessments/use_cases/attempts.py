@@ -19,16 +19,19 @@ from assessments.models import (
     StudentAnswer,
     Submission,
     SubmissionStatus,
+    UserRole,
 )
 from assessments.use_cases.exceptions import (
     AttemptClosed,
     AttemptNotFound,
     ExamUnavailable,
     InvalidAnswer,
+    OperationNotAllowed,
     RosterAccessDenied,
 )
 
 SESSION_PREFIX = "assessment_attempt_"
+TEST_SESSION_PREFIX = "assessment_test_attempt_"
 MAX_ANSWERS = 1000
 MAX_SHORT_ANSWER_LENGTH = 2000
 MAX_ESSAY_LENGTH = 20000
@@ -140,6 +143,10 @@ def attempt_session_key(exam_id):
     return f"{SESSION_PREFIX}{exam_id}"
 
 
+def test_attempt_session_key(exam_id):
+    return f"{TEST_SESSION_PREFIX}{exam_id}"
+
+
 def get_session_submission(session, exam):
     submission_id = session.get(attempt_session_key(exam.pk))
     if not submission_id:
@@ -147,11 +154,89 @@ def get_session_submission(session, exam):
 
     submission = (
         Submission.objects.select_related("exam", "student")
-        .filter(pk=submission_id, exam=exam)
+        .filter(pk=submission_id, exam=exam, is_test=False)
         .first()
     )
     if submission is None:
         session.pop(attempt_session_key(exam.pk), None)
+    return submission
+
+
+def get_session_test_submission(session, exam, educator):
+    submission_id = session.get(test_attempt_session_key(exam.pk))
+    if not submission_id:
+        return None
+
+    submission = (
+        Submission.objects.select_related("exam", "tested_by")
+        .filter(
+            pk=submission_id,
+            exam=exam,
+            is_test=True,
+            tested_by=educator,
+        )
+        .first()
+    )
+    if submission is None:
+        session.pop(test_attempt_session_key(exam.pk), None)
+    return submission
+
+
+def start_educator_test_attempt(*, exam, educator, session):
+    """Launch an isolated educator dry-run attempt on a closed or time-expired exam."""
+    if getattr(educator, "role", None) != UserRole.EDUCATOR:
+        raise OperationNotAllowed(
+            "Solo los docentes pueden iniciar una prueba de evaluación."
+        )
+
+    with transaction.atomic():
+        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        if locked_exam.creator_id != educator.pk:
+            raise OperationNotAllowed("No tienes permiso para probar esta evaluación.")
+        if locked_exam.deleted_at is not None:
+            raise ExamUnavailable("Esta evaluación no está disponible.")
+        if not locked_exam.can_launch_test_mode:
+            raise OperationNotAllowed(
+                "El modo prueba solo está disponible para evaluaciones cerradas o con tiempo vencido."
+            )
+        if not locked_exam.questions.exists():
+            raise ExamUnavailable(
+                "Esta evaluación todavía no tiene preguntas para probar."
+            )
+
+        existing_open = (
+            Submission.objects.select_for_update()
+            .filter(
+                exam=locked_exam,
+                is_test=True,
+                tested_by=educator,
+                status=SubmissionStatus.IN_PROGRESS,
+            )
+            .order_by("-started_at")
+            .first()
+        )
+        now = timezone.now()
+        if existing_open is not None:
+            existing_open.exam = locked_exam
+            if attempt_is_open(existing_open, now):
+                submission = existing_open
+            else:
+                close_attempt(existing_open, now)
+                submission = Submission.objects.create(
+                    exam=locked_exam,
+                    student=None,
+                    is_test=True,
+                    tested_by=educator,
+                )
+        else:
+            submission = Submission.objects.create(
+                exam=locked_exam,
+                student=None,
+                is_test=True,
+                tested_by=educator,
+            )
+
+    session[test_attempt_session_key(locked_exam.pk)] = submission.pk
     return submission
 
 
@@ -200,6 +285,7 @@ def start_attempt(*, exam, cedula, session):
         existing_submission = Submission.objects.filter(
             exam=locked_exam,
             student=roster_entry.cedula,
+            is_test=False,
         ).first()
         if existing_submission is not None:
             if existing_submission.status == SubmissionStatus.IN_PROGRESS and not attempt_is_open(
@@ -248,6 +334,9 @@ def exam_global_deadline(exam):
 
 
 def effective_deadline(submission):
+    if submission.is_test:
+        duration_minutes = max(1, int(submission.exam.duration_minutes or 1))
+        return submission.started_at + timedelta(minutes=duration_minutes)
     return exam_global_deadline(submission.exam)
 
 
@@ -262,7 +351,7 @@ def attempt_is_open(submission, moment=None):
         return False
     if submission.exam.deleted_at is not None:
         return False
-    if submission.exam.is_manually_locked:
+    if not submission.is_test and submission.exam.is_manually_locked:
         return False
     moment = moment or timezone.now()
     return moment < effective_deadline(submission)
@@ -295,9 +384,13 @@ def _auto_grade_submission(submission, moment):
 def close_attempt(submission, moment=None):
     if submission.status == SubmissionStatus.IN_PROGRESS:
         submitted_at = moment or timezone.now()
-        is_late = bool(
-            submission.exam.allow_late_submissions
-            and submitted_at > submission.exam.end_window
+        is_late = (
+            False
+            if submission.is_test
+            else bool(
+                submission.exam.allow_late_submissions
+                and submitted_at > submission.exam.end_window
+            )
         )
         submission.status = SubmissionStatus.SUBMITTED
         submission.submitted_at = submitted_at
@@ -339,7 +432,8 @@ def close_expired_submissions(*, exam):
     for submission in submissions:
         if not attempt_is_open(submission, now):
             close_attempt(submission, now)
-            closed_count += 1
+            if not submission.is_test:
+                closed_count += 1
     return closed_count
 
 

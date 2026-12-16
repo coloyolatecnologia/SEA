@@ -101,6 +101,14 @@
             <a href="{{ stats_url }}" class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 transition-colors">
                 <i class="fa-solid fa-chart-simple text-[11px] text-neutral-500" aria-hidden="true"></i> Estadísticas
             </a>
+            {% if exam.can_launch_test_mode and question_count %}
+                <form method="post" action="{% url 'assessments:exam_test_start' exam.pk %}" class="inline-flex">
+                    {% csrf_token %}
+                    <button type="submit" data-test-mode-launch="true" title="Realizar un intento de prueba docente aislado. No desbloquea el acceso de estudiantes ni afecta estadísticas reales." class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg bg-neutral-50 border border-neutral-300 text-neutral-800 hover:bg-neutral-100 transition-colors">
+                        <i class="fa-solid fa-flask text-[11px] text-neutral-500" aria-hidden="true"></i> Probar examen
+                    </button>
+                </form>
+            {% endif %}
         </div>
 
         <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
@@ -330,6 +338,74 @@
             </div>
             <div class="px-5 py-8 text-center text-neutral-500 text-xs {% if submissions %}hidden{% endif %}" data-monitor-history-empty>Ningún estudiante ha iniciado esta evaluación todavía.</div>
         </div>
+
+        {% if test_submissions %}
+            <div data-test-submissions-panel="true" class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+                <div class="px-5 py-3 bg-neutral-50/70 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-black text-neutral-900 inline-flex items-center gap-2">
+                            <i class="fa-solid fa-flask text-xs text-neutral-500" aria-hidden="true"></i>
+                            Pruebas docentes
+                        </h3>
+                        <p class="text-[11px] text-neutral-500">Intentos de prueba aislados. No se mezclan con entregas, promedios ni estadísticas reales de estudiantes.</p>
+                    </div>
+                    <span class="text-[10px] font-bold bg-white text-neutral-600 border border-neutral-200 px-2.5 py-1 rounded-full whitespace-nowrap">{{ test_submission_count }} prueba{{ test_submission_count|pluralize }}</span>
+                </div>
+                <div class="loyola-roster-scroll overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                            <tr>
+                                <th class="px-4 py-2.5 font-bold">Prueba</th>
+                                <th class="px-3 py-2.5 font-bold">Estado</th>
+                                <th class="px-3 py-2.5 font-bold">Inicio</th>
+                                <th class="px-3 py-2.5 font-bold">Entrega</th>
+                                <th class="px-3 py-2.5 font-bold">Nota de prueba</th>
+                                <th class="px-4 py-2.5 font-bold text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-neutral-100">
+                            {% for test_sub in test_submissions %}
+                                <tr class="hover:bg-neutral-50/70" data-test-submission-row="test-{{ test_sub.pk }}">
+                                    <td class="px-4 py-2.5">
+                                        <strong class="text-neutral-900 block">{{ test_sub.participant_name }}</strong>
+                                        <span class="block text-[10px] text-neutral-500">{{ test_sub.participant_meta }}</span>
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">{{ test_sub.get_status_display }}</span>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-neutral-500 whitespace-nowrap">{{ test_sub.started_at|date:"d/m H:i" }}</td>
+                                    <td class="px-3 py-2.5 text-neutral-500 whitespace-nowrap">{% if test_sub.submitted_at %}{{ test_sub.submitted_at|date:"d/m H:i" }}{% else %}—{% endif %}</td>
+                                    <td class="px-3 py-2.5 font-bold text-neutral-800 whitespace-nowrap tabular-nums">
+                                        {% if test_sub.final_score is not None %}
+                                            {{ test_sub.final_score_es|default:test_sub.final_score }} / {{ test_sub.max_score_es|default:effective_max_points_es|default:"20,00" }}
+                                        {% elif test_sub.status == "in_progress" %}
+                                            <span class="text-neutral-400 font-semibold">En curso</span>
+                                        {% else %}
+                                            <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full text-[10px] font-bold">Pendiente</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center justify-end gap-2">
+                                            {% if test_sub.status == "in_progress" %}
+                                                <a class="text-neutral-800 hover:text-neutral-950 font-bold underline" href="{% url 'assessments:exam_test_take' exam.pk %}?submission={{ test_sub.pk }}">Continuar prueba</a>
+                                            {% else %}
+                                                <a class="text-loyola font-bold underline" href="{% url 'assessments:submission_grade' exam.pk test_sub.pk %}">{% if test_sub.status == "graded" %}Revisar prueba{% else %}Calificar prueba{% endif %}</a>
+                                            {% endif %}
+                                            <form method="post" action="{% url 'assessments:exam_test_delete' exam.pk test_sub.pk %}" class="inline-flex" data-confirm="¿Eliminar este intento de prueba?">
+                                                {% csrf_token %}
+                                                <button type="submit" class="inline-flex items-center justify-center text-[11px] font-semibold px-2 py-1 rounded-lg border border-neutral-200 text-neutral-500 hover:border-red-200 hover:text-red-700 hover:bg-red-50 transition-colors" title="Eliminar intento de prueba">
+                                                    <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% endif %}
     </div>
 
     {# Strictly Read-Only Contenido Inspection View (no inline question/section/media editing forms) #}

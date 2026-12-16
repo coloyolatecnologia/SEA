@@ -31,6 +31,7 @@ MAX_EXAM_POINTS = DEFAULT_MAX_SCORE
 MAX_TARGET_SCORE = Decimal("999.99")
 MAX_QUESTION_WEIGHT = Decimal("999.99")
 RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título"
+UNNAMED_DRAFT_TITLE = "sin nombre"
 TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_"
 STANDARD_SECTIONS = ("A", "B", "C")
 ALL_SECTIONS_SENTINEL = "TODAS"
@@ -46,6 +47,7 @@ def is_temporary_draft_title(title):
     return (
         not clean
         or clean == RAW_DRAFT_PLACEHOLDER_TITLE
+        or clean == UNNAMED_DRAFT_TITLE
         or clean.startswith(TEMP_DRAFT_TITLE_PREFIX)
     )
 
@@ -426,7 +428,7 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
     with transaction.atomic():
         locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
         _ensure_exam_editable(locked_exam)
-        has_submissions = Submission.objects.filter(exam=locked_exam).exists()
+        has_submissions = Submission.objects.filter(exam=locked_exam, is_test=False).exists()
         if questions is not None and has_submissions:
             raise OperationNotAllowed(
                 "No se pueden modificar preguntas después de iniciar las entregas."
@@ -631,7 +633,7 @@ def close_exam(*, exam, educator):
         now = timezone.now()
         in_progress = list(
             Submission.objects.select_for_update()
-            .filter(exam=locked_exam, status=SubmissionStatus.IN_PROGRESS)
+            .filter(exam=locked_exam, is_test=False, status=SubmissionStatus.IN_PROGRESS)
         )
         for sub in in_progress:
             sub.exam = locked_exam
@@ -689,7 +691,7 @@ def delete_exam(*, exam, educator):
                 "previous_locked": previous_locked,
                 "trash_expires_at": expires_at.isoformat(),
                 "retention_days": TRASH_RETENTION_DAYS,
-                "closed_in_progress": len(in_progress),
+                "closed_in_progress": sum(1 for sub in in_progress if not sub.is_test),
             },
         )
         return locked_exam
@@ -829,7 +831,7 @@ def set_exam_lock(*, exam, actor, locked):
         if locked:
             in_progress = list(
                 Submission.objects.select_for_update()
-                .filter(exam=locked_exam, status=SubmissionStatus.IN_PROGRESS)
+                .filter(exam=locked_exam, is_test=False, status=SubmissionStatus.IN_PROGRESS)
             )
             for sub in in_progress:
                 sub.exam = locked_exam
