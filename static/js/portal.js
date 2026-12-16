@@ -337,14 +337,94 @@
             sync();
         });
 
+        const pruneNavStack = (predicate) => {
+            if (typeof predicate !== "function") return;
+            stack = readStack();
+            const stored = Number(sessionStorage.getItem(stateKey));
+            let curIdx = Number.isFinite(stored) && stored >= 0 && stored < stack.length
+                ? stored
+                : Math.max(0, stack.length - 1);
+            const nextStack = [];
+            let nextIdx = -1;
+            stack.forEach((href, i) => {
+                if (predicate(href)) {
+                    return;
+                }
+                if (i <= curIdx) {
+                    nextIdx = nextStack.length;
+                }
+                nextStack.push(href);
+            });
+            if (nextIdx < 0 && nextStack.length > 0) {
+                nextIdx = nextStack.length - 1;
+            }
+            const saved = writeStack(nextStack, Math.max(0, nextIdx));
+            stack = saved.stack;
+            idx = saved.idx;
+            sync();
+        };
+
+        window.portalPruneNavUrls = pruneNavStack;
+
         document.addEventListener("submit", function (event) {
             const form = event.target;
-            if (form && form.action && form.action.indexOf("/logout") >= 0) {
+            if (!form || !form.action) return;
+            if (form.action.indexOf("/logout") >= 0) {
                 try {
                     sessionStorage.removeItem(key);
                     sessionStorage.removeItem(stateKey);
                 } catch (_) { /* ignore */ }
+                return;
             }
+            try {
+                const actionPath = new URL(form.action, window.location.origin).pathname;
+                const examDelMatch = actionPath.match(/^\/educator\/exams\/(\d+)\/delete\/?$/);
+                const emptyTrashMatch = /^\/educator\/exams\/trash\/empty\/?$/.test(actionPath);
+                if (examDelMatch || emptyTrashMatch) {
+                    if (event.defaultPrevented) {
+                        return;
+                    }
+                    if (form.matches("form[data-confirm]") && form.dataset.confirmed !== "1") {
+                        return;
+                    }
+                    if (form.dataset.deleteSubmitted === "1") {
+                        event.preventDefault();
+                        return;
+                    }
+                    form.dataset.deleteSubmitted = "1";
+                    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((btn) => {
+                        btn.disabled = true;
+                        btn.setAttribute("aria-disabled", "true");
+                    });
+                    if (typeof window.creatorCancelPendingSavesForExam === "function") {
+                        window.creatorCancelPendingSavesForExam(examDelMatch ? examDelMatch[1] : null);
+                    }
+                    if (examDelMatch) {
+                        const delExamPrefix = "/educator/exams/" + examDelMatch[1] + "/";
+                        pruneNavStack((href) => {
+                            try {
+                                return new URL(href, window.location.origin).pathname.indexOf(delExamPrefix) === 0;
+                            } catch (_) {
+                                return false;
+                            }
+                        });
+                    }
+                    return;
+                }
+                const testDelMatch = actionPath.match(/^\/educator\/exams\/(\d+)\/test\/(\d+)\/delete\/?$/);
+                if (testDelMatch) {
+                    const delSubPath = "/educator/exams/" + testDelMatch[1] + "/submissions/" + testDelMatch[2] + "/grade";
+                    const delTestPrefix = "/educator/exams/" + testDelMatch[1] + "/test/";
+                    pruneNavStack((href) => {
+                        try {
+                            const p = new URL(href, window.location.origin).pathname;
+                            return p.indexOf(delSubPath) === 0 || p.indexOf(delTestPrefix) === 0;
+                        } catch (_) {
+                            return false;
+                        }
+                    });
+                }
+            } catch (_) { /* ignore */ }
         });
 
         if (back) back.addEventListener("click", function () {

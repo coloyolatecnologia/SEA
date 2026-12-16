@@ -112,10 +112,10 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
-            {% if exam.state == "deployed" %}
-                <form method="post" action="{% url 'assessments:exam_close' exam.pk %}" data-confirm="¿Cerrar esta evaluación? Se enviarán todos los intentos en curso.">
+            {% if can_close_exam %}
+                <form method="post" action="{% url 'assessments:exam_close' exam.pk %}" data-close-exam-form="true" data-confirm="¿Cerrar esta evaluación? Se enviarán todos los intentos en curso.">
                     {% csrf_token %}
-                    <button type="submit" class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 transition-colors">
+                    <button type="submit" data-close-exam-btn="true" class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 transition-colors">
                         <i class="fa-solid fa-circle-stop text-[11px] text-loyola" aria-hidden="true"></i> Cerrar evaluación
                     </button>
                 </form>
@@ -175,11 +175,13 @@
                     <div class="flex flex-wrap items-center gap-2">
                         <span class="text-[11px] font-extrabold text-neutral-900 uppercase tracking-wider">Enlace del estudiante</span>
                         {% if exam.is_active %}
-                            <span class="loyola-success-pill inline-flex items-center gap-1 rounded-full bg-[#14532d] text-white px-2 py-0.5 text-[10px] font-bold">
+                            <span class="loyola-success-pill inline-flex items-center gap-1 rounded-full bg-[#14532d] text-white px-2 py-0.5 text-[10px] font-bold" data-student-link-status="available">
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span> Disponible
                             </span>
-                        {% elif exam.is_manually_locked %}
-                            <span class="inline-flex items-center rounded-full bg-neutral-200 text-neutral-700 px-2 py-0.5 text-[10px] font-semibold">Acceso bloqueado</span>
+                        {% elif exam.is_manually_locked or exam.state == "closed" or exam.state == "deployed" and exam.is_expired %}
+                            <span class="loyola-institutional-pill inline-flex items-center gap-1 rounded-full bg-loyola text-white px-2 py-0.5 text-[10px] font-bold" data-student-link-status="closed">
+                                <span class="w-1.5 h-1.5 rounded-full bg-red-300"></span> Cerrada
+                            </span>
                         {% elif exam.state == "deployed" %}
                             <span class="inline-flex items-center rounded-full bg-neutral-100 text-neutral-700 border border-neutral-200 px-2 py-0.5 text-[10px] font-semibold">Publicada</span>
                         {% endif %}
@@ -249,9 +251,9 @@
                 </div>
                 <span class="text-[10px] font-bold bg-loyola text-white px-2.5 py-1 rounded-full whitespace-nowrap"><span data-monitor-count="in_progress">{{ in_progress_count }}</span> activos</span>
             </div>
-            <div class="overflow-x-auto">
+            <div class="loyola-roster-scroll overflow-x-auto">
                 <table class="w-full text-left text-xs">
-                    <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
+                    <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
                         <tr>
                             <th class="px-5 py-3 font-bold">Estudiante</th>
                             <th class="px-5 py-3 font-bold">Cédula</th>
@@ -655,5 +657,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/educator_evaluations.js' %}?v=20261215h" defer></script>
+<script src="{% static 'js/educator_evaluations.js' %}?v=20261216g" defer></script>
 {% endblock %}

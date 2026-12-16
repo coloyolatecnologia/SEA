@@ -337,6 +337,12 @@ class Exam(models.Model):
         default=generate_link_token,
         editable=False,
     )
+    draft_token = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        db_index=True,
+    )
     start_window = models.DateTimeField()
     end_window = models.DateTimeField()
     duration_minutes = models.PositiveIntegerField()
@@ -400,6 +406,11 @@ class Exam(models.Model):
             models.CheckConstraint(
                 condition=models.Q(state__in=ExamState.values),
                 name="exam_state_valid",
+            ),
+            models.UniqueConstraint(
+                fields=["creator", "draft_token"],
+                condition=~models.Q(draft_token=""),
+                name="unique_creator_draft_token",
             ),
         ]
 
@@ -483,6 +494,16 @@ class Exam(models.Model):
             and self.is_manually_locked
             and self.state != ExamState.CLOSED
             and not self.is_expired
+        )
+
+    @property
+    def can_close(self):
+        return (
+            self.deleted_at is None
+            and self.state == ExamState.DEPLOYED
+            and not self.is_manually_locked
+            and not self.is_time_expired
+            and self.is_active
         )
 
     @property

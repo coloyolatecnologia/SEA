@@ -385,43 +385,23 @@ class ExamForm(forms.ModelForm):
         ] + [(name, name) for name in subject_names]
         if self.allowed_groups:
             allowed_levels = {}
-            allowed_sections = list(STANDARD_SECTIONS)
             seen_grades = set()
-            for level, grade, section in self.allowed_groups:
+            for level, grade, _section in self.allowed_groups:
                 if grade and grade not in seen_grades:
                     seen_grades.add(grade)
                     allowed_levels.setdefault(level or "Años asignados", []).append(
                         (grade, grade)
                     )
-                if section and section not in allowed_sections:
-                    allowed_sections.append(section)
             grade_choices = [("", "Seleccione un año")] + list(
                 allowed_levels.items()
             )
-            section_choices = (
-                [("", "Seleccione una sección")]
-                + [
-                    (section, section)
-                    for section in allowed_sections
-                    if str(section).strip().upper() != ALL_SECTIONS_SENTINEL
-                    and str(section).strip().lower() != "todas"
-                ]
-            )
         else:
             grade_choices = [("", "Seleccione un año")] + academic_grade_choices()
-            base_sections = list(STANDARD_SECTIONS)
-            for sec_val, _sec_label in academic_section_choices():
-                if (
-                    sec_val
-                    and sec_val not in base_sections
-                    and str(sec_val).strip().upper() != ALL_SECTIONS_SENTINEL
-                    and str(sec_val).strip().lower() != "todas"
-                ):
-                    base_sections.append(sec_val)
-            section_choices = (
-                [("", "Seleccione una sección")]
-                + [(section, section) for section in base_sections]
-            )
+        section_choices = (
+            [("", "Seleccione una sección")]
+            + [(section, section) for section in STANDARD_SECTIONS]
+            + [(",".join(STANDARD_SECTIONS), ", ".join(STANDARD_SECTIONS))]
+        )
         current_values = {
             "grade": [getattr(self.instance, "grade", None)],
             "section": [getattr(self.instance, "section", None)],

@@ -105,6 +105,11 @@ urlpatterns = [
         name="exam_restore",
     ),
     path(
+        "educator/exams/trash/empty/",
+        views.exam_trash_empty,
+        name="exam_trash_empty",
+    ),
+    path(
         "educator/exams/<int:pk>/lock/",
         views.exam_toggle_lock,
         name="exam_toggle_lock",
@@ -233,6 +238,11 @@ urlpatterns = [
         "educator/exams/<int:pk>/grade/",
         views.exam_grade_direct,
         name="exam_grade_direct",
+    ),
+    path(
+        "educator/exams/<int:pk>/submissions/",
+        views.exam_grade_direct,
+        name="exam_submissions_direct",
     ),
     path(
         "educator/exams/<int:pk>/submissions/<int:submission_id>/grade/",

@@ -75,7 +75,7 @@ def ensure_runtime_schema(*, force=False):
                             cursor, "assessments_exam"
                         )
                     }
-                    if "max_score" not in exam_cols:
+                    if "max_score" not in exam_cols or "draft_token" not in exam_cols:
                         needs_assessments_migrate = True
                 if not needs_assessments_migrate and "assessments_submission" in existing_tables:
                     sub_cols = {
@@ -116,13 +116,19 @@ def ensure_runtime_schema(*, force=False):
                             )
 
                 if not needs_assessments_migrate and "django_migrations" in existing_tables:
-                    cursor.execute(
-                        "SELECT 1 FROM django_migrations "
-                        "WHERE app = %s AND name = %s LIMIT 1",
-                        ["assessments", "0018_exam_fixed_max_score_thresholds"],
-                    )
-                    if cursor.fetchone() is None:
-                        needs_assessments_migrate = True
+                    for required_migration in (
+                        "0018_exam_fixed_max_score_thresholds",
+                        "0019_exam_draft_token",
+                        "0020_seed_two_new_test_exams",
+                    ):
+                        cursor.execute(
+                            "SELECT 1 FROM django_migrations "
+                            "WHERE app = %s AND name = %s LIMIT 1",
+                            ["assessments", required_migration],
+                        )
+                        if cursor.fetchone() is None:
+                            needs_assessments_migrate = True
+                            break
 
                 if needs_assessments_migrate:
                     call_command("migrate", "assessments", interactive=False, verbosity=0)

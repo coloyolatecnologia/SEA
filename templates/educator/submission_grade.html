@@ -1,5 +1,5 @@
 {% extends "portal/base_educator.html" %}
-{% load assessments_extras l10n %}
+{% load assessments_extras l10n static %}
 
 {% block title %}Calificar entrega | Portal Docente{% endblock %}
 {% block breadcrumb %}Calificar{% endblock %}
@@ -95,7 +95,7 @@
             {% endfor %}
         </div>
 
-        <aside class="lg:sticky lg:top-4 bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+        <aside class="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto grading-aside-scroll bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
             {% if submission.feedback %}
                 <div class="bg-neutral-50 border border-neutral-200 rounded-xl p-3 text-[11px] text-neutral-600"><span class="font-bold text-neutral-800">Nota previa:</span><p class="mt-1 whitespace-pre-line">{{ submission.feedback }}</p></div>
             {% endif %}
@@ -120,18 +120,118 @@
                     <p class="text-[11px] font-bold text-loyola">No se puede calificar una evaluación con 0 puntos totales o preguntas menores a 0,10 puntos.</p>
                 {% endif %}
             </form>
-            {% if gradable_submissions|length > 1 %}
-                <div class="border-t border-neutral-100 pt-3 space-y-2">
-                    <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">{% if submission.is_test %}Pruebas docentes de esta evaluación{% else %}Entregas de esta evaluación{% endif %}</p>
-                    <div class="max-h-48 overflow-y-auto space-y-1.5 p-1">
+            {% if gradable_submissions %}
+                <div id="grading-submissions-queue"
+                     data-grading-queue="true"
+                     data-exam-id="{{ exam.pk }}"
+                     data-initial-status="{{ queue_status|default:'all' }}"
+                     data-is-test-queue="{% if submission.is_test %}true{% else %}false{% endif %}"
+                     class="border-t border-neutral-200/75 pt-4 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">{% if submission.is_test %}Pruebas docentes de esta evaluación{% else %}Entregas de esta evaluación{% endif %}</p>
+                        <span id="grading-queue-visible-count" class="grading-queue-meta-count text-[10px] font-semibold text-neutral-500 bg-neutral-50 border border-neutral-200/80 px-2 py-0.5 rounded-full tabular-nums">
+                            {% if submission.is_test %}
+                                {{ gradable_total_count }} {% if gradable_total_count == 1 %}prueba{% else %}pruebas{% endif %}
+                            {% else %}
+                                {{ gradable_total_count }} {% if gradable_total_count == 1 %}entrega{% else %}entregas{% endif %}
+                            {% endif %}
+                        </span>
+                    </div>
+
+                    {% if not submission.is_test and gradable_exams_switcher|length > 1 %}
+                        <div>
+                            <label for="grading-exam-switcher" class="sr-only">Cambiar evaluación</label>
+                            <select id="grading-exam-switcher"
+                                    data-grading-exam-switcher="true"
+                                    class="grading-queue-control w-full text-[11px] font-medium border border-neutral-200/90 rounded-xl px-3 py-2 bg-neutral-50/75 text-neutral-700 hover:border-neutral-300 focus:bg-white focus:border-neutral-400 focus:outline-none transition-colors">
+                                {% for sw_exam in gradable_exams_switcher %}
+                                    <option value="{{ sw_exam.grade_url }}" {% if sw_exam.is_current %}selected{% endif %}>
+                                        {{ sw_exam.title }}{% if sw_exam.grade %} · {{ sw_exam.grade }}{% if sw_exam.section %} {{ sw_exam.section }}{% endif %}{% endif %} ({{ sw_exam.total_count }})
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    {% endif %}
+
+                    <div class="grading-queue-filter-track grid grid-cols-3 gap-1 bg-neutral-100/75 border border-neutral-200/75 rounded-xl p-1" role="tablist" aria-label="Filtrar entregas por estado" data-grading-status-filters="true">
+                        <button type="button"
+                                role="tab"
+                                aria-selected="{% if queue_status == 'all' or not queue_status %}true{% else %}false{% endif %}"
+                                data-queue-filter="all"
+                                class="grading-queue-filter-btn {% if queue_status == 'all' or not queue_status %}is-selected{% endif %} text-[10px] font-semibold px-1.5 py-1.5 rounded-lg border transition-all inline-flex items-center justify-center gap-1 min-w-0">
+                            <span class="truncate">Todos</span>
+                            <span class="grading-queue-filter-count text-[10px] tabular-nums">{{ gradable_total_count }}</span>
+                        </button>
+                        <button type="button"
+                                role="tab"
+                                aria-selected="{% if queue_status == 'pending' %}true{% else %}false{% endif %}"
+                                data-queue-filter="pending"
+                                class="grading-queue-filter-btn {% if queue_status == 'pending' %}is-selected{% endif %} text-[10px] font-semibold px-1.5 py-1.5 rounded-lg border transition-all inline-flex items-center justify-center gap-1 min-w-0">
+                            <span class="truncate">Pendientes</span>
+                            <span class="grading-queue-filter-count text-[10px] tabular-nums">{{ gradable_pending_count }}</span>
+                        </button>
+                        <button type="button"
+                                role="tab"
+                                aria-selected="{% if queue_status == 'graded' %}true{% else %}false{% endif %}"
+                                data-queue-filter="graded"
+                                class="grading-queue-filter-btn {% if queue_status == 'graded' %}is-selected{% endif %} text-[10px] font-semibold px-1.5 py-1.5 rounded-lg border transition-all inline-flex items-center justify-center gap-1 min-w-0">
+                            <span class="truncate">Calificados</span>
+                            <span class="grading-queue-filter-count text-[10px] tabular-nums">{{ gradable_graded_count }}</span>
+                        </button>
+                    </div>
+
+                    <div class="relative">
+                        <i class="fa-solid fa-magnifying-glass text-[10px] text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
+                        <input type="text"
+                               id="grading-queue-search"
+                               data-grading-queue-search="true"
+                               value="{{ queue_query }}"
+                               autocomplete="off"
+                               placeholder="{% if submission.is_test %}Buscar prueba...{% else %}Buscar estudiante o cédula...{% endif %}"
+                               aria-label="Buscar entrega"
+                               class="grading-queue-control w-full text-[11px] border border-neutral-200/90 rounded-xl pl-8 pr-7 py-2 bg-neutral-50/75 text-neutral-800 placeholder:text-neutral-400 hover:border-neutral-300 focus:bg-white focus:border-neutral-400 focus:outline-none transition-colors">
+                        <button type="button"
+                                id="grading-queue-search-clear"
+                                class="{% if not queue_query %}hidden {% endif %}absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 text-xs leading-none p-0.5 transition-colors"
+                                title="Limpiar búsqueda"
+                                aria-label="Limpiar búsqueda">&times;</button>
+                    </div>
+
+                    <div id="grading-queue-list" data-grading-queue-list="true" data-grading-queue-scroll="true" class="grading-queue-scroll overflow-y-auto space-y-1.5 pr-1.5">
                         {% for item in gradable_submissions %}
-                            <a href="{% url 'assessments:submission_grade' exam.pk item.pk %}" {% if item.pk == submission.pk %}data-selected-student="true" aria-current="page"{% endif %} class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-[11px] transition-all {% if item.pk == submission.pk %}grading-row-selected border-2 border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/75 font-black text-neutral-900{% else %}border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700{% endif %}">
-                                <span class="truncate">{{ item.participant_name }}</span>
-                                <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums {% if item.status == 'graded' %}loyola-success-pill bg-[#14532d] text-white border border-[#0f3f22]{% else %}bg-loyola text-white{% endif %}">
-                                    {% if item.status == 'graded' %}{{ item.final_score_es|default:"0,00" }}{% else %}Pendiente{% endif %}
-                                </span>
+                            <a href="{% url 'assessments:submission_grade' exam.pk item.pk %}"
+                               data-base-href="{% url 'assessments:submission_grade' exam.pk item.pk %}"
+                               data-queue-item="true"
+                               data-exam-id="{{ exam.pk }}"
+                               data-submission-id="{{ item.pk }}"
+                               data-status="{{ item.status_filter_key }}"
+                               data-search="{{ item.search_blob }}"
+                               {% if item.pk == submission.pk %}data-selected-student="true" aria-current="page"{% endif %}
+                               class="grading-queue-card {% if item.pk == submission.pk %}is-active{% endif %} flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-[11px] transition-all">
+                                <div class="min-w-0 flex-1">
+                                    <span class="block truncate {% if item.pk == submission.pk %}font-bold text-neutral-900{% else %}font-semibold text-neutral-800{% endif %}">{{ item.participant_name }}</span>
+                                    <span class="block text-[10px] text-neutral-500 truncate tabular-nums mt-0.5">
+                                        {% if item.student_id_display %}C.I. {{ item.student_id_display }} · {% endif %}{{ item.status_badge_label }}
+                                    </span>
+                                </div>
+                                {% if item.status == 'graded' %}
+                                    <span class="grading-queue-badge grading-queue-badge-graded shrink-0 inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-0.5 rounded-full tabular-nums" title="Calificada">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-600/80 shrink-0" aria-hidden="true"></span>
+                                        {{ item.final_score_es|default:"0,00" }} / {{ item.max_score_es }}
+                                    </span>
+                                {% else %}
+                                    <span class="grading-queue-badge grading-queue-badge-pending shrink-0 inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-0.5 rounded-full">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-loyola/75 shrink-0" aria-hidden="true"></span>
+                                        Pendiente
+                                    </span>
+                                {% endif %}
                             </a>
                         {% endfor %}
+                    </div>
+
+                    <div id="grading-queue-empty" class="hidden rounded-xl border border-dashed border-neutral-200/90 bg-neutral-50/75 px-3 py-3 text-center space-y-1.5">
+                        <p class="text-[11px] font-medium text-neutral-500">No hay entregas que coincidan con este filtro.</p>
+                        <button type="button" id="grading-queue-reset-btn" class="text-[10px] font-semibold text-loyola hover:underline">Ver todas las entregas</button>
                     </div>
                 </div>
             {% endif %}
@@ -496,4 +596,5 @@
     }
 })();
 </script>
+<script src="{% static 'js/grading_queue.js' %}?v=20261216f" defer></script>
 {% endblock %}

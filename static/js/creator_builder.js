@@ -150,6 +150,7 @@
         simulationSubmitted: null,
         editingExamId: null,
         loadedExistingExamId: null,
+        draftToken: "",
         editingLinkToken: "",
         editingOriginalDate: "",
         tempTitle: "",
@@ -157,6 +158,7 @@
         autosaveTimer: null,
         feedbackTimer: null,
         autosaving: false,
+        inFlightAutosavePromise: null,
         savingExplicit: false,
         dirty: false,
         hasUserModifiedSinceLoad: false,
@@ -166,6 +168,7 @@
         leaveModalOpen: false,
         leaveModalBusy: false,
         pendingLeaveAction: null,
+        lastServerSavedSig: "",
         lastUnloadSaveAt: 0,
         lastUnloadSaveSig: "",
         activeUploads: 0,
@@ -825,13 +828,23 @@
                 if (editExamData && editExamData.id) {
                     editExamId = editExamData.id;
                     const localEditSnap = readRecoverySnapshot();
-                    if (
+                    const snapMatchesEdit = Boolean(
                         localEditSnap &&
-                        localEditSnap.editingExamId &&
-                        String(localEditSnap.editingExamId) === String(editExamData.id) &&
-                        hasMeaningfulDraftContent(localEditSnap.payload)
+                        localEditSnap.payload &&
+                        (
+                            (localEditSnap.editingExamId && String(localEditSnap.editingExamId) === String(editExamData.id)) ||
+                            (editExamData.draft_token && localEditSnap.draftToken && String(localEditSnap.draftToken) === String(editExamData.draft_token))
+                        )
+                    );
+                    if (
+                        snapMatchesEdit &&
+                        localEditSnap.synced !== true &&
+                        (localEditSnap.editingExamId || hasMeaningfulDraftContent(localEditSnap.payload))
                     ) {
-                        restoreFromParsedSnapshot(localEditSnap);
+                        restoreFromParsedSnapshot(Object.assign({}, localEditSnap, {
+                            editingExamId: editExamData.id,
+                            draftToken: editExamData.draft_token || localEditSnap.draftToken || generateDraftToken(),
+                        }));
                     } else {
                         loadExamIntoCreator(editExamData);
                     }
@@ -845,6 +858,7 @@
             const recovered = tryRestoreRecoverySnapshot();
             if (!recovered) {
                 state.suppressDirty = true;
+                state.draftToken = generateDraftToken();
                 syncThresholdSelectorUI(DEFAULT_MAX_SCORE);
                 addSection("simple", false);
                 rebalanceAllToExamMax();
@@ -875,6 +889,13 @@
         window.creatorArmHistoryGuard = armCreatorHistoryGuard;
         window.creatorSetMaxScoreThreshold = setExamMaxScoreThreshold;
         window.creatorRebalancePoints = rebalanceAllToExamMax;
+        window.creatorGetEditingExamId = function () {
+            return state.editingExamId || null;
+        };
+        window.creatorGetDraftToken = function () {
+            return ensureDraftToken();
+        };
+        window.creatorCancelPendingSavesForExam = cancelPendingSavesForExam;
     }
 
     function getLocalTodayIso() {
@@ -905,6 +926,84 @@
     function recoveryStorageKey() {
         const userKey = (root && root.dataset.userKey) || "anon";
         return "loyolaCreatorRecoveryDraft:" + userKey;
+    }
+
+    function generateDraftToken() {
+        try {
+            if (window.crypto && typeof window.crypto.randomUUID === "function") {
+                return "dt_" + window.crypto.randomUUID().replace(/-/g, "");
+            }
+        } catch (_) {}
+        const randPart = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+        return ("dt_" + Date.now().toString(36) + "_" + randPart).slice(0, 48);
+    }
+
+    function ensureDraftToken() {
+        if (!state.draftToken) {
+            state.draftToken = generateDraftToken();
+        }
+        return state.draftToken;
+    }
+
+    function getDashboardBasePath() {
+        const initEl = document.getElementById("portal-init-data");
+        return (initEl && initEl.getAttribute("data-dashboard-url")) || "/educator/";
+    }
+
+    function getCurrentCreatorHref(explicitExamId) {
+        const draftId = explicitExamId !== undefined ? explicitExamId : state.editingExamId;
+        const editPathMatch = String(window.location.pathname || "").match(/^\/educator\/exams\/(\d+)\/edit\/?$/);
+        if (editPathMatch && (!draftId || String(editPathMatch[1]) === String(draftId))) {
+            return window.location.pathname;
+        }
+        const base = getDashboardBasePath();
+        return draftId
+            ? (base + "?view=creator&edit=" + encodeURIComponent(String(draftId)))
+            : (base + "?view=creator");
+    }
+
+    function syncCreatorUrlWithDraftId(examId) {
+        const draftId = examId || state.editingExamId;
+        if (!draftId) return;
+        const onEditPath = /^\/educator\/exams\/\d+\/edit\/?$/.test(String(window.location.pathname || ""));
+        if (!isCreatorViewVisible() && !onEditPath) return;
+        if (!window.history || typeof window.history.replaceState !== "function") return;
+        try {
+            const targetHref = getCurrentCreatorHref(draftId);
+            const currentPathAndSearch = window.location.pathname + window.location.search;
+            if (currentPathAndSearch !== targetHref) {
+                const nextState = (window.history.state && typeof window.history.state === "object")
+                    ? Object.assign({}, window.history.state, { educatorView: "creator", editingExamId: draftId })
+                    : { educatorView: "creator", editingExamId: draftId };
+                window.history.replaceState(nextState, "", targetHref);
+                if (typeof window.portalPushNavUrl === "function") {
+                    window.portalPushNavUrl(targetHref, true);
+                }
+            }
+        } catch (_) {
+            /* history API may be restricted */
+        }
+    }
+
+    function computeDraftPayloadSignature(payload) {
+        if (!payload || typeof payload !== "object") return "";
+        try {
+            const stable = {
+                exam_id: payload.exam_id || null,
+                title: String(payload.title || "").trim(),
+                subject: String(payload.subject || "").trim(),
+                grade: String(payload.grade || "").trim(),
+                section: String(payload.section || "").trim(),
+                date: String(payload.date || "").trim(),
+                duration: Number(payload.duration) || 45,
+                max_score: Number(payload.max_score) || DEFAULT_MAX_SCORE,
+                allow_late: Boolean(payload.allow_late),
+                sections: Array.isArray(payload.sections) ? payload.sections : [],
+            };
+            return JSON.stringify(stable);
+        } catch (_) {
+            return "";
+        }
     }
 
     function setAutosaveStatus(text, tone) {
@@ -961,7 +1060,11 @@
 
     function hasRecoverySnapshot() {
         const parsed = readRecoverySnapshot();
-        return Boolean(parsed && parsed.payload && hasMeaningfulDraftContent(parsed.payload));
+        return Boolean(
+            parsed &&
+            parsed.payload &&
+            (parsed.editingExamId || hasMeaningfulDraftContent(parsed.payload))
+        );
     }
 
     function ensureTempTitleOnPayload(payload, assignTempTitle) {
@@ -1002,14 +1105,19 @@
     function writeRecoverySnapshot(options) {
         if (!root || state.suppressDirty || state.savingExplicit) return null;
         const assignTempTitle = Boolean(options && options.assignTempTitle);
-        const allowEmpty = Boolean(options && options.allowEmpty);
+        const allowEmpty = Boolean(options && options.allowEmpty) || Boolean(state.editingExamId);
+        const isSynced = Boolean(options && options.synced);
         try {
             const payload = collectPayload({ keepEmptySections: true });
             if (!allowEmpty && !hasMeaningfulDraftContent(payload)) return null;
             ensureTempTitleOnPayload(payload, assignTempTitle);
+            const token = ensureDraftToken();
+            payload.draft_token = token;
             const snapshot = {
                 payload: payload,
                 editingExamId: state.editingExamId || null,
+                draftToken: token,
+                synced: isSynced,
                 savedAt: Date.now(),
             };
             window.localStorage.setItem(recoveryStorageKey(), JSON.stringify(snapshot));
@@ -1020,8 +1128,11 @@
         }
     }
 
-    function clearRecoverySnapshot() {
+    function clearRecoverySnapshot(options) {
         state.tempTitle = "";
+        if (options && options.resetToken) {
+            state.draftToken = "";
+        }
         try {
             window.localStorage.removeItem(recoveryStorageKey());
         } catch (_) {
@@ -1030,17 +1141,24 @@
     }
 
     function restoreFromParsedSnapshot(parsed) {
-        if (!parsed || !parsed.payload || !hasMeaningfulDraftContent(parsed.payload)) {
+        if (
+            !parsed ||
+            !parsed.payload ||
+            (!parsed.editingExamId && !parsed.draftToken && !hasMeaningfulDraftContent(parsed.payload))
+        ) {
             return false;
         }
         const p = parsed.payload;
         const activeToday = getActiveTodayIso();
         const restoredTitle = String(p.title || "").trim();
+        const restoredToken = String(parsed.draftToken || p.draft_token || "").trim() || generateDraftToken();
+        state.draftToken = restoredToken;
         if (restoredTitle && isTemporaryDraftTitle(restoredTitle)) {
             state.tempTitle = restoredTitle;
         }
         loadExamIntoCreator({
             id: parsed.editingExamId || null,
+            draft_token: restoredToken,
             title: restoredTitle,
             subject: p.subject || "",
             grade: p.grade || "",
@@ -1050,11 +1168,14 @@
             max_score: p.max_score || DEFAULT_MAX_SCORE,
             allow_late: Boolean(p.allow_late),
             sections: Array.isArray(p.sections) ? p.sections : [],
+            _fromLocalSnapshot: true,
         });
         if (!parsed.editingExamId) {
             const heading = document.getElementById("creator-page-heading");
             if (heading) heading.textContent = "Creador de Exámenes";
             state.loadedExistingExamId = null;
+        } else {
+            syncCreatorUrlWithDraftId(parsed.editingExamId);
         }
         setAutosaveStatus("Borrador recuperado", "saved");
         showFeedback(
@@ -1063,10 +1184,18 @@
                 : "Se recuperó tu borrador guardado automáticamente para continuar donde quedaste.",
             "info"
         );
-        state.dirty = true;
-        state.hasUserModifiedSinceLoad = true;
-        armCreatorHistoryGuard();
-        scheduleAutosave(600);
+        if (parsed.synced === true && parsed.editingExamId) {
+            state.dirty = false;
+            state.hasUserModifiedSinceLoad = false;
+            state.lastServerSavedSig = computeDraftPayloadSignature(collectPayload({ keepEmptySections: true }));
+        } else {
+            state.dirty = true;
+            state.hasUserModifiedSinceLoad = true;
+            armCreatorHistoryGuard();
+            if (isCreatorViewVisible()) {
+                scheduleAutosave(600);
+            }
+        }
         return true;
     }
 
@@ -1105,9 +1234,21 @@
 
     async function autosaveDraft(useKeepalive, opts) {
         const forceSave = Boolean(opts && opts.force);
-        const allowWhenEmpty = Boolean(opts && opts.allowEmpty);
+        const allowWhenEmpty = Boolean(opts && opts.allowEmpty) || Boolean(state.editingExamId);
         if (!root || state.savingExplicit) return { ok: false };
-        if (!useKeepalive && state.autosaving && !forceSave) return { ok: false };
+
+        if (!useKeepalive && state.inFlightAutosavePromise) {
+            if (!forceSave) {
+                return state.inFlightAutosavePromise;
+            }
+            try {
+                await state.inFlightAutosavePromise;
+            } catch (_) {
+                /* continue with forced save using latest state */
+            }
+            if (!root || state.savingExplicit) return { ok: false };
+        }
+
         if (!state.dirty && !forceSave) return { ok: false };
         const payload = collectPayload({ keepEmptySections: true });
         if (!allowWhenEmpty && !hasMeaningfulDraftContent(payload)) return { ok: false };
@@ -1117,7 +1258,39 @@
             payload.is_temp_title = isTemporaryDraftTitle(opts.forceTitle);
         }
         payload.use_unnamed_title = true;
-        writeRecoverySnapshot({ assignTempTitle: true });
+        payload.draft_token = ensureDraftToken();
+        if (state.editingExamId) {
+            payload.exam_id = state.editingExamId;
+        }
+        const payloadSig = computeDraftPayloadSignature(payload);
+
+        if (
+            !useKeepalive &&
+            state.editingExamId &&
+            !state.dirty &&
+            state.lastServerSavedSig &&
+            state.lastServerSavedSig === payloadSig
+        ) {
+            if (!opts || !opts.skipRecoveryWrite) {
+                writeRecoverySnapshot({
+                    assignTempTitle: Boolean(payload.is_temp_title),
+                    allowEmpty: true,
+                    synced: true,
+                });
+            }
+            return {
+                ok: true,
+                exam_id: state.editingExamId,
+                draft_token: state.draftToken,
+                title: payload.title,
+                is_temp_title: Boolean(payload.is_temp_title),
+                alreadySynced: true,
+            };
+        }
+
+        if (!opts || !opts.skipRecoveryWrite) {
+            writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: allowWhenEmpty, synced: false });
+        }
 
         const csrfToken = getCsrfToken();
         if (!csrfToken) return { ok: false };
@@ -1131,44 +1304,81 @@
             return { ok: false, offline: true, title: payload.title };
         }
 
-        state.autosaving = true;
-        setAutosaveStatus("Guardando borrador...", "neutral");
-        try {
-            const response = await fetch(root.dataset.saveUrl, {
-                method: "POST",
-                credentials: "same-origin",
-                keepalive: Boolean(useKeepalive),
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRFToken": csrfToken,
-                },
-                body: JSON.stringify(payload),
-            });
-            const result = await response.json().catch(function () { return null; });
-            if (response.ok && result && result.ok && result.exam_id) {
-                state.editingExamId = result.exam_id;
-                state.dirty = false;
-                if (result.link_token) {
-                    state.editingLinkToken = result.link_token;
+        const runRequest = async function () {
+            state.autosaving = true;
+            setAutosaveStatus("Guardando borrador...", "neutral");
+            try {
+                const response = await fetch(root.dataset.saveUrl, {
+                    method: "POST",
+                    credentials: "same-origin",
+                    keepalive: Boolean(useKeepalive),
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": csrfToken,
+                    },
+                    body: JSON.stringify(payload),
+                });
+                const result = await response.json().catch(function () { return null; });
+                if (response.ok && result && result.ok && result.exam_id) {
+                    state.editingExamId = result.exam_id;
+                    state.loadedExistingExamId = result.exam_id;
+                    if (result.draft_token) {
+                        state.draftToken = result.draft_token;
+                    }
+                    state.dirty = false;
+                    if (result.link_token) {
+                        state.editingLinkToken = result.link_token;
+                    }
+                    if (result.is_temp_title && result.title) {
+                        state.tempTitle = result.title;
+                    }
+                    const syncedPayload = Object.assign({}, payload, { exam_id: result.exam_id });
+                    state.lastServerSavedSig = computeDraftPayloadSignature(syncedPayload);
+                    syncCreatorUrlWithDraftId(result.exam_id);
+                    if (!opts || !opts.skipRecoveryWrite) {
+                        writeRecoverySnapshot({
+                            assignTempTitle: Boolean(result.is_temp_title),
+                            allowEmpty: true,
+                            synced: true,
+                        });
+                    }
+                    const nowStr = new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+                    setAutosaveStatus("Borrador guardado · " + nowStr, "saved");
+                    return result;
                 }
-                if (result.is_temp_title && result.title) {
-                    state.tempTitle = result.title;
+                if (response.status === 404 && (state.editingExamId || state.draftToken)) {
+                    state.editingExamId = null;
+                    state.loadedExistingExamId = null;
+                    state.lastServerSavedSig = "";
+                    state.dirty = false;
+                    state.hasUserModifiedSinceLoad = false;
+                    clearRecoverySnapshot({ resetToken: true });
+                    state.draftToken = generateDraftToken();
+                    setAutosaveStatus("Autoguardado activo", "neutral");
+                    return { ok: false, notFound: true, error: (result && result.error) || "" };
                 }
-                if (!opts || !opts.skipRecoveryWrite) {
-                    writeRecoverySnapshot({ assignTempTitle: Boolean(result.is_temp_title) });
-                }
-                const nowStr = new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
-                setAutosaveStatus("Borrador guardado · " + nowStr, "saved");
-                return result;
+                setAutosaveStatus("Resguardado localmente", "neutral");
+                return { ok: false, error: (result && result.error) || "" };
+            } catch (_) {
+                writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: allowWhenEmpty, synced: false });
+                setAutosaveStatus("Sin red · Resguardado local", "error");
+                return { ok: false, offline: true, title: payload.title };
+            } finally {
+                state.autosaving = false;
             }
-            setAutosaveStatus("Resguardado localmente", "neutral");
-            return { ok: false, error: (result && result.error) || "" };
-        } catch (_) {
-            writeRecoverySnapshot({ assignTempTitle: true });
-            setAutosaveStatus("Sin red · Resguardado local", "error");
-            return { ok: false, offline: true, title: payload.title };
+        };
+
+        if (useKeepalive) {
+            return runRequest();
+        }
+        const promise = runRequest();
+        state.inFlightAutosavePromise = promise;
+        try {
+            return await promise;
         } finally {
-            state.autosaving = false;
+            if (state.inFlightAutosavePromise === promise) {
+                state.inFlightAutosavePromise = null;
+            }
         }
     }
 
@@ -1346,12 +1556,19 @@
         });
 
         if (isReload) {
-            writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: true });
+            if (saveResult && saveResult.ok && saveResult.exam_id) {
+                syncCreatorUrlWithDraftId(saveResult.exam_id);
+            }
+            writeRecoverySnapshot({
+                assignTempTitle: true,
+                allowEmpty: true,
+                synced: Boolean(saveResult && saveResult.ok),
+            });
         } else {
             if (saveResult && saveResult.ok) {
                 clearRecoverySnapshot();
             } else {
-                writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: true });
+                writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: true, synced: false });
             }
             state.dirty = false;
             state.hasUserModifiedSinceLoad = false;
@@ -1455,9 +1672,9 @@
             return false;
         }
         try {
-            const creatorHref = window.location.pathname + "?view=creator";
+            const creatorHref = getCurrentCreatorHref();
             window.history.pushState(
-                { educatorView: "creator", creatorGuardSentinel: true },
+                { educatorView: "creator", creatorGuardSentinel: true, editingExamId: state.editingExamId || null },
                 "",
                 creatorHref
             );
@@ -1493,10 +1710,33 @@
         return true;
     }
 
+    function cancelPendingSavesForExam(deletedExamId) {
+        window.clearTimeout(state.autosaveTimer);
+        state.allowLeaveBypass = true;
+        const targetId = deletedExamId !== undefined && deletedExamId !== null ? String(deletedExamId).trim() : "";
+        const matchesCurrent = !targetId || (state.editingExamId && String(state.editingExamId) === targetId);
+        if (matchesCurrent) {
+            state.editingExamId = null;
+            state.loadedExistingExamId = null;
+            state.dirty = false;
+            state.hasUserModifiedSinceLoad = false;
+            state.lastServerSavedSig = "";
+            state.historyGuardArmed = false;
+        }
+        const snap = readRecoverySnapshot();
+        if (snap && (!targetId || (snap.editingExamId && String(snap.editingExamId) === targetId))) {
+            clearRecoverySnapshot({ resetToken: matchesCurrent });
+        }
+    }
+
     function persistEmergencyDraftOnUnload(opts) {
+        if (!isCreatorViewVisible()) {
+            return false;
+        }
         const recordNotice = Boolean(opts && opts.recordNotice);
         const activeProgress = hasActiveExamCreationProgress();
-        const snap = writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: activeProgress });
+        const allowEmpty = Boolean(activeProgress || state.editingExamId);
+        const snap = writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: allowEmpty, synced: false });
         if (recordNotice && activeProgress && resolveCurrentDraftDisplayTitle().isUntitled) {
             recordUnnamedDraftNotice("reload", state.editingExamId || null);
         }
@@ -1504,13 +1744,12 @@
             return activeProgress;
         }
         const now = Date.now();
-        let sig = "";
-        try {
-            sig = JSON.stringify(snap.payload || {});
-        } catch (_) {
-            sig = String(now);
+        const sig = computeDraftPayloadSignature(snap.payload || {});
+        if (state.editingExamId && !state.dirty && state.lastServerSavedSig && state.lastServerSavedSig === sig) {
+            writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: allowEmpty, synced: true });
+            return activeProgress;
         }
-        if (now - state.lastUnloadSaveAt < 1500 && state.lastUnloadSaveSig === sig) {
+        if (now - state.lastUnloadSaveAt < 10000 && state.lastUnloadSaveSig === sig) {
             return activeProgress;
         }
         state.lastUnloadSaveAt = now;
@@ -1518,8 +1757,9 @@
         const titleInfo = resolveCurrentDraftDisplayTitle();
         autosaveDraft(true, {
             force: true,
-            allowEmpty: activeProgress,
+            allowEmpty: allowEmpty,
             forceTitle: titleInfo.isUntitled ? UNNAMED_DRAFT_TITLE : titleInfo.label,
+            skipRecoveryWrite: true,
         });
         return activeProgress;
     }
@@ -1527,11 +1767,11 @@
     function bindPersistenceLifecycle() {
         window.addEventListener("offline", function () {
             const activeProgress = hasActiveExamCreationProgress();
-            writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: activeProgress });
+            writeRecoverySnapshot({ assignTempTitle: true, allowEmpty: activeProgress, synced: false });
             setAutosaveStatus("Sin conexión · Guardado local", "error");
         });
         window.addEventListener("online", function () {
-            if (state.dirty || hasRecoverySnapshot()) {
+            if (isCreatorViewVisible() && (state.dirty || hasRecoverySnapshot())) {
                 setAutosaveStatus("Reconectado · Sincronizando...", "neutral");
                 autosaveDraft(false, { force: true });
             }
@@ -1715,6 +1955,8 @@
         const sectionSelect = document.getElementById("creator-section");
         const sectionsChipsEl = document.getElementById("creator-sections-chips");
         const sectionsDataEl = document.getElementById("creator-sections-by-grade");
+        const ALL_SECTIONS_VALUE = STANDARD_SECTIONS.join(",");
+        const ALL_SECTIONS_LABEL = STANDARD_SECTIONS.join(", ");
         let sectionsByGrade = {};
         if (sectionsDataEl) {
             try {
@@ -1726,19 +1968,19 @@
 
         function isTodasToken(val) {
             const lc = String(val || "").trim().toLowerCase();
-            return lc === "todas" || lc === "all" || lc === "todas las secciones";
+            return (
+                lc === "todas" ||
+                lc === "all" ||
+                lc === "todas las secciones" ||
+                lc === "todas (a, b, c)" ||
+                lc === "a, b y c"
+            );
         }
 
         function getAvailableSectionsForGrade(grade) {
             const g = String(grade || "").trim();
             if (!g) return [];
-            const raw = Array.isArray(sectionsByGrade[g]) ? sectionsByGrade[g] : [];
-            const merged = STANDARD_SECTIONS.slice();
-            raw.forEach(function (sec) {
-                const s = String(sec || "").trim();
-                if (s && !isTodasToken(s) && merged.indexOf(s) < 0) merged.push(s);
-            });
-            return merged;
+            return STANDARD_SECTIONS.slice();
         }
 
         function expandSectionsInput(rawValue, grade) {
@@ -1779,13 +2021,14 @@
         function renderSelectedSectionChips(sectionList) {
             if (!sectionsChipsEl) return;
             sectionsChipsEl.innerHTML = "";
-            if (!sectionList || sectionList.length <= 1) {
+            const normalized = Array.isArray(sectionList) ? sectionList : [];
+            if (normalized.length <= 1 || normalized.join(",") === ALL_SECTIONS_VALUE) {
                 sectionsChipsEl.classList.add("hidden");
-                sectionsChipsEl.dataset.selectedSections = (sectionList || []).join(",");
+                sectionsChipsEl.dataset.selectedSections = normalized.join(",");
                 return;
             }
             sectionsChipsEl.classList.remove("hidden");
-            sectionsChipsEl.dataset.selectedSections = sectionList.join(",");
+            sectionsChipsEl.dataset.selectedSections = normalized.join(",");
             const label = document.createElement("span");
             label.className = "text-[10px] font-bold text-neutral-500 uppercase tracking-wider mr-0.5";
             label.textContent = "Secciones:";
@@ -1907,12 +2150,22 @@
                     trigger.classList.toggle("is-placeholder", !selectedValue);
 
                     menu.innerHTML = "";
+                    const seenValues = new Set();
                     const selectable = options.filter(function (opt) {
                         const val = String(opt.value || "").trim();
                         if (!val || opt.hidden || opt.disabled) return false;
-                        if (kind === "section" && (isTodasToken(val) || isTodasToken(opt.textContent))) {
-                            return false;
+                        if (opt.getAttribute("data-expanded-sections") === "1") return false;
+                        if (kind === "section") {
+                            const isAllStandardOption = val === ALL_SECTIONS_VALUE;
+                            if (!isAllStandardOption && (isTodasToken(val) || isTodasToken(opt.textContent))) {
+                                return false;
+                            }
+                            if (!isAllStandardOption && STANDARD_SECTIONS.indexOf(val) < 0) {
+                                return false;
+                            }
                         }
+                        if (seenValues.has(val)) return false;
+                        seenValues.add(val);
                         return true;
                     });
 
@@ -1931,9 +2184,15 @@
 
                         const btn = document.createElement("button");
                         btn.type = "button";
-                        btn.className = "creator-dropdown-option" + (isSelected ? " is-selected" : "");
+                        const isAllSectionsOpt = kind === "section" && optVal === ALL_SECTIONS_VALUE;
+                        btn.className = "creator-dropdown-option" +
+                            (isAllSectionsOpt ? " creator-dropdown-option-all" : "") +
+                            (isSelected ? " is-selected" : "");
                         btn.setAttribute("role", "option");
                         btn.setAttribute("data-option-value", optVal);
+                        if (isAllSectionsOpt) {
+                            btn.setAttribute("data-all-sections-option", "1");
+                        }
                         btn.setAttribute("aria-selected", isSelected ? "true" : "false");
 
                         const textSpan = document.createElement("span");
@@ -2077,13 +2336,25 @@
                 const exists = Array.prototype.some.call(sectionSelect.options, function (opt) {
                     return opt.value === single;
                 });
-                if (!exists && !isTodasToken(single)) {
+                if (!exists && STANDARD_SECTIONS.indexOf(single) >= 0) {
                     const extraOpt = document.createElement("option");
                     extraOpt.value = single;
                     extraOpt.textContent = single;
                     sectionSelect.appendChild(extraOpt);
                 }
-                sectionSelect.value = single;
+                sectionSelect.value = STANDARD_SECTIONS.indexOf(single) >= 0 ? single : "";
+            } else if (expanded.join(",") === ALL_SECTIONS_VALUE) {
+                const hasAllOption = Array.prototype.some.call(sectionSelect.options, function (opt) {
+                    return opt.value === ALL_SECTIONS_VALUE && opt.getAttribute("data-expanded-sections") !== "1";
+                });
+                if (!hasAllOption) {
+                    const allOpt = document.createElement("option");
+                    allOpt.value = ALL_SECTIONS_VALUE;
+                    allOpt.textContent = ALL_SECTIONS_LABEL;
+                    allOpt.setAttribute("data-all-sections-option", "1");
+                    sectionSelect.appendChild(allOpt);
+                }
+                sectionSelect.value = ALL_SECTIONS_VALUE;
             } else {
                 const canonical = expanded.join(",");
                 const display = expanded.join(", ");
@@ -2135,6 +2406,13 @@
                 opt.textContent = sec;
                 sectionSelect.appendChild(opt);
             });
+            if (allowed.length >= STANDARD_SECTIONS.length) {
+                const allOpt = document.createElement("option");
+                allOpt.value = ALL_SECTIONS_VALUE;
+                allOpt.textContent = ALL_SECTIONS_LABEL;
+                allOpt.setAttribute("data-all-sections-option", "1");
+                sectionSelect.appendChild(allOpt);
+            }
             const prevExpanded = expandSectionsInput(previousSection, selectedGrade).filter(function (s) {
                 return allowed.indexOf(s) >= 0;
             });
@@ -2189,6 +2467,7 @@
         state.suppressDirty = true;
         state.editingExamId = null;
         state.loadedExistingExamId = null;
+        state.draftToken = generateDraftToken();
         state.editingLinkToken = "";
         state.editingOriginalDate = "";
         state.tempTitle = "";
@@ -2196,6 +2475,9 @@
         state.hasUserModifiedSinceLoad = false;
         state.allowLeaveBypass = false;
         state.historyGuardArmed = false;
+        state.lastServerSavedSig = "";
+        state.lastUnloadSaveAt = 0;
+        state.lastUnloadSaveSig = "";
         window.clearTimeout(state.autosaveTimer);
         clearFeedbackBanner();
         const heading = document.getElementById("creator-page-heading");
@@ -2236,10 +2518,15 @@
         state.suppressDirty = true;
         state.editingExamId = examData.id || null;
         state.loadedExistingExamId = examData.id || null;
+        state.draftToken = String(examData.draft_token || "").trim() ||
+            (examData.id ? (state.draftToken || generateDraftToken()) : generateDraftToken());
+        state.tempTitle = isTemporaryDraftTitle(examData.title) ? String(examData.title || "").trim() : "";
         state.hasUserModifiedSinceLoad = false;
         state.dirty = false;
         state.allowLeaveBypass = false;
         state.editingOriginalDate = examData.date || "";
+        state.lastUnloadSaveAt = 0;
+        state.lastUnloadSaveSig = "";
 
         const heading = document.getElementById("creator-page-heading");
         const subtitle = document.getElementById("creator-page-subtitle");
@@ -2397,6 +2684,21 @@
         state.suppressDirty = false;
         updateTotals();
         syncStudentMeta();
+        if (examData.id && !examData._fromLocalSnapshot) {
+            const existingSnap = readRecoverySnapshot();
+            if (
+                existingSnap &&
+                (
+                    existingSnap.synced === true ||
+                    (existingSnap.editingExamId && String(existingSnap.editingExamId) !== String(examData.id)) ||
+                    (!existingSnap.editingExamId && (!existingSnap.draftToken || existingSnap.draftToken !== state.draftToken))
+                )
+            ) {
+                clearRecoverySnapshot();
+            }
+            state.lastServerSavedSig = computeDraftPayloadSignature(collectPayload({ keepEmptySections: true }));
+            syncCreatorUrlWithDraftId(examData.id);
+        }
     }
 
     function handlePointerDown(event) {
@@ -4832,6 +5134,7 @@
             max_score: Number.isNaN(parsedMaxScore) ? DEFAULT_MAX_SCORE : roundHalfUp2(parsedMaxScore),
             allow_late: false,
             sections: sections,
+            draft_token: ensureDraftToken(),
         };
         if (state.editingExamId) {
             payload.exam_id = state.editingExamId;
@@ -5011,6 +5314,17 @@
     }
 
     async function saveExam(publish, trigger) {
+        if (state.savingExplicit) {
+            return;
+        }
+        window.clearTimeout(state.autosaveTimer);
+        if (state.inFlightAutosavePromise) {
+            try {
+                await state.inFlightAutosavePromise;
+            } catch (_) {
+                /* proceed with latest state */
+            }
+        }
         mergeDuplicateSectionsInDom({ announce: true });
         const payload = collectPayload();
         const errors = validatePayload(payload, publish);
@@ -5028,6 +5342,10 @@
         payload.publish = Boolean(publish);
         payload.autosave = false;
         payload.client_today = getActiveTodayIso();
+        payload.draft_token = ensureDraftToken();
+        if (state.editingExamId) {
+            payload.exam_id = state.editingExamId;
+        }
 
         window.clearTimeout(state.autosaveTimer);
         state.savingExplicit = true;
@@ -5067,8 +5385,15 @@
             state.historyGuardArmed = false;
             if (result.published || result.state !== "draft") {
                 state.editingExamId = null;
+                state.loadedExistingExamId = null;
+            } else if (result.exam_id) {
+                state.editingExamId = result.exam_id;
+                state.loadedExistingExamId = result.exam_id;
+                if (result.draft_token) {
+                    state.draftToken = result.draft_token;
+                }
             }
-            clearRecoverySnapshot();
+            clearRecoverySnapshot({ resetToken: Boolean(result.published || result.state !== "draft") });
 
             const isPublished = Boolean(result.published) || (result.state && result.state !== "draft");
             const fallbackDetail =

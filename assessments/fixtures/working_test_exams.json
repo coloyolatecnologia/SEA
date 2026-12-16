@@ -3701,6 +3701,482 @@
         }
       ],
       "submissions": []
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Evaluación de Prueba 3. Prototipos y Electrónica Aplicada",
+      "subject": "ITP",
+      "grade": "4to Año",
+      "section": "A,B,C",
+      "state": "closed",
+      "is_manually_locked": true,
+      "allow_late_submissions": false,
+      "duration_minutes": 45,
+      "max_score": "15.00",
+      "start_window": "2026-12-12T12:00:00+00:00",
+      "end_window": "2026-12-12T13:30:00+00:00",
+      "deployed_at": "2026-12-12T12:00:00+00:00",
+      "sections": [
+        {
+          "title": "1. Conceptos de Prototipado Rápido",
+          "description": "Selección simple, múltiple y verdadero o falso sobre diseño de prototipos.",
+          "order_index": 1
+        },
+        {
+          "title": "2. Respuesta Breve y Terminología",
+          "description": "Respuesta corta y rellenar espacios con documentación de apoyo.",
+          "order_index": 2
+        },
+        {
+          "title": "3. Clasificación y Emparejamiento Técnico",
+          "description": "Arrastrar y soltar y emparejamiento de sensores y actuadores.",
+          "order_index": 3
+        },
+        {
+          "title": "4. Caso Práctico con Recurso Visual",
+          "description": "Desarrollo argumentado basado en la imagen adjunta.",
+          "order_index": 4
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "order_index": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Cuál es la función principal de una resistencia limitadora en serie con un diodo LED?",
+          "max_points": "1.50",
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Limitar la corriente eléctrica para evitar dañar el LED"
+              },
+              {
+                "key": "B",
+                "text": "Duplicar el voltaje suministrado por la batería"
+              },
+              {
+                "key": "C",
+                "text": "Convertir corriente continua en alterna"
+              },
+              {
+                "key": "D",
+                "text": "Almacenar energía mecánica en el circuito"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona las dos buenas prácticas recomendadas al construir un prototipo en protoboard.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "A",
+            "correct_keys": [
+              "A",
+              "C"
+            ],
+            "options": [
+              {
+                "key": "A",
+                "text": "Usar códigos de colores coherentes para alimentación y tierra"
+              },
+              {
+                "key": "B",
+                "text": "Conectar la fuente de poder antes de revisar cortocircuitos"
+              },
+              {
+                "key": "C",
+                "text": "Verificar continuidad y polaridad antes de energizar el circuito"
+              },
+              {
+                "key": "D",
+                "text": "Cortar los cables al azar sin aislar extremos"
+              }
+            ],
+            "ui_type": "multiple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 3,
+          "question_type": "true_false",
+          "prompt_content": "Un prototipo de baja fidelidad permite validar ideas con usuarios antes de invertir en fabricación definitiva.",
+          "max_points": "1.00",
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Explica brevemente por qué es útil documentar cada iteración de un prototipo escolar.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "Permite comparar mejoras, evitar errores repetidos y sustentar decisiones técnicas.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 5,
+          "question_type": "short_answer",
+          "prompt_content": "La placa de pruebas reutilizable que permite armar circuitos sin soldadura se llama ____.",
+          "max_points": "1.50",
+          "correct_answer_payload": {
+            "answer": "protoboard",
+            "options": [
+              {
+                "text": "protoboard",
+                "correct": true
+              },
+              {
+                "text": "transformador",
+                "correct": false
+              },
+              {
+                "text": "osciloscopio",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 6,
+          "question_type": "essay",
+          "prompt_content": "Arrastra cada componente electrónico hacia la categoría que le corresponde.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Sensor ultrasónico",
+                "right": "Entrada / Captura de datos"
+              },
+              {
+                "left": "Servomotor",
+                "right": "Salida / Movimiento"
+              },
+              {
+                "left": "Microcontrolador",
+                "right": "Procesamiento lógico"
+              },
+              {
+                "left": "Batería recargable",
+                "right": "Alimentación eléctrica"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 7,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada magnitud eléctrica con su unidad de medida en el Sistema Internacional.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Voltaje",
+                "right": "Voltio (V)"
+              },
+              {
+                "left": "Corriente eléctrica",
+                "right": "Amperio (A)"
+              },
+              {
+                "left": "Resistencia",
+                "right": "Ohmio (Ω)"
+              },
+              {
+                "left": "Potencia eléctrica",
+                "right": "Vatio (W)"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 4,
+          "order_index": 8,
+          "question_type": "essay",
+          "prompt_content": "Observando la imagen de referencia adjunta, propone un prototipo tecnológico escolar que mejore el ahorro energético o de agua indicando materiales, sensores y pasos de prueba.",
+          "max_points": "3.00",
+          "correct_answer_payload": {
+            "answer": "Rúbrica: objetivo claro, selección coherente de sensores/materiales y plan de validación.",
+            "ui_type": "essay"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "document",
+          "title": "Guía de referencia — Prototipado y electrónica educativa",
+          "url": "https://www.unesco.org/es/digital-education",
+          "file_name": "",
+          "order_index": 1,
+          "section_order": 2,
+          "question_order": null
+        },
+        {
+          "media_type": "image",
+          "title": "Imagen de apoyo del caso práctico (JPEG)",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 2,
+          "section_order": 4,
+          "question_order": null
+        }
+      ],
+      "submissions": []
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Evaluación de Prueba 4. Gestión de Proyectos Productivos",
+      "subject": "ITP",
+      "grade": "5to Año",
+      "section": "A,B,C",
+      "state": "deployed",
+      "is_manually_locked": true,
+      "allow_late_submissions": false,
+      "duration_minutes": 40,
+      "max_score": "10.00",
+      "start_window": "2026-12-12T14:00:00+00:00",
+      "end_window": "2026-12-12T15:30:00+00:00",
+      "deployed_at": "2026-12-12T14:00:00+00:00",
+      "sections": [
+        {
+          "title": "1. Planificación y Viabilidad",
+          "description": "Selección simple, múltiple y verdadero o falso sobre gestión de proyectos.",
+          "order_index": 1
+        },
+        {
+          "title": "2. Indicadores y Glosario Clave",
+          "description": "Respuesta corta y completación con guía complementaria.",
+          "order_index": 2
+        },
+        {
+          "title": "3. Fases y Roles del Equipo",
+          "description": "Arrastrar y soltar y emparejamiento de entregables.",
+          "order_index": 3
+        },
+        {
+          "title": "4. Evaluación Final de Impacto",
+          "description": "Redacción argumentada apoyada en el recurso visual adjunto.",
+          "order_index": 4
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "order_index": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "¿Qué herramienta permite visualizar actividades, duraciones y dependencias en el calendario de un proyecto?",
+          "max_points": "1.00",
+          "correct_answer_payload": {
+            "answer": "B",
+            "options": [
+              {
+                "key": "A",
+                "text": "Una lista sin fechas ni responsables"
+              },
+              {
+                "key": "B",
+                "text": "Un diagrama de Gantt o cronograma de hitos"
+              },
+              {
+                "key": "C",
+                "text": "Un recibo de caja menor"
+              },
+              {
+                "key": "D",
+                "text": "Un inventario sin cantidades"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona las dos variables clave para calcular el presupuesto inicial de un proyecto productivo escolar.",
+          "max_points": "1.50",
+          "correct_answer_payload": {
+            "answer": "A",
+            "correct_keys": [
+              "A",
+              "D"
+            ],
+            "options": [
+              {
+                "key": "A",
+                "text": "Costos de insumos y materiales necesarios"
+              },
+              {
+                "key": "B",
+                "text": "Color favorito del logotipo antes de diseñar el producto"
+              },
+              {
+                "key": "C",
+                "text": "Opiniones no verificadas sin cotización"
+              },
+              {
+                "key": "D",
+                "text": "Margen de contingencia para imprevistos"
+              }
+            ],
+            "ui_type": "multiple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 3,
+          "question_type": "true_false",
+          "prompt_content": "Definir responsables claros por tarea reduce cuellos de botella durante la ejecución del proyecto.",
+          "max_points": "1.00",
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Menciona un indicador cuantitativo que sirva para evaluar el impacto de un proyecto escolar.",
+          "max_points": "1.50",
+          "correct_answer_payload": {
+            "answer": "Porcentaje de ahorro de recursos, unidades producidas o nivel de satisfacción medido en encuestas.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 5,
+          "question_type": "short_answer",
+          "prompt_content": "El documento que resume objetivos, alcance, presupuesto y cronograma antes de iniciar se denomina ____.",
+          "max_points": "1.00",
+          "correct_answer_payload": {
+            "answer": "plan de proyecto",
+            "options": [
+              {
+                "text": "plan de proyecto",
+                "correct": true
+              },
+              {
+                "text": "factura comercial",
+                "correct": false
+              },
+              {
+                "text": "boletín deportivo",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 6,
+          "question_type": "essay",
+          "prompt_content": "Arrastra cada acción hacia la fase del ciclo de proyecto correspondiente.",
+          "max_points": "1.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Identificar el problema comunitario",
+                "right": "Fase 1: Diagnóstico"
+              },
+              {
+                "left": "Elaborar cronograma y presupuesto",
+                "right": "Fase 2: Planificación"
+              },
+              {
+                "left": "Construir y probar el producto",
+                "right": "Fase 3: Ejecución"
+              },
+              {
+                "left": "Presentar resultados y lecciones aprendidas",
+                "right": "Fase 4: Cierre y Evaluación"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 7,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada rol de equipo con su responsabilidad principal.",
+          "max_points": "1.00",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Coordinación general",
+                "right": "Seguimiento de hitos y coordinación del grupo"
+              },
+              {
+                "left": "Diseño técnico",
+                "right": "Especificaciones y construcción del prototipo"
+              },
+              {
+                "left": "Administración y presupuesto",
+                "right": "Registro de costos y recursos disponibles"
+              },
+              {
+                "left": "Control de calidad",
+                "right": "Pruebas funcionales y verificación de criterios"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 4,
+          "order_index": 8,
+          "question_type": "essay",
+          "prompt_content": "Con base en el material adjunto, describe cómo organizarías un proyecto productivo sostenible en tu institución durante un lapso académico, detallando metas, riesgos y forma de evaluación.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "Rúbrica: metas medibles, identificación de riesgos con mitigación y criterios claros de evaluación.",
+            "ui_type": "essay"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "document",
+          "title": "Guía de referencia — Gestión de proyectos educativos (UNESCO)",
+          "url": "https://www.unesco.org/es/digital-education",
+          "file_name": "",
+          "order_index": 1,
+          "section_order": 2,
+          "question_order": null
+        },
+        {
+          "media_type": "image",
+          "title": "Recurso visual para evaluación de impacto (JPEG)",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 2,
+          "section_order": 4,
+          "question_order": null
+        }
+      ],
+      "submissions": []
     }
   ]
 }

@@ -1,8 +1,9 @@
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import time
 import unicodedata
 
-from django.db import transaction
+from django.db import OperationalError, connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -52,6 +53,15 @@ def is_temporary_draft_title(title):
         or clean == UNNAMED_DRAFT_TITLE
         or clean.startswith(TEMP_DRAFT_TITLE_PREFIX)
     )
+
+
+def normalize_draft_token(raw_token):
+    token = str(raw_token or "").strip()
+    if len(token) < 8 or len(token) > 64:
+        return ""
+    if not all(ch.isalnum() or ch in ("_", "-") for ch in token):
+        return ""
+    return token
 
 
 def generate_temporary_draft_title(moment=None):
@@ -150,6 +160,28 @@ from assessments.use_cases.exceptions import (
     InvalidExam,
     OperationNotAllowed,
 )
+
+
+EDUCATOR_EXAM_LOCK_NAMESPACE = 742019
+
+
+def acquire_educator_exam_lock(educator_id):
+    """Serialize per-educator exam writes via PG advisory xact lock without row-locking assessments_user."""
+    if not educator_id or connection.vendor != "postgresql":
+        return
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(%s, %s)",
+            [EDUCATOR_EXAM_LOCK_NAMESPACE, int(educator_id)],
+        )
+
+
+def _is_deadlock_error(exc):
+    cause = getattr(exc, "__cause__", None)
+    pgcode = getattr(cause, "sqlstate", None) or getattr(cause, "pgcode", None)
+    if pgcode == "40P01":
+        return True
+    return "deadlock detected" in str(exc).lower()
 
 
 def _owned_exam(exam, educator):
@@ -472,7 +504,7 @@ def _normalize_exam_metadata(subject, grade, section, educator=None):
     return subject, grade, section
 
 
-def create_exam(*, creator, title, subject="", grade="", section="", start_window, end_window, duration_minutes, questions, max_score=None, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False):
+def create_exam(*, creator, title, subject="", grade="", section="", start_window, end_window, duration_minutes, questions, max_score=None, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False, draft_token=""):
     if creator.role != UserRole.EDUCATOR:
         raise OperationNotAllowed("Solo los docentes pueden crear evaluaciones.")
 
@@ -481,6 +513,7 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
         subject, grade, section, educator=creator
     )
     resolved_max_score = _normalize_max_score(max_score, default=DEFAULT_MAX_SCORE)
+    normalized_draft_token = normalize_draft_token(draft_token)
     if timezone.localtime(start_window).date() < timezone.localdate():
         raise InvalidExam("La fecha de la evaluación no puede ser anterior a hoy.")
     if end_window <= start_window:
@@ -497,6 +530,7 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
             subject=subject,
             grade=grade,
             section=section,
+            draft_token=normalized_draft_token,
             start_window=start_window,
             end_window=end_window,
             duration_minutes=duration_minutes,
@@ -549,7 +583,7 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
     return exam
 
 
-def update_exam(*, exam, educator, title, subject=None, grade=None, section=None, start_window, end_window, duration_minutes, questions=None, max_score=None, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False):
+def update_exam(*, exam, educator, title, subject=None, grade=None, section=None, start_window, end_window, duration_minutes, questions=None, max_score=None, allow_late_submissions=False, allow_empty_questions=False, allow_incomplete_questions=False, draft_token=None):
     _owned_exam(exam, educator)
 
     title = validate_exam_title(title)
@@ -564,6 +598,7 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
         if max_score is not None
         else (exam.max_score or DEFAULT_MAX_SCORE)
     )
+    normalized_draft_token = normalize_draft_token(draft_token)
     if timezone.localtime(start_window).date() < timezone.localdate():
         raise InvalidExam("La fecha de la evaluación no puede ser anterior a hoy.")
     if end_window <= start_window:
@@ -572,7 +607,8 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
         raise InvalidExam("La duración debe ser mayor que cero.")
 
     with transaction.atomic():
-        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        acquire_educator_exam_lock(educator.pk)
+        locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
         _ensure_exam_editable(locked_exam)
         has_submissions = Submission.objects.filter(exam=locked_exam, is_test=False).exists()
         if questions is not None and has_submissions:
@@ -592,19 +628,29 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
         locked_exam.duration_minutes = duration_minutes
         locked_exam.max_score = resolved_max_score
         locked_exam.allow_late_submissions = bool(allow_late_submissions)
-        locked_exam.save(
-            update_fields=[
-                "title",
-                "subject",
-                "grade",
-                "section",
-                "start_window",
-                "end_window",
-                "duration_minutes",
-                "max_score",
-                "allow_late_submissions",
-            ]
-        )
+        update_fields = [
+            "title",
+            "subject",
+            "grade",
+            "section",
+            "start_window",
+            "end_window",
+            "duration_minutes",
+            "max_score",
+            "allow_late_submissions",
+        ]
+        if (
+            normalized_draft_token
+            and not locked_exam.draft_token
+            and not Exam.objects.filter(
+                creator=educator, draft_token=normalized_draft_token
+            )
+            .exclude(pk=locked_exam.pk)
+            .exists()
+        ):
+            locked_exam.draft_token = normalized_draft_token
+            update_fields.append("draft_token")
+        locked_exam.save(update_fields=update_fields)
 
         if questions is not None:
             if not questions and not allow_empty_questions:
@@ -796,7 +842,8 @@ def deploy_exam(*, exam, educator):
     _owned_exam(exam, educator)
 
     with transaction.atomic():
-        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        acquire_educator_exam_lock(educator.pk)
+        locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
         _ensure_exam_active_record(locked_exam)
         _validate_exam_for_publish(locked_exam)
 
@@ -815,16 +862,36 @@ def close_exam(*, exam, educator):
     _owned_exam(exam, educator)
 
     with transaction.atomic():
-        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        acquire_educator_exam_lock(educator.pk)
+        locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
         _ensure_exam_active_record(locked_exam)
+        if locked_exam.state == ExamState.CLOSED:
+            raise OperationNotAllowed("Esta evaluación ya fue cerrada previamente.")
+        if locked_exam.state != ExamState.DEPLOYED:
+            raise OperationNotAllowed(
+                "Solo se pueden cerrar evaluaciones activas y publicadas."
+            )
+        if locked_exam.is_time_expired:
+            raise OperationNotAllowed(
+                "No se puede cerrar manualmente: el tiempo de esta evaluación ya venció."
+            )
+        if locked_exam.is_manually_locked:
+            raise OperationNotAllowed(
+                "Esta evaluación ya se encuentra bloqueada o cerrada automáticamente."
+            )
+        if not locked_exam.is_active:
+            raise OperationNotAllowed(
+                "Esta evaluación no se encuentra activa en este momento."
+            )
         locked_exam.state = ExamState.CLOSED
         locked_exam.is_manually_locked = True
         locked_exam.save(update_fields=["state", "is_manually_locked"])
 
         now = timezone.now()
         in_progress = list(
-            Submission.objects.select_for_update()
+            Submission.objects.select_for_update(no_key=True)
             .filter(exam=locked_exam, is_test=False, status=SubmissionStatus.IN_PROGRESS)
+            .order_by("pk")
         )
         for sub in in_progress:
             sub.exam = locked_exam
@@ -837,55 +904,70 @@ def close_exam(*, exam, educator):
 def delete_exam(*, exam, educator):
     """Soft-delete an exam or draft into the 14-day Trash Bin while preserving full DB audit records."""
     _owned_exam(exam, educator)
-    with transaction.atomic():
-        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
-        if locked_exam.deleted_at is not None:
-            return locked_exam
+    max_attempts = 3
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with transaction.atomic():
+                acquire_educator_exam_lock(educator.pk)
+                locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
+                if locked_exam.deleted_at is not None:
+                    return locked_exam
 
-        now = timezone.now()
-        expires_at = now + timedelta(days=TRASH_RETENTION_DAYS)
-        previous_locked = bool(locked_exam.is_manually_locked)
-        previous_state = locked_exam.state
+                now = timezone.now()
+                expires_at = now + timedelta(days=TRASH_RETENTION_DAYS)
+                previous_locked = bool(locked_exam.is_manually_locked)
+                previous_state = locked_exam.state
 
-        in_progress = list(
-            Submission.objects.select_for_update().filter(
-                exam=locked_exam, status=SubmissionStatus.IN_PROGRESS
-            )
-        )
-        for sub in in_progress:
-            sub.exam = locked_exam
-            close_attempt(sub, now)
+                in_progress = list(
+                    Submission.objects.select_for_update(no_key=True)
+                    .filter(exam=locked_exam, status=SubmissionStatus.IN_PROGRESS)
+                    .order_by("pk")
+                )
+                for sub in in_progress:
+                    sub.exam = locked_exam
+                    close_attempt(sub, now)
 
-        locked_exam.deleted_at = now
-        locked_exam.deleted_by = educator
-        locked_exam.trash_expires_at = expires_at
-        locked_exam.purged_at = None
-        locked_exam.is_manually_locked = True
-        locked_exam.save(
-            update_fields=[
-                "deleted_at",
-                "deleted_by",
-                "trash_expires_at",
-                "purged_at",
-                "is_manually_locked",
-            ]
-        )
+                locked_exam.deleted_at = now
+                locked_exam.deleted_by = educator
+                locked_exam.trash_expires_at = expires_at
+                locked_exam.purged_at = None
+                locked_exam.is_manually_locked = True
+                locked_exam.save(
+                    update_fields=[
+                        "deleted_at",
+                        "deleted_by",
+                        "trash_expires_at",
+                        "purged_at",
+                        "is_manually_locked",
+                    ]
+                )
 
-        ExamAuditLog.objects.create(
-            exam=locked_exam,
-            action=ExamAuditAction.TRASHED,
-            actor=educator,
-            occurred_at=now,
-            metadata={
-                "title": locked_exam.title,
-                "previous_state": previous_state,
-                "previous_locked": previous_locked,
-                "trash_expires_at": expires_at.isoformat(),
-                "retention_days": TRASH_RETENTION_DAYS,
-                "closed_in_progress": sum(1 for sub in in_progress if not sub.is_test),
-            },
-        )
-        return locked_exam
+                ExamAuditLog.objects.create(
+                    exam=locked_exam,
+                    action=ExamAuditAction.TRASHED,
+                    actor=educator,
+                    occurred_at=now,
+                    metadata={
+                        "title": locked_exam.title,
+                        "previous_state": previous_state,
+                        "previous_locked": previous_locked,
+                        "trash_expires_at": expires_at.isoformat(),
+                        "retention_days": TRASH_RETENTION_DAYS,
+                        "closed_in_progress": sum(
+                            1 for sub in in_progress if not sub.is_test
+                        ),
+                    },
+                )
+                return locked_exam
+        except OperationalError as exc:
+            if (
+                attempt < max_attempts
+                and _is_deadlock_error(exc)
+                and not connection.needs_rollback
+            ):
+                time.sleep(0.05 * attempt)
+                continue
+            raise
 
 
 def expire_stale_trashed_exams(*, moment=None):
@@ -925,11 +1007,50 @@ def expire_stale_trashed_exams(*, moment=None):
     return expired_count
 
 
+def empty_exam_trash(*, educator, moment=None):
+    """Clear all currently trashed exams/drafts for an educator while retaining all DB rows for auditing."""
+    if educator is None or educator.role != UserRole.EDUCATOR:
+        raise OperationNotAllowed("No puedes vaciar la papelera de evaluaciones.")
+    now = moment or timezone.now()
+    emptied_count = 0
+    with transaction.atomic():
+        acquire_educator_exam_lock(educator.pk)
+        trashed_items = list(
+            Exam.objects.in_trash(moment=now)
+            .filter(creator=educator)
+            .select_for_update(no_key=True)
+            .order_by("pk")
+        )
+        for item in trashed_items:
+            item.purged_at = now
+            item.save(update_fields=["purged_at"])
+            ExamAuditLog.objects.create(
+                exam=item,
+                action=ExamAuditAction.TRASH_EXPIRED,
+                actor=educator,
+                occurred_at=now,
+                metadata={
+                    "title": item.title,
+                    "deleted_at": item.deleted_at.isoformat() if item.deleted_at else None,
+                    "trash_expires_at": (
+                        item.trash_expires_at.isoformat()
+                        if item.trash_expires_at
+                        else None
+                    ),
+                    "manual_empty_trash": True,
+                    "retained_for_audit": True,
+                },
+            )
+            emptied_count += 1
+    return emptied_count
+
+
 def restore_exam(*, exam, educator):
     """Restore an exam or draft from the Trash Bin if still within its 14-day retention window."""
     _owned_exam(exam, educator)
     with transaction.atomic():
-        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        acquire_educator_exam_lock(educator.pk)
+        locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
         if locked_exam.deleted_at is None:
             raise OperationNotAllowed("Esta evaluación no está en la papelera.")
 
@@ -1003,7 +1124,8 @@ def set_exam_lock(*, exam, actor, locked):
     _owned_exam(exam, actor)
 
     with transaction.atomic():
-        locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+        acquire_educator_exam_lock(actor.pk)
+        locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
         _ensure_exam_active_record(locked_exam)
         now = timezone.now()
         if not locked:
@@ -1021,8 +1143,9 @@ def set_exam_lock(*, exam, actor, locked):
         closed_count = 0
         if locked:
             in_progress = list(
-                Submission.objects.select_for_update()
+                Submission.objects.select_for_update(no_key=True)
                 .filter(exam=locked_exam, is_test=False, status=SubmissionStatus.IN_PROGRESS)
+                .order_by("pk")
             )
             for sub in in_progress:
                 sub.exam = locked_exam

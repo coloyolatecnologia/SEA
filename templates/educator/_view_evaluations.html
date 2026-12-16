@@ -88,15 +88,9 @@
                     </select>
                     <select id="history-section-filter" onchange="handleHistoryFilterChange()" aria-label="Filtrar evaluaciones por sección" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
                         <option value="ALL">Todas las secciones</option>
-                        {% for year, sections in sections_by_year.items %}
-                            {% for section in sections %}
-                                <option value="{{ section }}" data-year="{{ year }}" {% if eval_grade_filter == year and eval_section_filter == section %}selected{% endif %}>Sección {{ section }}</option>
-                            {% endfor %}
-                        {% empty %}
-                            {% for entry in directory %}
-                                <option value="{{ entry.section }}" data-year="{{ entry.grade }}" {% if eval_grade_filter == entry.grade and eval_section_filter == entry.section %}selected{% endif %}>Sección {{ entry.section }}</option>
-                            {% endfor %}
-                        {% endfor %}
+                        <option value="A" {% if eval_section_filter == "A" %}selected{% endif %}>Sección A</option>
+                        <option value="B" {% if eval_section_filter == "B" %}selected{% endif %}>Sección B</option>
+                        <option value="C" {% if eval_section_filter == "C" %}selected{% endif %}>Sección C</option>
                     </select>
                     <button type="button" id="history-reset-filter-btn" onclick="resetHistoryFilters()" class="hidden text-xs font-bold px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700">Ver todas</button>
                 </div>
@@ -233,7 +227,29 @@
                     </p>
                 </div>
             </div>
-            <span class="text-[11px] font-bold bg-neutral-100 text-neutral-700 border border-neutral-200 px-3 py-1.5 rounded-lg whitespace-nowrap">{{ trashed_exam_count|default:0 }} en papelera</span>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <span data-trash-count-pill class="text-[11px] font-bold bg-neutral-100 text-neutral-700 border border-neutral-200 px-3 py-1.5 rounded-lg whitespace-nowrap tabular-nums">{{ trashed_exam_count|default:0 }} en papelera</span>
+                {% if trashed_exams %}
+                    <form method="post"
+                          action="{% url 'assessments:exam_trash_empty' %}"
+                          data-empty-trash-form="true"
+                          data-confirm-title="Vaciar papelera"
+                          data-confirm-label="Vaciar papelera"
+                          data-confirm="¿Seguro que deseas vaciar la papelera? Se retirarán {{ trashed_exam_count }} elemento{{ trashed_exam_count|pluralize }} de esta vista de forma definitiva y ya no podrán restaurarse (sus registros históricos permanecerán en la base de datos para auditoría)."
+                          class="inline-flex">
+                        {% csrf_token %}
+                        <input type="hidden" name="grade" value="{{ eval_grade_filter|default:'' }}" data-empty-trash-grade>
+                        <input type="hidden" name="section" value="{{ eval_section_filter|default:'' }}" data-empty-trash-section>
+                        <button type="submit"
+                                id="empty-trash-btn"
+                                data-empty-trash-btn="true"
+                                class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-white border border-red-200 text-loyola hover:bg-red-50 hover:border-red-300 transition-colors whitespace-nowrap">
+                            <i class="fa-solid fa-trash-can text-[11px]" aria-hidden="true"></i>
+                            <span>Vaciar papelera</span>
+                        </button>
+                    </form>
+                {% endif %}
+            </div>
         </div>
 
         <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">

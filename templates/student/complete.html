@@ -7,7 +7,7 @@
 {% block header %}{% endblock %}
 
 {% block content %}
-<div class="student-shell student-shell-narrow completion-shell">
+<div class="student-shell student-shell-narrow completion-shell" data-completion-layout="centered">
     <section class="card completion-card">
         <div class="completion-mark" aria-hidden="true">&#10003;</div>
         <p class="eyebrow">{% if is_test_mode %}Modo prueba docente · Registro aislado{% else %}Intento enviado{% endif %}</p>
@@ -69,10 +69,10 @@
             </div>
             <p class="small-note completion-closing-note">Contacta a tu profesor si tienes alguna duda. Ya puedes cerrar esta ventana.</p>
         {% endif %}
+        <div class="completion-card-quote-bar" data-completion-quote-bar="true">
+            <blockquote class="loyola-detail-quote student-footer-quote">«Dios está en los detalles»</blockquote>
+        </div>
     </section>
-    <footer class="student-bottom-quote-bar">
-        <blockquote class="loyola-detail-quote student-footer-quote">«Dios está en los detalles»</blockquote>
-    </footer>
 </div>
 {% endblock %}
 

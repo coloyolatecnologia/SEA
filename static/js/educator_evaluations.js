@@ -545,6 +545,9 @@
                 tracker.classList.add("is-expired");
                 countdownEl.classList.remove("text-loyola");
                 countdownEl.classList.add("text-neutral-500");
+                document.querySelectorAll('[data-close-exam-form="true"]').forEach((formEl) => {
+                    formEl.classList.add("hidden");
+                });
                 stopTracker();
                 return;
             }

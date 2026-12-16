@@ -341,15 +341,24 @@
         if (!(form instanceof HTMLFormElement) || !form.matches("form[data-confirm]")) {
             return;
         }
+        if (form.dataset.submitting === "1") {
+            event.preventDefault();
+            return;
+        }
         if (form.dataset.confirmed === "1") {
             delete form.dataset.confirmed;
+            form.dataset.submitting = "1";
+            form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((btn) => {
+                btn.disabled = true;
+                btn.setAttribute("aria-disabled", "true");
+            });
             return;
         }
 
         event.preventDefault();
         const submitter = event.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
         const submitterText = submitter ? (submitter.textContent || submitter.value || "").trim() : "";
-        const isDeleteAction = /eliminar|borrar/i.test(`${submitterText} ${form.dataset.confirm || ""}`);
+        const isDeleteAction = /eliminar|borrar|papelera/i.test(`${submitterText} ${form.dataset.confirm || ""}`);
 
         window.loyolaConfirm({
             title: form.dataset.confirmTitle || (isDeleteAction ? "Confirmar eliminación" : "Confirmar acción"),
@@ -358,13 +367,27 @@
             cancelLabel: "Cancelar",
             danger: isDeleteAction,
         }).then((confirmed) => {
-            if (!confirmed) {
+            if (!confirmed || form.dataset.submitting === "1") {
                 return;
+            }
+            if (isDeleteAction && typeof window.creatorCancelPendingSavesForExam === "function") {
+                let deletedId = "";
+                try {
+                    const actionPath = new URL(form.action || "", window.location.origin).pathname;
+                    const match = actionPath.match(/^\/educator\/exams\/(\d+)\/delete\/?$/);
+                    if (match) deletedId = match[1];
+                } catch (_) { /* ignore */ }
+                window.creatorCancelPendingSavesForExam(deletedId || null);
             }
             form.dataset.confirmed = "1";
             if (typeof form.requestSubmit === "function") {
                 form.requestSubmit();
             } else {
+                form.dataset.submitting = "1";
+                form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((btn) => {
+                    btn.disabled = true;
+                    btn.setAttribute("aria-disabled", "true");
+                });
                 if (typeof window.showLoyolaLoader === "function") {
                     window.showLoyolaLoader();
                 }
@@ -391,6 +414,14 @@
 
     window.addEventListener("pageshow", () => {
         window.hideLoyolaLoader();
+        document.querySelectorAll('form[data-submitting="1"], form[data-delete-submitted="1"]').forEach((form) => {
+            delete form.dataset.submitting;
+            delete form.dataset.deleteSubmitted;
+            form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((btn) => {
+                btn.disabled = false;
+                btn.removeAttribute("aria-disabled");
+            });
+        });
     });
 
     document.addEventListener("click", (event) => {

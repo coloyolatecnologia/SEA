@@ -130,13 +130,16 @@ from assessments.use_cases.authoring import (
     MIN_QUESTION_POINTS,
     RAW_DRAFT_PLACEHOLDER_TITLE,
     STANDARD_SECTIONS,
+    TEMP_DRAFT_TITLE_PREFIX,
     UNNAMED_DRAFT_TITLE,
     _normalize_max_score,
+    acquire_educator_exam_lock,
     close_exam,
     create_exam,
     delete_exam,
     deploy_exam,
     display_exam_sections,
+    empty_exam_trash,
     expand_exam_sections,
     expire_stale_trashed_exams,
     format_exam_sections,
@@ -144,6 +147,7 @@ from assessments.use_cases.authoring import (
     get_exam_publish_blocker,
     is_temporary_draft_title,
     is_valid_exam_title,
+    normalize_draft_token,
     normalize_section_merge_key,
     rebalance_points_to_threshold,
     restore_exam,
@@ -1252,25 +1256,16 @@ def _section_filter_q(section_code):
 
 
 def _creator_sections_by_year(academic_levels, sections_by_year):
-    """Ensure every grade available in the exam creator exposes A, B, C (plus any extra grade sections)."""
+    """Ensure every grade available in the exam creator exposes exactly A, B, C cleanly."""
     creator_map = {}
-    for grade, secs in (sections_by_year or {}).items():
-        merged = list(STANDARD_SECTIONS)
-        for sec in secs or []:
-            if sec and sec not in merged:
-                merged.append(sec)
-        creator_map[grade] = merged
+    for grade in (sections_by_year or {}).keys():
+        if grade:
+            creator_map[grade] = list(STANDARD_SECTIONS)
     for level in academic_levels or []:
         for grade_info in level.get("grades") or []:
             grade_name = grade_info.get("grade")
-            if not grade_name:
-                continue
-            merged = list(creator_map.get(grade_name) or STANDARD_SECTIONS)
-            for sec_info in grade_info.get("sections") or []:
-                sec_name = sec_info.get("section") if isinstance(sec_info, dict) else sec_info
-                if sec_name and sec_name not in merged:
-                    merged.append(sec_name)
-            creator_map[grade_name] = merged
+            if grade_name:
+                creator_map[grade_name] = list(STANDARD_SECTIONS)
     return creator_map
 
 
@@ -2216,6 +2211,7 @@ def _serialize_exam_for_creator(exam):
         "allow_late": bool(exam.allow_late_submissions),
         "state": exam.state,
         "link_token": exam.link_token,
+        "draft_token": exam.draft_token or "",
         "has_submissions": exam.submissions.filter(is_test=False).exists(),
         "detail_url": reverse("assessments:exam_detail", args=[exam.pk]),
         "sections": serialized_sections,
@@ -2536,15 +2532,8 @@ def educator_evaluations(request):
         exams_query = exams_query.filter(_section_filter_q(section_filter))
 
     exams = list(exams_query.order_by("-created_at"))
-    sections_by_year = _sections_by_year()
     grade_options = academic_grade_choices()
-    section_options = sorted(
-        {
-            section
-            for sections in sections_by_year.values()
-            for section in sections
-        }
-    )
+    section_options = list(STANDARD_SECTIONS)
     context = {
         "exams": exams,
         "exam_count": len(exams),
@@ -2830,13 +2819,31 @@ def exam_create(request):
     return render(request, "educator/exam_form.html", context)
 
 
+def _redirect_if_exam_trashed_for_educator(request, pk):
+    if Exam.objects.in_trash().filter(pk=pk, creator=request.user).exists():
+        messages.info(
+            request,
+            "Esta evaluación se encuentra en la papelera. Puedes restaurarla desde Evaluaciones.",
+        )
+        return redirect(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash"
+        )
+    return None
+
+
 @role_required(UserRole.EDUCATOR)
 def exam_edit(request, pk):
-    exam = get_object_or_404(
-        Exam.objects.active().select_related("creator"),
-        pk=pk,
-        creator=request.user,
+    exam = (
+        Exam.objects.active()
+        .select_related("creator")
+        .filter(pk=pk, creator=request.user)
+        .first()
     )
+    if exam is None:
+        trashed_redirect = _redirect_if_exam_trashed_for_educator(request, pk)
+        if trashed_redirect is not None:
+            return trashed_redirect
+        raise Http404("No Exam matches the given query.")
     if exam.state != ExamState.DRAFT:
         messages.error(
             request,
@@ -2936,17 +2943,25 @@ def exam_edit(request, pk):
 def exam_delete(request, pk):
     from urllib.parse import urlencode
 
-    exam = get_object_or_404(Exam.objects.active(), pk=pk, creator=request.user)
+    exam = Exam.objects.filter(pk=pk, creator=request.user).first()
+    if exam is None:
+        raise Http404("No Exam matches the given query.")
     title = exam.title
-    try:
-        delete_exam(exam=exam, educator=request.user)
-    except OperationNotAllowed as exc:
-        messages.error(request, str(exc))
-    else:
-        messages.success(
+    if exam.deleted_at is not None:
+        messages.info(
             request,
-            f"Evaluación «{title}» movida a la papelera. Podrás restaurarla durante los próximos {TRASH_RETENTION_DAYS} días.",
+            f"La evaluación «{title}» ya se encontraba en la papelera.",
         )
+    else:
+        try:
+            delete_exam(exam=exam, educator=request.user)
+        except OperationNotAllowed as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(
+                request,
+                f"Evaluación «{title}» movida a la papelera. Podrás restaurarla durante los próximos {TRASH_RETENTION_DAYS} días.",
+            )
     params = {"view": "evaluations", "subview": "monitor"}
     grade_filter = (request.POST.get("grade") or "").strip()
     section_filter = (request.POST.get("section") or "").strip()
@@ -2973,6 +2988,36 @@ def exam_restore(request, pk):
             f"Evaluación «{restored.title}» restaurada correctamente desde la papelera.",
         )
         return redirect("assessments:exam_detail", pk=restored.pk)
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_trash_empty(request):
+    from urllib.parse import urlencode
+
+    expire_stale_trashed_exams()
+    try:
+        emptied_count = empty_exam_trash(educator=request.user)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        if emptied_count > 0:
+            messages.success(
+                request,
+                f"Papelera vaciada correctamente. Se retiraron {emptied_count} "
+                f"elemento{'s' if emptied_count != 1 else ''} de la vista "
+                "(los registros históricos permanecen en la base de datos para auditoría).",
+            )
+        else:
+            messages.info(request, "La papelera ya se encontraba vacía.")
+    params = {"view": "evaluations", "subview": "trash"}
+    grade_filter = (request.POST.get("grade") or "").strip()
+    section_filter = (request.POST.get("section") or "").strip()
+    if grade_filter and grade_filter.upper() != "ALL":
+        params["grade"] = grade_filter
+    if section_filter and section_filter.upper() != "ALL":
+        params["section"] = section_filter
+    return redirect(f"{reverse('assessments:educator_dashboard')}?{urlencode(params)}")
 
 
 def _api_moment(value):
@@ -3132,18 +3177,39 @@ def exam_deploy(request, pk):
 @role_required(UserRole.EDUCATOR)
 @require_POST
 def exam_close(request, pk):
-    exam = get_object_or_404(Exam.objects.active(), pk=pk, creator=request.user)
+    is_ajax = (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in (request.headers.get("Accept") or "")
+    )
+    exam = Exam.objects.active().filter(pk=pk, creator=request.user).first()
+    if exam is None:
+        if not is_ajax:
+            trashed_redirect = _redirect_if_exam_trashed_for_educator(request, pk)
+            if trashed_redirect is not None:
+                return trashed_redirect
+        raise Http404("No Exam matches the given query.")
     try:
         exam, closed_count = close_exam(exam=exam, educator=request.user)
     except OperationNotAllowed as exc:
+        if is_ajax:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
         messages.error(request, str(exc))
     else:
-        messages.success(
-            request,
+        success_msg = (
             f"Evaluación cerrada. {closed_count} intento"
             f"{'s' if closed_count != 1 else ''} en curso enviado"
-            f"{'s' if closed_count != 1 else ''}.",
+            f"{'s' if closed_count != 1 else ''}."
         )
+        if is_ajax:
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "closed_count": closed_count,
+                    "state": exam.state,
+                    "message": success_msg,
+                }
+            )
+        messages.success(request, success_msg)
     return redirect("assessments:exam_detail", pk=exam.pk)
 
 
@@ -3772,6 +3838,7 @@ def exam_save_api(request):
 
     autosave = bool(data.get("autosave", False))
     want_publish = bool(data.get("publish", False)) and not autosave
+    draft_token = normalize_draft_token(data.get("draft_token"))
 
     exam_id = data.get("exam_id")
     existing_exam = None
@@ -3792,6 +3859,26 @@ def exam_save_api(request):
                 },
                 status=403,
             )
+    elif draft_token:
+        token_match = Exam.objects.filter(
+            creator=request.user, draft_token=draft_token
+        ).first()
+        if token_match is not None:
+            if token_match.deleted_at is not None:
+                return JsonResponse(
+                    {"ok": False, "error": "No se encontró la evaluación para editar."},
+                    status=404,
+                )
+            if token_match.state != ExamState.DRAFT:
+                return JsonResponse(
+                    {
+                        "ok": False,
+                        "error": "No se puede editar una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios.",
+                        "code": "EXAM_PUBLISHED_LOCKED",
+                    },
+                    status=403,
+                )
+            existing_exam = token_match
 
     title = (data.get("title") or "").strip()
     subject = (data.get("subject") or "").strip()
@@ -4098,125 +4185,193 @@ def exam_save_api(request):
     ]
 
     try:
-        if existing_exam is not None:
-            has_submissions = existing_exam.submissions.filter(is_test=False).exists()
-            exam = update_exam(
-                exam=existing_exam,
-                educator=request.user,
-                title=title,
-                subject=subject,
-                grade=grade,
-                section=section,
-                start_window=start_window,
-                end_window=end_window,
-                duration_minutes=duration,
-                max_score=resolved_max_score,
-                allow_late_submissions=bool(data.get("allow_late", False)),
-                questions=None if has_submissions else questions_payload,
-                allow_empty_questions=True,
-                allow_incomplete_questions=True,
-            )
-            if not has_submissions:
-                ExamMedia.objects.filter(exam=exam).delete()
-                ExamSection.objects.filter(exam=exam).delete()
-                section_objects = [
-                    ExamSection.objects.create(
-                        exam=exam,
-                        title=spec["title"],
-                        order_index=section_index + 1,
-                    )
-                    for section_index, spec in enumerate(section_specs)
-                ]
-            else:
-                section_objects = list(exam.sections.order_by("order_index", "pk"))
-        else:
-            exam = create_exam(
-                creator=request.user,
-                title=title,
-                subject=subject,
-                grade=grade,
-                section=section,
-                start_window=start_window,
-                end_window=end_window,
-                duration_minutes=duration,
-                max_score=resolved_max_score,
-                allow_late_submissions=bool(data.get("allow_late", False)),
-                questions=questions_payload,
-                allow_empty_questions=True,
-                allow_incomplete_questions=True,
-            )
+        with transaction.atomic():
+            # Serialize concurrent draft saves/deletes per educator via advisory lock (never row-locks assessments_user)
+            acquire_educator_exam_lock(request.user.pk)
 
-            created_sections = list(
-                exam.sections.order_by("order_index", "pk")
-            )
-            base_section = created_sections[0]
-            section_objects = []
-            for section_index, spec in enumerate(section_specs):
-                if section_index == 0:
-                    target = base_section
-                    if spec["title"] and target.title != spec["title"]:
-                        target.title = spec["title"]
-                        target.save(update_fields=["title"])
+            if exam_id not in (None, ""):
+                existing_exam = (
+                    Exam.objects.active()
+                    .filter(pk=int(exam_id), creator=request.user)
+                    .first()
+                )
+                if existing_exam is None:
+                    return JsonResponse(
+                        {"ok": False, "error": "No se encontró la evaluación para editar."},
+                        status=404,
+                    )
+                if existing_exam.state != ExamState.DRAFT:
+                    return JsonResponse(
+                        {
+                            "ok": False,
+                            "error": "No se puede editar una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios.",
+                            "code": "EXAM_PUBLISHED_LOCKED",
+                        },
+                        status=403,
+                    )
+            elif draft_token:
+                token_match = Exam.objects.filter(
+                    creator=request.user, draft_token=draft_token
+                ).first()
+                if token_match is not None:
+                    if token_match.deleted_at is not None:
+                        return JsonResponse(
+                            {"ok": False, "error": "No se encontró la evaluación para editar."},
+                            status=404,
+                        )
+                    if token_match.state != ExamState.DRAFT:
+                        return JsonResponse(
+                            {
+                                "ok": False,
+                                "error": "No se puede editar una evaluación ya publicada. Crea un nuevo borrador si necesitas hacer cambios.",
+                                "code": "EXAM_PUBLISHED_LOCKED",
+                            },
+                            status=403,
+                        )
+                    existing_exam = token_match
+            elif existing_exam is None and autosave and is_temporary_draft_title(title):
+                recent_cutoff = timezone.now() - timezone.timedelta(seconds=15)
+                existing_exam = (
+                    Exam.objects.active()
+                    .filter(
+                        creator=request.user,
+                        state=ExamState.DRAFT,
+                        draft_token="",
+                        subject=subject,
+                        grade=grade,
+                        section=section,
+                        created_at__gte=recent_cutoff,
+                    )
+                    .filter(
+                        Q(title__iexact=UNNAMED_DRAFT_TITLE)
+                        | Q(title__iexact=RAW_DRAFT_PLACEHOLDER_TITLE)
+                        | Q(title__istartswith=TEMP_DRAFT_TITLE_PREFIX)
+                    )
+                    .order_by("-created_at", "-pk")
+                    .first()
+                )
+
+            if existing_exam is not None:
+                has_submissions = existing_exam.submissions.filter(is_test=False).exists()
+                exam = update_exam(
+                    exam=existing_exam,
+                    educator=request.user,
+                    title=title,
+                    subject=subject,
+                    grade=grade,
+                    section=section,
+                    start_window=start_window,
+                    end_window=end_window,
+                    duration_minutes=duration,
+                    max_score=resolved_max_score,
+                    allow_late_submissions=bool(data.get("allow_late", False)),
+                    questions=None if has_submissions else questions_payload,
+                    allow_empty_questions=True,
+                    allow_incomplete_questions=True,
+                    draft_token=draft_token,
+                )
+                if not has_submissions:
+                    ExamMedia.objects.filter(exam=exam).delete()
+                    ExamSection.objects.filter(exam=exam).delete()
+                    section_objects = [
+                        ExamSection.objects.create(
+                            exam=exam,
+                            title=spec["title"],
+                            order_index=section_index + 1,
+                        )
+                        for section_index, spec in enumerate(section_specs)
+                    ]
                 else:
-                    target = ExamSection.objects.create(
-                        exam=exam,
-                        title=spec["title"],
-                        order_index=section_index + 1,
-                    )
-                section_objects.append(target)
+                    section_objects = list(exam.sections.order_by("order_index", "pk"))
+            else:
+                exam = create_exam(
+                    creator=request.user,
+                    title=title,
+                    subject=subject,
+                    grade=grade,
+                    section=section,
+                    start_window=start_window,
+                    end_window=end_window,
+                    duration_minutes=duration,
+                    max_score=resolved_max_score,
+                    allow_late_submissions=bool(data.get("allow_late", False)),
+                    questions=questions_payload,
+                    allow_empty_questions=True,
+                    allow_incomplete_questions=True,
+                    draft_token=draft_token,
+                )
 
-        if existing_exam is None or not existing_exam.submissions.filter(is_test=False).exists():
-            question_objects = list(
-                Question.objects.filter(exam=exam).order_by("order_index", "pk")
-            )
-            for question_object, section_index in zip(
-                question_objects, question_sections
-            ):
-                if 0 <= section_index < len(section_objects):
-                    target_section = section_objects[section_index]
-                    if question_object.section_id != target_section.pk:
-                        question_object.section = target_section
-                        question_object.save(update_fields=["section"])
-
-            for spec, target_section in zip(section_specs, section_objects):
-                for raw_media in spec["media"]:
-                    media_spec = _api_media_spec(raw_media)
-                    if media_spec is None:
-                        continue
-                    try:
-                        create_media(
+                created_sections = list(
+                    exam.sections.order_by("order_index", "pk")
+                )
+                base_section = created_sections[0]
+                section_objects = []
+                for section_index, spec in enumerate(section_specs):
+                    if section_index == 0:
+                        target = base_section
+                        if spec["title"] and target.title != spec["title"]:
+                            target.title = spec["title"]
+                            target.save(update_fields=["title"])
+                    else:
+                        target = ExamSection.objects.create(
                             exam=exam,
-                            educator=request.user,
-                            section_id=target_section.pk,
-                            media_type=media_spec["media_type"],
-                            title=media_spec["title"],
-                            url=media_spec["url"],
-                            file_path=media_spec.get("file_path", ""),
+                            title=spec["title"],
+                            order_index=section_index + 1,
                         )
-                    except InvalidExam:
-                        continue
+                    section_objects.append(target)
 
-            for question_object, (_section_index, raw_question) in zip(
-                question_objects, flat_questions
-            ):
-                raw_media = raw_question.get("media")
-                media_items = raw_media if isinstance(raw_media, list) else [raw_media]
-                for raw_item in media_items:
-                    media_spec = _api_media_spec(raw_item)
-                    if media_spec is None:
-                        continue
-                    try:
-                        create_media(
-                            exam=exam,
-                            educator=request.user,
-                            question_id=question_object.pk,
-                            media_type=media_spec["media_type"],
-                            title=media_spec["title"],
-                            url=media_spec["url"],
-                            file_path=media_spec.get("file_path", ""),
-                        )
-                    except InvalidExam:
-                        continue
+            if existing_exam is None or not existing_exam.submissions.filter(is_test=False).exists():
+                question_objects = list(
+                    Question.objects.filter(exam=exam).order_by("order_index", "pk")
+                )
+                for question_object, section_index in zip(
+                    question_objects, question_sections
+                ):
+                    if 0 <= section_index < len(section_objects):
+                        target_section = section_objects[section_index]
+                        if question_object.section_id != target_section.pk:
+                            question_object.section = target_section
+                            question_object.save(update_fields=["section"])
+
+                for spec, target_section in zip(section_specs, section_objects):
+                    for raw_media in spec["media"]:
+                        media_spec = _api_media_spec(raw_media)
+                        if media_spec is None:
+                            continue
+                        try:
+                            create_media(
+                                exam=exam,
+                                educator=request.user,
+                                section_id=target_section.pk,
+                                media_type=media_spec["media_type"],
+                                title=media_spec["title"],
+                                url=media_spec["url"],
+                                file_path=media_spec.get("file_path", ""),
+                            )
+                        except InvalidExam:
+                            continue
+
+                for question_object, (_section_index, raw_question) in zip(
+                    question_objects, flat_questions
+                ):
+                    raw_media = raw_question.get("media")
+                    media_items = raw_media if isinstance(raw_media, list) else [raw_media]
+                    for raw_item in media_items:
+                        media_spec = _api_media_spec(raw_item)
+                        if media_spec is None:
+                            continue
+                        try:
+                            create_media(
+                                exam=exam,
+                                educator=request.user,
+                                question_id=question_object.pk,
+                                media_type=media_spec["media_type"],
+                                title=media_spec["title"],
+                                url=media_spec["url"],
+                                file_path=media_spec.get("file_path", ""),
+                            )
+                        except InvalidExam:
+                            continue
     except (InvalidExam, OperationNotAllowed) as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
     except Exception as exc:
@@ -4360,6 +4515,7 @@ def exam_save_api(request):
             "autosaved": autosave,
             "draft_reason": draft_reason,
             "link_token": exam.link_token,
+            "draft_token": exam.draft_token or "",
             "detail_url": detail_url,
             "evaluations_url": evaluations_url,
             "redirect_url": redirect_url,
@@ -4452,7 +4608,8 @@ def exam_update_schedule_api(request, pk):
 
     try:
         with transaction.atomic():
-            locked_exam = Exam.objects.select_for_update().get(pk=exam.pk)
+            acquire_educator_exam_lock(request.user.pk)
+            locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
             locked_exam.start_window = start
             locked_exam.end_window = end
             locked_exam.duration_minutes = duration
@@ -4935,6 +5092,7 @@ def exam_detail(request, pk):
 
     context = {
         "exam": exam,
+        "can_close_exam": exam.can_close,
         "exam_section_list": exam_section_list,
         "exam_sections_display": exam_sections_display,
         "exam_sections_label": exam_sections_label,
@@ -5472,11 +5630,12 @@ def educator_grade_direct(request):
 
 @role_required(UserRole.EDUCATOR)
 def exam_grade_direct(request, pk):
-    exam = get_object_or_404(
-        Exam.objects.active(),
-        pk=pk,
-        creator=request.user,
-    )
+    exam = Exam.objects.active().filter(pk=pk, creator=request.user).first()
+    if exam is None:
+        trashed_redirect = _redirect_if_exam_trashed_for_educator(request, pk)
+        if trashed_redirect is not None:
+            return trashed_redirect
+        raise Http404("No Exam matches the given query.")
     close_expired_submissions(exam=exam)
     first_pending = (
         Submission.objects.filter(
@@ -5513,17 +5672,46 @@ def exam_grade_direct(request, pk):
 
 @role_required(UserRole.EDUCATOR)
 def submission_grade(request, pk, submission_id):
-    exam = get_object_or_404(
-        Exam.objects.active(),
-        pk=pk,
-        creator=request.user,
-    )
+    exam = Exam.objects.active().filter(pk=pk, creator=request.user).first()
+    if exam is None:
+        trashed_redirect = _redirect_if_exam_trashed_for_educator(request, pk)
+        if trashed_redirect is not None:
+            return trashed_redirect
+        raise Http404("No Exam matches the given query.")
     close_expired_submissions(exam=exam)
-    submission = get_object_or_404(
-        Submission.objects.select_related("student", "tested_by", "exam"),
-        pk=submission_id,
-        exam=exam,
+    submission = (
+        Submission.objects.select_related("student", "tested_by", "exam")
+        .filter(pk=submission_id, exam=exam)
+        .first()
     )
+    if submission is None:
+        fallback_sub = (
+            Submission.objects.filter(
+                exam=exam,
+                is_test=False,
+                status=SubmissionStatus.SUBMITTED,
+            )
+            .order_by("student__last_name", "student__first_name", "pk")
+            .first()
+            or Submission.objects.filter(
+                exam=exam,
+                is_test=False,
+                status=SubmissionStatus.GRADED,
+            )
+            .order_by("student__last_name", "student__first_name", "pk")
+            .first()
+        )
+        messages.info(
+            request,
+            "La entrega solicitada ya no existe o fue eliminada.",
+        )
+        if fallback_sub is not None:
+            return redirect(
+                "assessments:submission_grade",
+                pk=exam.pk,
+                submission_id=fallback_sub.pk,
+            )
+        return redirect("assessments:exam_detail", pk=exam.pk)
     if submission.status == SubmissionStatus.IN_PROGRESS:
         messages.error(request, "Esta entrega aún está en curso.")
         return redirect("assessments:exam_detail", pk=exam.pk)
@@ -5677,6 +5865,10 @@ def submission_grade(request, pk, submission_id):
             )
             return redirect("assessments:exam_detail", pk=exam.pk)
 
+    raw_queue_status = (request.GET.get("status") or "all").strip().lower()
+    queue_status = raw_queue_status if raw_queue_status in ("all", "pending", "graded") else "all"
+    queue_query = (request.GET.get("q") or "").strip()
+
     gradable_qs = (
         Submission.objects.filter(
             exam=exam,
@@ -5690,6 +5882,8 @@ def submission_grade(request, pk, submission_id):
         if submission.is_test
         else gradable_qs.order_by("student__last_name", "student__first_name", "pk")
     )
+    gradable_pending_count = 0
+    gradable_graded_count = 0
     for item_sub in gradable_submissions:
         item_sub.final_score_es = (
             format_spanish_score(item_sub.final_score)
@@ -5701,6 +5895,79 @@ def submission_grade(request, pk, submission_id):
             if item_sub.target_max_score is not None
             else effective_max_points
         )
+        is_graded_item = item_sub.status == SubmissionStatus.GRADED
+        if is_graded_item:
+            gradable_graded_count += 1
+        else:
+            gradable_pending_count += 1
+        item_sub.status_filter_key = "graded" if is_graded_item else "pending"
+        item_sub.status_badge_label = "Calificada" if is_graded_item else "Pendiente"
+        raw_student_id = (
+            item_sub.student.id_number
+            if (not item_sub.is_test and item_sub.student_id and item_sub.student.id_number)
+            else ""
+        )
+        item_sub.student_id_display = format_id_number(raw_student_id) if raw_student_id else ""
+        item_sub.search_blob = " ".join(
+            part
+            for part in (
+                item_sub.participant_name,
+                item_sub.student_id_display,
+                normalize_id_number(raw_student_id) if raw_student_id else "",
+                item_sub.status_badge_label,
+            )
+            if part
+        ).lower()
+
+    gradable_total_count = len(gradable_submissions)
+    gradable_exams_switcher = []
+    if not submission.is_test:
+        switcher_qs = (
+            Exam.objects.active()
+            .filter(creator=request.user)
+            .annotate(
+                gradable_total=Count(
+                    "submissions",
+                    filter=Q(
+                        submissions__is_test=False,
+                        submissions__status__in=(
+                            SubmissionStatus.SUBMITTED,
+                            SubmissionStatus.GRADED,
+                        ),
+                    ),
+                ),
+                gradable_pending=Count(
+                    "submissions",
+                    filter=Q(
+                        submissions__is_test=False,
+                        submissions__status=SubmissionStatus.SUBMITTED,
+                    ),
+                ),
+                gradable_graded=Count(
+                    "submissions",
+                    filter=Q(
+                        submissions__is_test=False,
+                        submissions__status=SubmissionStatus.GRADED,
+                    ),
+                ),
+            )
+            .filter(Q(pk=exam.pk) | Q(gradable_total__gt=0))
+            .order_by("-created_at", "-pk")
+        )
+        for sw_exam in switcher_qs:
+            gradable_exams_switcher.append(
+                {
+                    "id": sw_exam.pk,
+                    "title": sw_exam.title,
+                    "grade": sw_exam.grade,
+                    "section": display_exam_sections(sw_exam.section) if sw_exam.section else "",
+                    "total_count": sw_exam.gradable_total,
+                    "pending_count": sw_exam.gradable_pending,
+                    "graded_count": sw_exam.gradable_graded,
+                    "grade_url": reverse("assessments:exam_grade_direct", args=[sw_exam.pk]),
+                    "is_current": sw_exam.pk == exam.pk,
+                }
+            )
     can_grade_points = (
         bool(answer_rows)
         and total_points >= MIN_QUESTION_POINTS
@@ -5714,6 +5981,12 @@ def submission_grade(request, pk, submission_id):
         "exam": exam,
         "submission": submission,
         "gradable_submissions": gradable_submissions,
+        "gradable_total_count": gradable_total_count,
+        "gradable_pending_count": gradable_pending_count,
+        "gradable_graded_count": gradable_graded_count,
+        "gradable_exams_switcher": gradable_exams_switcher,
+        "queue_status": queue_status,
+        "queue_query": queue_query,
         "answer_rows": answer_rows,
         "form": form,
         "total_points": total_points,
@@ -6701,29 +6974,15 @@ def roster_view(request, grade=None, section=None):
     pending_count = total_count - active_count
 
     if assigned_groups:
-        sections_by_year = _sections_by_year(groups=assigned_groups)
         grade_options = []
         for level, grades in academic_grade_choices():
             filtered_grades = [(g, g) for g in dict(grades).keys() if any(g == ag.grade for ag in assigned_groups)]
             if filtered_grades:
                 grade_options.append((level, filtered_grades))
-        section_options = sorted(
-            {
-                section
-                for sections in sections_by_year.values()
-                for section in sections
-            }
-        )
+        section_options = list(STANDARD_SECTIONS)
     else:
-        sections_by_year = _sections_by_year()
         grade_options = academic_grade_choices()
-        section_options = sorted(
-            {
-                section
-                for sections in sections_by_year.values()
-                for section in sections
-            }
-        )
+        section_options = list(STANDARD_SECTIONS)
 
     context = {
         "selected_grade": selected_grade,

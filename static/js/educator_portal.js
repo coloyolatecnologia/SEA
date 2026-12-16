@@ -81,8 +81,18 @@
         return el;
     }
 
+    function getDashboardBasePath() {
+        var initEl = byId("portal-init-data");
+        return (initEl && initEl.getAttribute("data-dashboard-url")) || "/educator/";
+    }
+
+    function isExamEditPathname(pathname) {
+        return /^\/educator\/exams\/\d+\/edit\/?$/.test(String(pathname || window.location.pathname || ""));
+    }
+
     function switchTopView(name, skipHistoryPush, forceBypassGuard) {
         var view = VIEWS.indexOf(name) >= 0 ? name : "home";
+        var dashboardBase = getDashboardBasePath();
         if (
             !forceBypassGuard &&
             window._educatorInitDone &&
@@ -104,7 +114,7 @@
                     }
                 }
                 var nextQs = nextParams.toString();
-                window.location.assign(window.location.pathname + (nextQs ? ("?" + nextQs) : ""));
+                window.location.assign(dashboardBase + (nextQs ? ("?" + nextQs) : ""));
             }, { mode: "navigate", targetView: view });
             return false;
         }
@@ -131,18 +141,27 @@
         if (breadcrumb) breadcrumb.textContent = LABELS[view];
         if (!skipHistoryPush && window._educatorInitDone && window.history && typeof window.history.pushState === "function") {
             var curParams = new URLSearchParams(window.location.search);
-            var curView = curParams.get("view") || "home";
+            var curView = isExamEditPathname() ? "creator" : (curParams.get("view") || "home");
             if (curView !== view) {
                 var nextUrlParams = new URLSearchParams();
                 if (view !== "home") {
                     nextUrlParams.set("view", view);
+                }
+                if (view === "creator") {
+                    var activeDraftId = (typeof window.creatorGetEditingExamId === "function" && window.creatorGetEditingExamId()) ||
+                        curParams.get("edit") ||
+                        curParams.get("exam") ||
+                        "";
+                    if (activeDraftId) {
+                        nextUrlParams.set("edit", String(activeDraftId));
+                    }
                 }
                 if (view === "evaluations") {
                     if (historyState.grade && historyState.grade !== "ALL") nextUrlParams.set("grade", historyState.grade);
                     if (historyState.section && historyState.section !== "ALL") nextUrlParams.set("section", historyState.section);
                 }
                 var qs = nextUrlParams.toString();
-                var nextHref = window.location.pathname + (qs ? ("?" + qs) : "");
+                var nextHref = dashboardBase + (qs ? ("?" + qs) : "");
                 window.history.pushState({ educatorView: view }, "", nextHref);
                 if (typeof window.portalPushNavUrl === "function") {
                     window.portalPushNavUrl(nextHref, false);
@@ -472,17 +491,17 @@
     function openCreatorWithContext(ctx) {
         var context = ctx || window._creatorContext || {};
         if (typeof window.creatorClearRecovery === "function") {
-            window.creatorClearRecovery();
+            window.creatorClearRecovery({ resetToken: true });
         }
         if (typeof window.creatorResetForNew === "function") {
             window.creatorResetForNew();
         }
         if (typeof switchTopView === "function") {
-            switchTopView("creator");
+            switchTopView("creator", true);
         }
         if (window.history && typeof window.history.replaceState === "function") {
             try {
-                var cleanHref = window.location.pathname + "?view=creator";
+                var cleanHref = getDashboardBasePath() + "?view=creator";
                 window.history.replaceState({ educatorView: "creator" }, "", cleanHref);
             } catch (_) {}
         }
@@ -521,12 +540,8 @@
                 sectionEl.disabled = false;
                 if (typeof window.creatorSetSectionValue === "function") {
                     window.creatorSetSectionValue(context.section);
-                } else if (!setFilterValue("creator-section", context.section)) {
-                    var extraSecOpt = document.createElement("option");
-                    extraSecOpt.value = context.section;
-                    extraSecOpt.textContent = context.section;
-                    sectionEl.appendChild(extraSecOpt);
-                    sectionEl.value = context.section;
+                } else {
+                    setFilterValue("creator-section", context.section);
                 }
                 sectionEl.dispatchEvent(new Event("change", { bubbles: true }));
             } else if (!context.grade) {
@@ -936,7 +951,7 @@
         setFilterValue("grading-year-filter", normGrade);
         syncYearScopedSectionSelect("grading-section-filter", normGrade, historyState.section);
 
-        document.querySelectorAll('form[data-delete-exam-form="true"]').forEach(function (form) {
+        document.querySelectorAll('form[data-delete-exam-form="true"], form[data-empty-trash-form="true"]').forEach(function (form) {
             var gInput = form.querySelector('input[name="grade"]');
             var sInput = form.querySelector('input[name="section"]');
             if (gInput) gInput.value = normGrade !== "ALL" ? normGrade : "";
@@ -2335,16 +2350,10 @@
             return;
         }
         var allowed = ["A", "B", "C"];
-        var configured = Array.isArray(sectionsByGrade[selectedGrade]) ? sectionsByGrade[selectedGrade] : [];
-        configured.forEach(function (sec) {
-            var clean = String(sec || "").trim();
-            var lc = clean.toLowerCase();
-            if (clean && lc !== "todas" && lc !== "all" && allowed.indexOf(clean) < 0) allowed.push(clean);
-        });
-        sectionSelect.disabled = allowed.length === 0;
+        sectionSelect.disabled = false;
         var placeholder = document.createElement("option");
         placeholder.value = "";
-        placeholder.textContent = allowed.length ? "Seleccione una sección" : "Sin secciones registradas";
+        placeholder.textContent = "Seleccione una sección";
         sectionSelect.appendChild(placeholder);
         allowed.forEach(function (sec) {
             var opt = document.createElement("option");
@@ -2352,7 +2361,12 @@
             opt.textContent = sec;
             sectionSelect.appendChild(opt);
         });
-        sectionSelect.value = allowed.indexOf(current) >= 0 ? current : "";
+        var allOpt = document.createElement("option");
+        allOpt.value = allowed.join(",");
+        allOpt.textContent = allowed.join(", ");
+        allOpt.setAttribute("data-all-sections-option", "1");
+        sectionSelect.appendChild(allOpt);
+        sectionSelect.value = (allowed.indexOf(current) >= 0 || current === allOpt.value) ? current : "";
         if (typeof window.creatorSyncCustomSelects === "function") {
             window.creatorSyncCustomSelects();
         }
@@ -2583,11 +2597,28 @@
         var urlSection = params.get("section") || "";
         var urlDate = params.get("date") || "";
         var urlSubject = params.get("subject") || "";
-        var isEditingUrl = Boolean(params.get("edit") || params.get("exam"));
+        var isEditingUrl = Boolean(
+            params.get("edit") ||
+            params.get("exam") ||
+            byId("creator-edit-exam-data") ||
+            isExamEditPathname()
+        );
         if (view === "evaluations" && (urlGrade || urlSection)) {
             applyEvaluationsScope(urlGrade || "ALL", urlSection || "ALL", false);
         } else {
             applyEvaluationsScope("ALL", "ALL", false);
+        }
+        function readStoredCreatorRecovery() {
+            try {
+                var builderRoot = byId("view-creator") || byId("creator-builder");
+                var userKey = (builderRoot && builderRoot.dataset.userKey) || "anon";
+                var raw = window.localStorage.getItem("loyolaCreatorRecoveryDraft:" + userKey);
+                if (!raw) return null;
+                var parsed = JSON.parse(raw);
+                return (parsed && parsed.payload) ? parsed : null;
+            } catch (_) {
+                return null;
+            }
         }
         function hasStoredCreatorRecovery() {
             if (typeof window.creatorHasRecovery === "function") {
@@ -2595,23 +2626,17 @@
                     return Boolean(window.creatorHasRecovery());
                 } catch (_) {}
             }
-            try {
-                var builderRoot = byId("view-creator") || byId("creator-builder");
-                var userKey = (builderRoot && builderRoot.dataset.userKey) || "anon";
-                var raw = window.localStorage.getItem("loyolaCreatorRecoveryDraft:" + userKey);
-                if (!raw) return false;
-                var parsed = JSON.parse(raw);
-                return Boolean(parsed && parsed.payload);
-            } catch (_) {
-                return false;
-            }
+            return Boolean(readStoredCreatorRecovery());
         }
         if (view !== "evaluations" && !isEditingUrl && (urlGrade || urlSection || urlDate || urlSubject)) {
             if (hasStoredCreatorRecovery()) {
+                var storedSnap = readStoredCreatorRecovery();
                 switchTopView("creator", true);
                 if (window.history && typeof window.history.replaceState === "function") {
                     try {
-                        window.history.replaceState({ educatorView: "creator" }, "", window.location.pathname + "?view=creator");
+                        var recHref = getDashboardBasePath() + "?view=creator" +
+                            (storedSnap && storedSnap.editingExamId ? ("&edit=" + encodeURIComponent(String(storedSnap.editingExamId))) : "");
+                        window.history.replaceState({ educatorView: "creator" }, "", recHref);
                     } catch (_) {}
                 }
             } else {

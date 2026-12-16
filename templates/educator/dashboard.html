@@ -17,19 +17,20 @@
 <div id="portal-init-data"
      data-active-view="{{ active_view|default:'home' }}"
      data-active-subview="{{ active_subview|default:'monitor' }}"
+     data-dashboard-url="{% url 'assessments:educator_dashboard' %}"
      style="display:none;"></div>
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/educator_portal.js' %}?v=20261216d"></script>
-<script src="{% static 'js/creator_builder.js' %}?v=20261216d"></script>
+<script src="{% static 'js/educator_portal.js' %}?v=20261216l"></script>
+<script src="{% static 'js/creator_builder.js' %}?v=20261216m"></script>
 <script>
     document.addEventListener("DOMContentLoaded", function () {
         const initEl = document.getElementById("portal-init-data");
         const activeView = (initEl && initEl.dataset.activeView) || "home";
         const urlParams = new URLSearchParams(window.location.search);
         if (typeof switchTopView === "function") {
-            switchTopView(urlParams.get("view") || activeView);
+            switchTopView(urlParams.get("view") || activeView, true, true);
         }
     });
 </script>
