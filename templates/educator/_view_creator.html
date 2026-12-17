@@ -348,15 +348,15 @@
         </div>
     </div>
 
-    <div id="creator-leave-confirm-modal" class="loyola-confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="creator-leave-modal-title" aria-describedby="creator-leave-modal-message" data-creator-leave-backdrop>
+    <div id="creator-leave-confirm-modal" class="loyola-confirm-backdrop hidden" hidden role="dialog" aria-modal="true" aria-labelledby="creator-leave-modal-title" aria-describedby="creator-leave-modal-message" data-creator-leave-backdrop>
         <div class="loyola-confirm-dialog modal-animate" role="document">
             <div class="loyola-confirm-body">
                 <div class="loyola-confirm-icon loyola-confirm-icon-soft" aria-hidden="true">
-                    <i class="fa-solid fa-floppy-disk"></i>
+                    <i id="creator-leave-modal-icon" class="fa-solid fa-floppy-disk"></i>
                 </div>
                 <div class="loyola-confirm-copy">
-                    <h3 id="creator-leave-modal-title" class="loyola-confirm-title">¿Seguro que deseas salir?</h3>
-                    <p id="creator-leave-modal-message" class="loyola-confirm-message">Si sales ahora, esta evaluación se guardará como borrador («sin nombre») para no perder tu progreso, o puedes continuar creando el examen.</p>
+                    <h3 id="creator-leave-modal-title" class="loyola-confirm-title">¿Seguro que deseas salir del creador?</h3>
+                    <p id="creator-leave-modal-message" class="loyola-confirm-message">Si sales ahora, esta evaluación sin título se guardará en borradores como «sin nombre» para no perder tu progreso.</p>
                     <p id="creator-leave-modal-status" class="hidden mt-2 text-[11px] font-bold text-loyola bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="status"></p>
                 </div>
             </div>

@@ -2807,6 +2807,11 @@ html.dark-mode .loyola-confirm-btn-cancel {
     border-color: #52525b;
     color: #f4f4f5;
 }
+html.dark-mode .loyola-confirm-btn-cancel:hover {
+    background: #32323a;
+    border-color: #676774;
+    color: #ffffff;
+}
 
 /* Section Banner First + Strong Question Hierarchy Inside Card */
 .question-section-banner {

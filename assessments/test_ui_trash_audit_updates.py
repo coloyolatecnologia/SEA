@@ -2798,14 +2798,35 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn('const UNNAMED_DRAFT_NOTICE_KEY = "loyolaCreatorUnnamedDraftNotice";', builder_js)
         self.assertIn("recordUnnamedDraftNotice", builder_js)
         self.assertIn('code === "KeyR"', builder_js)
+        self.assertIn("keyCode === 82", builder_js)
+        self.assertIn("keyCode === 116", builder_js)
         self.assertIn("BrowserRefresh", builder_js)
+        self.assertIn("isReloadKeyEvent", builder_js)
+        self.assertIn('[data-reload-page], [data-action="reload"]', builder_js)
         self.assertIn("guardCreatorReload", builder_js)
         self.assertIn("shouldGuardCreatorReload", builder_js)
         self.assertIn("window.creatorShouldGuardReload = shouldGuardCreatorReload;", builder_js)
+        should_guard_block = re.search(
+            r"function shouldGuardCreatorReload\(\)\s*\{(.*?)\n    \}",
+            builder_js,
+            re.S,
+        )
+        self.assertIsNotNone(should_guard_block)
+        self.assertIn("return true;", should_guard_block.group(1))
+        self.assertNotIn("hasMeaningfulDraftContent", should_guard_block.group(1))
+        self.assertIn("se guardará en borradores como «sin nombre»", builder_js)
+        self.assertIn("stayBtn.classList.toggle(\"loyola-confirm-btn-primary\", isReloadedNotice);", builder_js)
+        self.assertIn("getCurrentCreatorHref(saveResult.exam_id)", builder_js)
         self.assertIn("consumeCreatorBrowserReloadNotice", builder_js)
         self.assertIn("recordCreatorBrowserReloadNotice", builder_js)
         self.assertIn("Evaluación resguardada al recargar", builder_js)
+        self.assertIn("creator_builder.js?v=20261217j", html)
         self.assertIn("#creator-leave-confirm-modal.is-open", base_css)
+        classic_form_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "educator_exam_form.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("isReloadShortcut", classic_form_js)
+        self.assertIn("«sin nombre»", classic_form_js)
         self.assertIn('id="view-creator" class="view-section active', html)
         self.assertIn("persistEmergencyDraftOnUnload", builder_js)
         self.assertIn("openCreatorLeaveModal", builder_js)

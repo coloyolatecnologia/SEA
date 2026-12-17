@@ -1481,17 +1481,7 @@
         if (!isCreatorViewVisible() || state.savingExplicit || state.allowLeaveBypass) {
             return false;
         }
-        if (
-            state.activeUploads > 0 ||
-            state.editingExamId ||
-            state.loadedExistingExamId ||
-            state.hasUserModifiedSinceLoad ||
-            state.dirty
-        ) {
-            return true;
-        }
-        const payload = collectPayload({ keepEmptySections: true });
-        return hasMeaningfulDraftContent(payload);
+        return true;
     }
 
     function armCreatorHistoryGuard() {
@@ -1536,11 +1526,16 @@
     function closeCreatorLeaveModal() {
         const modal = document.getElementById("creator-leave-confirm-modal");
         if (modal) {
+            modal.hidden = true;
             modal.classList.add("hidden");
             modal.classList.remove("flex", "is-open");
         }
         const saveBtn = document.getElementById("creator-leave-save-btn");
         const stayBtn = document.getElementById("creator-leave-stay-btn");
+        const iconEl = document.getElementById("creator-leave-modal-icon");
+        if (iconEl) {
+            iconEl.className = "fa-solid fa-floppy-disk";
+        }
         if (saveBtn) {
             saveBtn.classList.remove("hidden");
             saveBtn.disabled = false;
@@ -1548,6 +1543,8 @@
         if (stayBtn) {
             stayBtn.textContent = "Continuar creando";
             stayBtn.disabled = false;
+            stayBtn.classList.add("loyola-confirm-btn-cancel");
+            stayBtn.classList.remove("loyola-confirm-btn-primary", "loyola-confirm-btn-danger");
         }
         const statusEl = document.getElementById("creator-leave-modal-status");
         if (statusEl) {
@@ -1574,6 +1571,7 @@
 
         const titleEl = document.getElementById("creator-leave-modal-title");
         const messageEl = document.getElementById("creator-leave-modal-message");
+        const iconEl = document.getElementById("creator-leave-modal-icon");
         const saveBtn = document.getElementById("creator-leave-save-btn");
         const saveLabel = document.getElementById("creator-leave-save-label");
         const stayBtn = document.getElementById("creator-leave-stay-btn");
@@ -1583,6 +1581,9 @@
         const isReload = mode === "reload";
         const isReloadedNotice = mode === "reloaded";
 
+        if (iconEl) {
+            iconEl.className = isReload ? "fa-solid fa-rotate-right" : "fa-solid fa-floppy-disk";
+        }
         if (titleEl) {
             titleEl.textContent = isReloadedNotice
                 ? "Evaluación resguardada al recargar"
@@ -1593,16 +1594,16 @@
         if (messageEl) {
             if (isReloadedNotice) {
                 messageEl.textContent = titleInfo.isUntitled
-                    ? "La página se recargó desde el navegador. Tu evaluación sin título quedó guardada como borrador («sin nombre») para no perder tu progreso."
+                    ? "La página se recargó desde el navegador. Tu evaluación sin título quedó guardada en borradores como «sin nombre» para no perder tu progreso."
                     : "La página se recargó desde el navegador. Tu borrador «" + titleInfo.label + "» se conservó para que continúes editando.";
             } else if (isReload) {
                 messageEl.textContent = titleInfo.isUntitled
-                    ? "Si recargas ahora, esta evaluación se guardará como borrador («sin nombre») para no perder tu progreso, o puedes continuar creando el examen."
-                    : "Si recargas ahora, «" + titleInfo.label + "» se guardará como borrador para no perder tu progreso, o puedes continuar creando el examen.";
+                    ? "Si recargas ahora, esta evaluación sin título se guardará en borradores como «sin nombre» para no perder tu progreso."
+                    : "Si recargas ahora, «" + titleInfo.label + "» se guardará en borradores para no perder tu progreso.";
             } else {
                 messageEl.textContent = titleInfo.isUntitled
-                    ? "Si sales ahora, esta evaluación se guardará como borrador («sin nombre») para no perder tu progreso, o puedes continuar creando el examen."
-                    : "Si sales ahora, «" + titleInfo.label + "» se guardará como borrador para no perder tu progreso, o puedes continuar creando el examen.";
+                    ? "Si sales ahora, esta evaluación sin título se guardará en borradores como «sin nombre» para no perder tu progreso."
+                    : "Si sales ahora, «" + titleInfo.label + "» se guardará en borradores para no perder tu progreso.";
             }
         }
         if (saveLabel) {
@@ -1619,6 +1620,8 @@
             stayBtn.textContent = (isReloadedNotice || state.loadedExistingExamId)
                 ? "Continuar editando"
                 : "Continuar creando";
+            stayBtn.classList.toggle("loyola-confirm-btn-cancel", !isReloadedNotice);
+            stayBtn.classList.toggle("loyola-confirm-btn-primary", isReloadedNotice);
         }
         if (statusEl) {
             statusEl.textContent = "";
@@ -1812,15 +1815,24 @@
     function guardCreatorReload(reloadFn) {
         const proceedReload = typeof reloadFn === "function"
             ? reloadFn
-            : function () { window.location.reload(); };
+            : function (saveResult) {
+                const targetHref = (saveResult && saveResult.ok && saveResult.exam_id)
+                    ? getCurrentCreatorHref(saveResult.exam_id)
+                    : "";
+                if (targetHref && (window.location.pathname + window.location.search) !== targetHref) {
+                    window.location.replace(targetHref);
+                    return;
+                }
+                window.location.reload();
+            };
         if (!shouldGuardCreatorReload()) {
-            proceedReload();
+            proceedReload(null);
             return false;
         }
         openCreatorLeaveModal({
             mode: "reload",
-            proceed: function () {
-                proceedReload();
+            proceed: function (saveResult) {
+                proceedReload(saveResult);
             },
         });
         return true;
@@ -1897,6 +1909,15 @@
                 persistEmergencyDraftOnUnload({ recordNotice: false });
             }
         });
+        window.addEventListener("pageshow", function (event) {
+            if (event && event.persisted) {
+                state.allowLeaveBypass = false;
+                state.savingExplicit = false;
+                if (state.leaveModalOpen) {
+                    closeCreatorLeaveModal();
+                }
+            }
+        });
         window.addEventListener("pagehide", function () {
             if (state.allowLeaveBypass || state.savingExplicit) {
                 return;
@@ -1924,24 +1945,29 @@
                 /* keep unload resilient if storage is unavailable */
             }
         });
-        window.addEventListener("keydown", function (event) {
+        function isReloadKeyEvent(event) {
             const key = String(event.key || "").toLowerCase();
             const code = String(event.code || "");
-            const isReloadShortcut =
+            const keyCode = Number(event.keyCode || event.which || 0);
+            return (
                 key === "f5" ||
                 code === "F5" ||
-                event.keyCode === 116 ||
+                keyCode === 116 ||
                 key === "browserrefresh" ||
                 key === "refresh" ||
                 code === "BrowserRefresh" ||
-                ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "r" || code === "KeyR"));
-            if (!isReloadShortcut) {
+                ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "r" || code === "KeyR" || keyCode === 82))
+            );
+        }
+        window.addEventListener("keydown", function (event) {
+            if (!isReloadKeyEvent(event)) {
                 return;
             }
             if (!shouldGuardCreatorReload()) {
                 return;
             }
             event.preventDefault();
+            event.returnValue = false;
             if (typeof event.stopImmediatePropagation === "function") {
                 event.stopImmediatePropagation();
             } else {
@@ -1950,15 +1976,22 @@
             if (state.leaveModalOpen) {
                 return;
             }
-            guardCreatorReload(function () {
-                window.location.reload();
-            });
+            guardCreatorReload();
         }, true);
         document.addEventListener("click", function (event) {
             if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
                 return;
             }
-            if (!hasActiveExamCreationProgress() || state.leaveModalOpen) {
+            if (state.leaveModalOpen) {
+                return;
+            }
+            const reloadTrigger = event.target && event.target.closest
+                ? event.target.closest('[data-reload-page], [data-action="reload"]')
+                : null;
+            if (reloadTrigger && shouldGuardCreatorReload()) {
+                event.preventDefault();
+                event.stopPropagation();
+                guardCreatorReload();
                 return;
             }
             const anchor = event.target && event.target.closest ? event.target.closest("a[href]") : null;
@@ -1968,6 +2001,23 @@
             }
             const rawHref = (anchor.getAttribute("href") || "").trim();
             if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("javascript:") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) {
+                return;
+            }
+            let isSameCreatorReload = false;
+            try {
+                const parsedAnchor = new URL(anchor.href, window.location.origin);
+                isSameCreatorReload =
+                    parsedAnchor.origin === window.location.origin &&
+                    parsedAnchor.pathname === window.location.pathname &&
+                    parsedAnchor.search === window.location.search;
+            } catch (_) {}
+            if (isSameCreatorReload && shouldGuardCreatorReload()) {
+                event.preventDefault();
+                event.stopPropagation();
+                guardCreatorReload();
+                return;
+            }
+            if (!hasActiveExamCreationProgress()) {
                 return;
             }
             event.preventDefault();

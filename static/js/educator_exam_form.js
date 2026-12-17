@@ -235,3 +235,74 @@
     titleInput.addEventListener("input", sanitize);
     titleInput.addEventListener("blur", sanitize);
 })();
+
+(function () {
+    "use strict";
+
+    var formEl = document.querySelector("form[novalidate]");
+    var titleInput = document.getElementById("id_title");
+    if (!formEl || !titleInput) {
+        return;
+    }
+
+    var reloadConfirmOpen = false;
+    var allowReload = false;
+
+    function isReloadShortcut(event) {
+        var key = String(event.key || "").toLowerCase();
+        var code = String(event.code || "");
+        var keyCode = Number(event.keyCode || event.which || 0);
+        return (
+            key === "f5" ||
+            code === "F5" ||
+            keyCode === 116 ||
+            key === "browserrefresh" ||
+            key === "refresh" ||
+            code === "BrowserRefresh" ||
+            ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "r" || code === "KeyR" || keyCode === 82))
+        );
+    }
+
+    function requestClassicReloadConfirmation() {
+        if (reloadConfirmOpen || allowReload) {
+            return;
+        }
+        var currentTitle = String(titleInput.value || "").trim();
+        var isUntitled = !currentTitle || currentTitle.toLowerCase() === "sin nombre";
+        var msg = isUntitled
+            ? "Si recargas ahora, perderás los cambios no guardados de esta evaluación sin título (recuerda que los borradores sin título se guardan como «sin nombre» en el creador)."
+            : "Si recargas ahora, perderás los cambios no guardados en «" + currentTitle + "».";
+        if (typeof window.loyolaConfirm !== "function") {
+            return;
+        }
+        reloadConfirmOpen = true;
+        window.loyolaConfirm({
+            title: "¿Seguro que deseas recargar la página?",
+            message: msg,
+            confirmLabel: "Recargar",
+            cancelLabel: "Continuar editando",
+            danger: true,
+            icon: "fa-solid fa-rotate-right",
+        }).then(function (confirmed) {
+            reloadConfirmOpen = false;
+            if (confirmed) {
+                allowReload = true;
+                window.location.reload();
+            }
+        });
+    }
+
+    window.addEventListener("keydown", function (event) {
+        if (allowReload || !isReloadShortcut(event)) {
+            return;
+        }
+        event.preventDefault();
+        event.returnValue = false;
+        if (typeof event.stopImmediatePropagation === "function") {
+            event.stopImmediatePropagation();
+        } else {
+            event.stopPropagation();
+        }
+        requestClassicReloadConfirmation();
+    }, true);
+})();
