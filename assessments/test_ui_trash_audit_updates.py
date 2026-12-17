@@ -2821,7 +2821,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertNotIn("Evaluación resguardada al recargar", builder_js)
         self.assertNotIn('mode: "reloaded"', builder_js)
         self.assertNotIn("recordCreatorBrowserReloadNotice", builder_js)
-        self.assertIn("creator_builder.js?v=20261217k", html)
+        self.assertIn("creator_builder.js?v=20261217l", html)
         self.assertIn("#creator-leave-confirm-modal.is-open", base_css)
         # Priority-based point-distribution engine & direct 0,00 scroll/focus validation
         for token in (
@@ -3992,6 +3992,74 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(serialized_edit["draft_token"], token_1)
         self.assertEqual(serialized_edit["title"], "sin nombre")
 
+        # 3b) Autosaving a pinned 20,00 question + system 0,00 question across native reload
+        #     preserves exact draft points & points_manual flag without creating duplicate drafts
+        pinned_reload_payload = dict(reload_payload)
+        pinned_reload_payload["sections"] = [
+            {
+                "title": "Sección 1",
+                "questions": [
+                    {
+                        "type": "short",
+                        "prompt": "Pregunta fija en 20",
+                        "points": 20,
+                        "points_manual": True,
+                        "answer": "Respuesta A",
+                    },
+                    {
+                        "type": "short",
+                        "prompt": "Pregunta nueva en 0",
+                        "points": 0,
+                        "points_manual": False,
+                        "answer": "Respuesta B",
+                    },
+                ],
+            }
+        ]
+        resp_2b = self.client.post(
+            save_url,
+            data=json.dumps(pinned_reload_payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_2b.status_code, 200)
+        self.assertEqual(resp_2b.json()["exam_id"], draft_pk)
+        self.assertEqual(
+            Exam.objects.filter(creator=self.educator).count(),
+            initial_draft_count + 1,
+        )
+        edit_pinned_resp = self.client.get(reverse("assessments:exam_edit", args=[draft_pk]))
+        self.assertEqual(edit_pinned_resp.status_code, 200)
+        edit_pinned_match = re.search(
+            r'<script id="creator-edit-exam-data"[^>]*>(.*?)</script>',
+            edit_pinned_resp.content.decode("utf-8"),
+            re.S,
+        )
+        self.assertIsNotNone(edit_pinned_match)
+        serialized_pinned = json.loads(edit_pinned_match.group(1))
+        serialized_qs = serialized_pinned["sections"][0]["questions"]
+        self.assertEqual(len(serialized_qs), 2)
+        self.assertEqual(serialized_qs[0]["points"], 20.0)
+        self.assertTrue(serialized_qs[0]["points_manual"])
+        self.assertEqual(serialized_qs[1]["points"], 0.0)
+        self.assertFalse(serialized_qs[1]["points_manual"])
+
+        # Explicit save with 0,00 question is rejected on backend
+        explicit_zero_payload = dict(pinned_reload_payload)
+        explicit_zero_payload.update(
+            {
+                "exam_id": draft_pk,
+                "title": "Con cero puntos",
+                "autosave": False,
+                "publish": False,
+            }
+        )
+        resp_zero = self.client.post(
+            save_url,
+            data=json.dumps(explicit_zero_payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_zero.status_code, 400)
+
         # 4) Explicit save (Guardar borrador) with same draft_token/exam_id updates in place
         explicit_payload = dict(reload_payload)
         explicit_payload.update(
@@ -4016,6 +4084,8 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             Exam.objects.filter(creator=self.educator).count(),
             initial_draft_count + 1,
         )
+        consolidated_q = Exam.objects.get(pk=draft_pk).questions.first()
+        self.assertNotIn("draft_points", consolidated_q.correct_answer_payload)
 
         # 5) Legacy draft (empty draft_token) reopened and saved binds draft_token in place,
         #    so subsequent token-only reloads update that same legacy draft without duplicating

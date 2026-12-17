@@ -297,7 +297,6 @@
             return;
         }
         event.preventDefault();
-        event.returnValue = false;
         if (typeof event.stopImmediatePropagation === "function") {
             event.stopImmediatePropagation();
         } else {

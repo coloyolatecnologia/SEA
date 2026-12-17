@@ -41,8 +41,13 @@
     const UNNAMED_DRAFT_TITLE = "sin nombre";
     const UNNAMED_DRAFT_NOTICE_KEY = "loyolaCreatorUnnamedDraftNotice";
     const LEGACY_BROWSER_RELOAD_NOTICE_KEY = "loyolaCreatorBrowserReloadNotice";
+    const LEGACY_RELOAD_NOTICE_KEYS = [
+        LEGACY_BROWSER_RELOAD_NOTICE_KEY,
+        "loyolaCreatorReloadNotice",
+        "creatorReloadNotice",
+    ];
     const CREATOR_ASSET_CACHE_KEY = "loyolaCreatorAssetCacheVersion";
-    const CREATOR_ASSET_CACHE_VERSION = "20261217k";
+    const CREATOR_ASSET_CACHE_VERSION = "20261217l";
     const TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_";
     const EXAM_TITLE_ALLOWED_RE = /^[\p{L}\p{Nd} _.]+$/u;
     const EXAM_TITLE_DISALLOWED_RE = /[^\p{L}\p{Nd} _.]/gu;
@@ -1391,12 +1396,25 @@
     }
 
     function purgeStaleCreatorCachesAndNotices() {
+        LEGACY_RELOAD_NOTICE_KEYS.forEach(function (legacyKey) {
+            try {
+                window.sessionStorage.removeItem(legacyKey);
+            } catch (_) {}
+            try {
+                window.localStorage.removeItem(legacyKey);
+            } catch (_) {}
+        });
         try {
-            window.sessionStorage.removeItem(LEGACY_BROWSER_RELOAD_NOTICE_KEY);
-        } catch (_) {}
-        try {
-            window.localStorage.removeItem(LEGACY_BROWSER_RELOAD_NOTICE_KEY);
-        } catch (_) {}
+            const rawRecovery = window.localStorage.getItem(recoveryStorageKey());
+            if (rawRecovery) {
+                const parsedRecovery = JSON.parse(rawRecovery);
+                if (!parsedRecovery || typeof parsedRecovery !== "object" || !parsedRecovery.payload) {
+                    window.localStorage.removeItem(recoveryStorageKey());
+                }
+            }
+        } catch (_) {
+            try { window.localStorage.removeItem(recoveryStorageKey()); } catch (__) {}
+        }
         try {
             const storedVersion = window.localStorage.getItem(CREATOR_ASSET_CACHE_KEY);
             if (storedVersion !== CREATOR_ASSET_CACHE_VERSION) {
@@ -1499,8 +1517,8 @@
         setAutosaveStatus("Borrador recuperado", "saved");
         showFeedback(
             restoredTitle && isTemporaryDraftTitle(restoredTitle)
-                ? "Se recuperó tu avance como borrador «" + restoredTitle + "». Puedes cambiar el título cuando gustes."
-                : "Se recuperó tu borrador guardado automáticamente para continuar donde quedaste.",
+                ? "Borrador «" + restoredTitle + "» recuperado."
+                : "Borrador recuperado.",
             "info"
         );
         if (parsed.synced === true && parsed.editingExamId) {
@@ -2202,7 +2220,6 @@
                 return;
             }
             event.preventDefault();
-            event.returnValue = false;
             if (typeof event.stopImmediatePropagation === "function") {
                 event.stopImmediatePropagation();
             } else {
@@ -5160,7 +5177,16 @@
     }
 
     function evaluatePublishReadiness() {
-        if (!root) return { ready: false, reason: "El creador no está inicializado." };
+        if (!root) return { ready: false, reason: "Creador no inicializado." };
+
+        const zeroCard = findFirstZeroPointQuestionCard();
+        if (zeroCard) {
+            return {
+                ready: false,
+                zeroPointCard: zeroCard,
+                reason: "",
+            };
+        }
 
         const titleEl = document.getElementById("creator-title");
         const subjectEl = document.getElementById("creator-subject");
@@ -5173,7 +5199,7 @@
         if (isTemporaryDraftTitle(titleVal)) {
             return {
                 ready: false,
-                reason: "Asigna un título definitivo al examen antes de publicar este borrador.",
+                reason: "Asigna un título al examen.",
             };
         }
         if (!isValidExamTitle(titleVal)) {
@@ -5185,19 +5211,19 @@
         if (subjectEl && !String(subjectEl.value || "").trim()) {
             return {
                 ready: false,
-                reason: "Selecciona una materia para habilitar Guardar y publicar.",
+                reason: "Selecciona una materia.",
             };
         }
         if (gradeEl && !String(gradeEl.value || "").trim()) {
             return {
                 ready: false,
-                reason: "Selecciona el año para habilitar Guardar y publicar.",
+                reason: "Selecciona el año.",
             };
         }
         if (sectionEl && !String(sectionEl.value || "").trim()) {
             return {
                 ready: false,
-                reason: "Selecciona la sección para habilitar Guardar y publicar.",
+                reason: "Selecciona la sección.",
             };
         }
         const dateVal = dateEl ? String(dateEl.value || "").trim() : "";
@@ -5205,39 +5231,39 @@
         if (!dateVal) {
             return {
                 ready: false,
-                reason: "Selecciona la fecha de la evaluación para habilitar Guardar y publicar.",
+                reason: "Selecciona la fecha.",
             };
         }
         if (activeToday && dateVal < activeToday) {
             return {
                 ready: false,
-                reason: "La fecha de la evaluación no puede ser anterior a hoy.",
+                reason: "La fecha no puede ser anterior a hoy.",
             };
         }
         if (activeToday && dateVal > activeToday) {
             return {
                 ready: false,
-                reason: "Las evaluaciones con fecha futura se guardan como borrador; ajusta la fecha a hoy para publicar.",
+                reason: "Fecha futura: se guarda como borrador.",
             };
         }
         const durVal = durationEl ? parseInt(durationEl.value, 10) : 0;
         if (!durVal || durVal <= 0) {
             return {
                 ready: false,
-                reason: "Define una duración mayor a 0 minutos para habilitar Guardar y publicar.",
+                reason: "Define una duración mayor a 0 min.",
             };
         }
         const targetMax = getTargetMaxScore();
         if (Number.isNaN(targetMax) || !isAllowedThresholdScore(targetMax)) {
             return {
                 ready: false,
-                reason: "Selecciona una nota máxima estandarizada (5,00, 10,00, 15,00 o 20,00 puntos).",
+                reason: "Selecciona una nota máxima (5,00, 10,00, 15,00 o 20,00).",
             };
         }
 
         const sectionNodes = Array.prototype.slice.call(root.querySelectorAll("[data-section]"));
         if (!sectionNodes.length) {
-            return { ready: false, reason: "Añade al menos una sección con una pregunta para publicar." };
+            return { ready: false, reason: "Agrega al menos una pregunta." };
         }
         let totalPts = 0;
         let totalQ = 0;
@@ -5249,7 +5275,7 @@
             if (!cards.length) {
                 return {
                     ready: false,
-                    reason: 'La sección "' + secName + '" aún no tiene preguntas. Añade una pregunta y completa sus criterios para publicar.',
+                    reason: 'Agrega una pregunta en "' + secName + '".',
                 };
             }
             for (let qIdx = 0; qIdx < cards.length; qIdx += 1) {
@@ -5261,7 +5287,7 @@
                 if (!prompt) {
                     return {
                         ready: false,
-                        reason: "Completa el enunciado de todas las preguntas para habilitar Guardar y publicar.",
+                        reason: "Completa el enunciado de todas las preguntas.",
                     };
                 }
                 const ptsEl = card.querySelector("[data-points]");
@@ -5270,13 +5296,13 @@
                     return {
                         ready: false,
                         zeroPointCard: card,
-                        reason: "Asigna puntos a esta pregunta.",
+                        reason: "",
                     };
                 }
                 if (pts > targetMax) {
                     return {
                         ready: false,
-                        reason: "Ninguna pregunta puede superar la nota máxima seleccionada (" + formatNumber(targetMax) + " puntos).",
+                        reason: "Máximo " + formatNumber(targetMax) + " pts por pregunta.",
                     };
                 }
                 totalPts += pts;
@@ -5287,7 +5313,7 @@
                     if (opts.length < 2 || !hasCorrect) {
                         return {
                             ready: false,
-                            reason: "Completa al menos 2 opciones y marca la respuesta correcta en las preguntas de selección.",
+                            reason: "Completa 2 opciones y marca la correcta.",
                         };
                     }
                 } else if (type === "fill") {
@@ -5296,7 +5322,7 @@
                     if (!hasCorrect) {
                         return {
                             ready: false,
-                            reason: "Agrega y marca al menos una respuesta correcta en las preguntas de rellenar espacios.",
+                            reason: "Marca al menos una respuesta correcta.",
                         };
                     }
                 } else if (type === "truefalse") {
@@ -5304,7 +5330,7 @@
                     if (ans !== "true" && ans !== "false") {
                         return {
                             ready: false,
-                            reason: "Selecciona Verdadero o Falso como respuesta correcta.",
+                            reason: "Selecciona Verdadero o Falso.",
                         };
                     }
                 } else if (type === "short" || type === "multimedia") {
@@ -5313,7 +5339,7 @@
                     if (!refText) {
                         return {
                             ready: false,
-                            reason: "Indica la respuesta esperada o criterio de corrección en cada pregunta para publicar.",
+                            reason: "Indica la respuesta esperada.",
                         };
                     }
                 } else if (type === "dragdrop" || type === "matching") {
@@ -5322,7 +5348,7 @@
                     if (!completePairs.length) {
                         return {
                             ready: false,
-                            reason: "Completa al menos un par válido (Columna A y Columna B) para publicar.",
+                            reason: "Completa al menos un par.",
                         };
                     }
                 }
@@ -5331,13 +5357,13 @@
         if (!totalQ || totalPts < MIN_POINTS) {
             return {
                 ready: false,
-                reason: "La evaluación debe tener al menos 0,10 puntos totales para publicar.",
+                reason: "Total mínimo: 0,10 pts.",
             };
         }
         if (toCents(totalPts) !== toCents(targetMax)) {
             return {
                 ready: false,
-                reason: "La suma de las preguntas (" + formatNumber(totalPts) + " pts) debe igualar la nota máxima (" + formatNumber(targetMax) + " pts).",
+                reason: "Total: " + formatNumber(totalPts) + " / " + formatNumber(targetMax) + " pts.",
             };
         }
         return { ready: true, reason: "" };

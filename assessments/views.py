@@ -2167,11 +2167,23 @@ def _serialize_exam_for_creator(exam):
         else:
             q_data = {"type": "short", "answer": str(payload.get("answer") or "").strip()}
 
+        effective_points = question.max_points
+        if exam.state == ExamState.DRAFT and "draft_points" in payload:
+            try:
+                parsed_draft = Decimal(
+                    str(payload["draft_points"]).strip().replace(",", ".")
+                ).quantize(Decimal("0.01"))
+                if Decimal("0.00") <= parsed_draft <= MAX_QUESTION_WEIGHT:
+                    effective_points = parsed_draft
+            except (InvalidOperation, TypeError, ValueError):
+                pass
+
         q_data.update(
             {
                 "prompt": question.prompt_content,
-                "points": float(question.max_points),
-                "points_es": format_spanish_score(question.max_points),
+                "points": float(effective_points),
+                "points_es": format_spanish_score(effective_points),
+                "points_manual": bool(payload.get("points_manual", False)),
             }
         )
         q_media = media_by_question.get(question.pk)
@@ -3831,8 +3843,10 @@ def _api_question_payload(question, *, strict_points=False):
     raw_points = question.get("points", question.get("max_points"))
     if raw_points is None and not strict_points:
         raw_points = 4
+    raw_draft_points = None
     try:
         points = Decimal(str(raw_points).strip().replace(",", "."))
+        raw_draft_points = points.quantize(Decimal("0.01"))
     except (InvalidOperation, TypeError, ValueError) as exc:
         if strict_points:
             raise InvalidExam(
@@ -3844,6 +3858,8 @@ def _api_question_payload(question, *, strict_points=False):
             raise InvalidExam(
                 "Cada pregunta debe tener una puntuación mínima de 0,10 puntos (no se permiten preguntas de 0 puntos)."
             )
+        if raw_draft_points is not None and raw_draft_points < Decimal("0.00"):
+            raw_draft_points = Decimal("0.00")
         points = Decimal("1.00")
     if points > MAX_QUESTION_WEIGHT:
         if strict_points:
@@ -3851,6 +3867,8 @@ def _api_question_payload(question, *, strict_points=False):
                 f"La puntuación de cada pregunta no puede superar {format_spanish_score(MAX_QUESTION_WEIGHT)} puntos."
             )
         points = MAX_QUESTION_WEIGHT
+        if raw_draft_points is not None and raw_draft_points > MAX_QUESTION_WEIGHT:
+            raw_draft_points = MAX_QUESTION_WEIGHT
 
     if question_type == QuestionType.MULTIPLE_CHOICE:
         payload = _api_choice_payload(question)
@@ -3889,6 +3907,12 @@ def _api_question_payload(question, *, strict_points=False):
             payload["pairs"] = pairs
 
     payload["ui_type"] = ui_type
+    if question.get("points_manual") is not None:
+        payload["points_manual"] = bool(question.get("points_manual"))
+    if not strict_points and raw_draft_points is not None:
+        payload["draft_points"] = f"{raw_draft_points:.2f}"
+    else:
+        payload.pop("draft_points", None)
 
     return {
         "question_type": question_type,

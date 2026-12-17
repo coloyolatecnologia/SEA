@@ -2605,8 +2605,10 @@
     function renderPendingUnnamedDraftNotice() {
         var raw = null;
         try {
-            window.sessionStorage.removeItem("loyolaCreatorBrowserReloadNotice");
-            window.localStorage.removeItem("loyolaCreatorBrowserReloadNotice");
+            ["loyolaCreatorBrowserReloadNotice", "loyolaCreatorReloadNotice", "creatorReloadNotice"].forEach(function (k) {
+                window.sessionStorage.removeItem(k);
+                window.localStorage.removeItem(k);
+            });
             raw = window.sessionStorage.getItem("loyolaCreatorUnnamedDraftNotice");
             if (raw) {
                 window.sessionStorage.removeItem("loyolaCreatorUnnamedDraftNotice");
@@ -2650,8 +2652,8 @@
         textWrap.appendChild(
             document.createTextNode(
                 parsed.mode === "reload"
-                    ? "Tu evaluación sin título en progreso se resguardó automáticamente como borrador bajo «sin nombre» antes de recargar para que no pierdas tu avance."
-                    : "Tu evaluación sin título se guardó como borrador bajo «sin nombre» en Evaluaciones para que no pierdas tu avance."
+                    ? "Tu avance quedó resguardado como borrador «sin nombre»."
+                    : "Tu borrador quedó guardado como «sin nombre» en Evaluaciones."
             )
         );
         copy.appendChild(icon);
