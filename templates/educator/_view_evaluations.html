@@ -14,17 +14,13 @@
         </div>
     </div>
 
-    {# Relocated navigation bar: Monitoreo & Calificar Exámenes + animated Papelera graphic #}
+    {# Navigation bar: Monitoreo + animated Papelera graphic #}
     <div id="eval-subnav-bar" class="flex flex-wrap items-center justify-between gap-3">
         <div class="inline-flex flex-wrap items-center gap-1.5 bg-neutral-100/90 border border-neutral-200 rounded-xl p-1" role="tablist" aria-label="Vistas de evaluaciones">
             <button type="button" role="tab" onclick="switchEvalSubtab('monitor')" id="subtab-btn-monitor" class="inline-flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-lg bg-charcoal text-white transition-colors">
                 <i class="fa-solid fa-wave-square text-[11px]" aria-hidden="true"></i>
                 <span>Monitoreo</span>
             </button>
-            <a href="{{ educator_direct_grade_url }}" id="subtab-btn-grading" data-direct-grade-link="true" data-educator-direct-grade-base="{% url 'assessments:educator_grade_direct' %}" class="inline-flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-lg text-neutral-700 hover:bg-white transition-colors">
-                <i class="fa-solid fa-check-double text-[11px]" aria-hidden="true"></i>
-                <span>Calificar Exámenes</span>
-            </a>
         </div>
 
         <button type="button" onclick="switchEvalSubtab('trash')" id="subtab-btn-trash" data-animated-trash-bin="true" aria-label="Papelera ({{ trashed_exam_count|default:0 }})" aria-pressed="false" title="Papelera de evaluaciones y borradores ({{ trash_retention_days|default:14 }} días)" class="animated-trash-bin group">
@@ -109,7 +105,7 @@
                     </thead>
                     <tbody id="history-exams-tbody" class="divide-y divide-neutral-100 text-xs">
                         {% for exam in history_exams %}
-                            <tr class="history-exam-row {% if highlighted_draft_id and exam.pk == highlighted_draft_id %}bg-amber-50/70{% endif %}" {% if highlighted_draft_id and exam.pk == highlighted_draft_id %}data-highlighted-draft="true"{% endif %} data-exam-id="{{ exam.pk }}" data-exam-state="{{ exam.state }}" data-grade="{{ exam.grade|default:'' }}" data-section="{{ exam.section|default:'' }}" data-in-progress="{{ exam.in_progress_count|default:0 }}" data-submitted="{{ exam.submitted_count|default:0 }}" data-duration="{{ exam.duration_minutes|default:0 }}">
+                            <tr class="history-exam-row hover:bg-neutral-50/70 transition-colors {% if highlighted_draft_id and exam.pk == highlighted_draft_id %}bg-amber-50/70{% endif %}" {% if highlighted_draft_id and exam.pk == highlighted_draft_id %}data-highlighted-draft="true"{% endif %} data-exam-id="{{ exam.pk }}" data-exam-state="{{ exam.state }}" data-grade="{{ exam.grade|default:'' }}" data-section="{{ exam.section|default:'' }}" data-in-progress="{{ exam.in_progress_count|default:0 }}" data-submitted="{{ exam.submitted_count|default:0 }}" data-duration="{{ exam.duration_minutes|default:0 }}">
                                 <td class="px-5 py-3.5 font-bold text-neutral-900">
                                     {{ exam.title }}
                                     <span class="block text-[10px] text-neutral-500 font-medium mt-0.5">{{ exam.subject|default:"General" }} · {{ exam.question_count|default:0 }} preguntas · {{ exam.total_points_es|default:"0,00" }} pts · {{ exam.grade|default:"General" }} - Sec. {{ exam.section|default:"—" }}</span>
@@ -120,8 +116,8 @@
                                         <span class="bg-loyola text-white px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap inline-block">En Curso</span>
                                     {% elif exam.state == "draft" %}
                                         <span class="loyola-draft-pill inline-flex items-center gap-1 bg-amber-50 text-amber-900 border border-amber-300 px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap"><i class="fa-regular fa-file-lines text-[9px]" aria-hidden="true"></i> Borrador</span>
-                                    {% elif exam.is_manually_locked %}
-                                        <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Bloqueada</span>
+                                    {% elif exam.state == "closed" or exam.is_time_expired %}
+                                        <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Cerrada</span>
                                     {% else %}
                                         <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Inactiva</span>
                                     {% endif %}
@@ -130,39 +126,37 @@
                                     <span class="block">{{ exam.submitted_count|default:0 }} entregadas</span>
                                     <span class="block text-neutral-500 mt-0.5">{{ exam.graded_count|default:0 }} calificadas</span>
                                 </td>
-                                <td class="px-4 py-3.5 whitespace-nowrap">
-                                    <div class="flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
-                                        {% if exam.can_launch_test_mode and exam.question_count %}
-                                            <form method="post" action="{% url 'assessments:exam_test_start' exam.pk %}" class="inline-flex shrink-0">
-                                                {% csrf_token %}
-                                                <button type="submit" data-test-mode-btn="true" title="Ejecutar prueba docente aislada sin desbloquear la evaluación ni afectar estadísticas" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-neutral-50 border border-neutral-300 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 transition-colors whitespace-nowrap">
-                                                    <i class="fa-solid fa-flask text-[10px] text-neutral-500" aria-hidden="true"></i> Probar
-                                                </button>
-                                            </form>
-                                        {% endif %}
-                                        <a href="{% url 'assessments:exam_detail' exam.pk %}" class="bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800 whitespace-nowrap">Ver detalle</a>
-                                        <a href="{{ exam.direct_grade_url }}" data-direct-grade-link="true" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-loyola hover:bg-red-800 text-white whitespace-nowrap">Calificar</a>
-                                        <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="text-loyola font-bold underline whitespace-nowrap px-1">Estadísticas</a>
-                                        {% if exam.is_manually_locked %}
-                                            {% if exam.can_unlock %}
-                                                <form method="post" action="{% url 'assessments:exam_toggle_lock' exam.pk %}" class="inline-flex shrink-0" data-confirm="¿Desbloquear esta evaluación?">
+                                <td class="px-4 py-3 whitespace-nowrap">
+                                    <div class="eval-row-actions flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap" data-eval-row-actions="true">
+                                        {% if exam.state == "draft" %}
+                                            <div class="eval-actions-matrix eval-actions-matrix-draft" data-eval-actions-matrix="draft">
+                                                <a href="{% url 'assessments:exam_edit' exam.pk %}" data-draft-edit-link="true" class="eval-action-btn eval-draft-edit-btn inline-flex items-center gap-1.5 bg-charcoal text-white px-2.5 py-1.5 rounded-lg font-bold hover:bg-neutral-800 whitespace-nowrap transition-colors">
+                                                    <i class="fa-solid fa-pen-to-square text-[10px]" aria-hidden="true"></i> Editar
+                                                </a>
+                                                <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
+                                            </div>
+                                        {% elif exam.can_launch_test_mode and exam.question_count %}
+                                            <div class="eval-actions-matrix eval-actions-matrix-3" data-eval-actions-matrix="3">
+                                                <a href="{% url 'assessments:exam_detail' exam.pk %}" data-exam-detail-link="true" class="eval-action-btn eval-action-detail eval-action-span-2 inline-flex items-center bg-charcoal text-white px-2.5 py-1.5 rounded-lg font-bold hover:bg-neutral-800 whitespace-nowrap transition-colors">Ver</a>
+                                                <form method="post" action="{% url 'assessments:exam_test_start' exam.pk %}" class="eval-action-form">
                                                     {% csrf_token %}
-                                                    <button type="submit" data-lock-action-btn="unlock" class="inline-flex items-center justify-center w-[6.5rem] text-xs font-bold px-2.5 py-1.5 rounded-lg border border-neutral-300 text-neutral-800 hover:bg-neutral-50 whitespace-nowrap">Desbloquear</button>
+                                                    <button type="submit" data-test-mode-btn="true" title="Hacer una prueba aislada sin afectar estadísticas reales" class="eval-action-btn eval-action-probe inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-neutral-50 border border-neutral-300 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 transition-colors whitespace-nowrap">
+                                                        <i class="fa-solid fa-flask text-[10px] text-neutral-500" aria-hidden="true"></i> Probar
+                                                    </button>
                                                 </form>
-                                            {% else %}
-                                                <button type="button" disabled aria-disabled="true" data-lock-action-btn="expired" title="No se puede desbloquear: el tiempo de esta evaluación ya venció." class="inline-flex items-center justify-center w-[6.5rem] text-xs font-bold px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-neutral-100 text-neutral-400 cursor-not-allowed whitespace-nowrap">Desbloquear</button>
-                                            {% endif %}
+                                                <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
+                                            </div>
                                         {% else %}
-                                            <form method="post" action="{% url 'assessments:exam_toggle_lock' exam.pk %}" class="inline-flex shrink-0" data-confirm="¿Bloquear la evaluación? Se cerrarán los intentos en curso.">
-                                                {% csrf_token %}
-                                                <button type="submit" data-lock-action-btn="lock" class="inline-flex items-center justify-center w-[6.5rem] text-xs font-bold px-2.5 py-1.5 rounded-lg border border-neutral-300 text-neutral-800 hover:bg-neutral-50 whitespace-nowrap">Bloquear</button>
-                                            </form>
+                                            <div class="eval-actions-matrix eval-actions-matrix-2" data-eval-actions-matrix="2">
+                                                <a href="{% url 'assessments:exam_detail' exam.pk %}" data-exam-detail-link="true" class="eval-action-btn eval-action-detail inline-flex items-center bg-charcoal text-white px-2.5 py-1.5 rounded-lg font-bold hover:bg-neutral-800 whitespace-nowrap transition-colors">Ver</a>
+                                                <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
+                                            </div>
                                         {% endif %}
-                                        <form method="post" action="{% url 'assessments:exam_delete' exam.pk %}" data-delete-exam-form="true" class="inline-flex shrink-0" data-confirm-title="Mover a la papelera" data-confirm-label="Mover a papelera" data-confirm="La evaluación «{{ exam.title }}» se moverá a la Papelera durante {{ trash_retention_days|default:14 }} días, donde podrás restaurarla. Pasado ese plazo se retirará de las vistas activas conservando su registro en la base de datos para auditoría.">
+                                        <form method="post" action="{% url 'assessments:exam_delete' exam.pk %}" data-delete-exam-form="true" class="inline-flex shrink-0" data-confirm-title="Mover a la papelera" data-confirm-label="Mover a papelera" data-confirm-danger="true" data-confirm-icon="fa-solid fa-trash-can" data-confirm="«{{ exam.title }}» pasará a la Papelera durante {{ trash_retention_days|default:14 }} días para que puedas restaurarla. Luego se retirará de las vistas activas conservando su registro en auditoría.">
                                             {% csrf_token %}
                                             <input type="hidden" name="grade" value="{{ eval_grade_filter|default:'' }}">
                                             <input type="hidden" name="section" value="{{ eval_section_filter|default:'' }}">
-                                            <button type="submit" class="inline-flex items-center justify-center text-xs font-bold px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 whitespace-nowrap" title="Mover a la papelera">
+                                            <button type="submit" class="eval-trash-btn inline-flex items-center justify-center text-xs font-bold rounded-lg border border-red-200 text-red-700 hover:bg-red-50 whitespace-nowrap transition-colors" title="Mover a la papelera" aria-label="Mover a la papelera">
                                                 <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
                                             </button>
                                         </form>
@@ -183,8 +177,8 @@
         <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
             <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <h3 class="text-sm font-black text-neutral-900">Actividad y entregas en tiempo real</h3>
-                    <p class="text-[11px] text-neutral-500">Estudiantes en curso, entregados y calificados en todas tus evaluaciones activas.</p>
+                    <h3 class="text-sm font-black text-neutral-900">Actividad y entregas</h3>
+                    <p class="text-[11px] text-neutral-500">Entregas recientes y progreso en vivo de tus evaluaciones.</p>
                 </div>
             </div>
             <div class="loyola-roster-scroll overflow-x-auto">
@@ -220,22 +214,51 @@
                     <i class="fa-solid fa-trash-can-arrow-up text-sm"></i>
                 </div>
                 <div>
-                    <h3 class="text-sm font-black text-neutral-900">Papelera de evaluaciones y borradores</h3>
+                    <h3 class="text-sm font-black text-neutral-900">Papelera</h3>
                     <p class="text-[11px] text-neutral-500 mt-0.5">
-                        Los elementos eliminados permanecen aquí durante <strong>{{ trash_retention_days|default:14 }} días</strong> para que puedas restaurarlos.
-                        Al cumplirse los {{ trash_retention_days|default:14 }} días se retiran automáticamente de esta vista, conservando sus registros en la base de datos para auditoría.
+                        Los elementos eliminados se guardan aquí durante <strong>{{ trash_retention_days|default:14 }} días</strong> para restaurarlos. Después se retiran de esta vista conservando su registro en auditoría.
                     </p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button"
+                        id="trash-back-to-evaluations-btn"
+                        data-trash-back-btn="true"
+                        onclick="if(typeof leaveTrashToEvaluations==='function'){leaveTrashToEvaluations();}else{switchEvalSubtab('monitor');}"
+                        class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-loyola hover:bg-red-800 text-white shadow-2xs transition-colors whitespace-nowrap">
+                    <i class="fa-solid fa-arrow-left text-[10px]" aria-hidden="true"></i>
+                    <span>Volver a Evaluaciones</span>
+                </button>
                 <span data-trash-count-pill class="text-[11px] font-bold bg-neutral-100 text-neutral-700 border border-neutral-200 px-3 py-1.5 rounded-lg whitespace-nowrap tabular-nums">{{ trashed_exam_count|default:0 }} en papelera</span>
                 {% if trashed_exams %}
+                    <form method="post"
+                          action="{% url 'assessments:exam_trash_restore_all' %}"
+                          data-restore-all-trash-form="true"
+                          data-confirm-title="Restaurar todo"
+                          data-confirm-label="Restaurar todo"
+                          data-confirm-danger="false"
+                          data-confirm-icon="fa-solid fa-rotate-left"
+                          data-confirm="¿Restaurar {{ trashed_exam_count }} elemento{{ trashed_exam_count|pluralize }} de la papelera? Volverán a aparecer en Evaluaciones."
+                          class="inline-flex">
+                        {% csrf_token %}
+                        <input type="hidden" name="grade" value="{{ eval_grade_filter|default:'' }}" data-restore-all-trash-grade>
+                        <input type="hidden" name="section" value="{{ eval_section_filter|default:'' }}" data-restore-all-trash-section>
+                        <button type="submit"
+                                id="restore-all-trash-btn"
+                                data-restore-all-trash-btn="true"
+                                class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-charcoal hover:bg-neutral-800 text-white transition-colors whitespace-nowrap">
+                            <i class="fa-solid fa-rotate-left text-[11px]" aria-hidden="true"></i>
+                            <span>Restaurar todo</span>
+                        </button>
+                    </form>
                     <form method="post"
                           action="{% url 'assessments:exam_trash_empty' %}"
                           data-empty-trash-form="true"
                           data-confirm-title="Vaciar papelera"
                           data-confirm-label="Vaciar papelera"
-                          data-confirm="¿Seguro que deseas vaciar la papelera? Se retirarán {{ trashed_exam_count }} elemento{{ trashed_exam_count|pluralize }} de esta vista de forma definitiva y ya no podrán restaurarse (sus registros históricos permanecerán en la base de datos para auditoría)."
+                          data-confirm-danger="true"
+                          data-confirm-icon="fa-solid fa-trash-can"
+                          data-confirm="¿Vaciar la papelera? Se retirarán {{ trashed_exam_count }} elemento{{ trashed_exam_count|pluralize }} definitivamente de esta vista y ya no podrán restaurarse."
                           class="inline-flex">
                         {% csrf_token %}
                         <input type="hidden" name="grade" value="{{ eval_grade_filter|default:'' }}" data-empty-trash-grade>
@@ -284,12 +307,40 @@
                                     <span class="block text-[10px] text-neutral-400 mt-0.5">Expira: {{ exam.effective_trash_expires_at|date:"d/m/Y H:i" }}</span>
                                 </td>
                                 <td class="px-5 py-3.5 text-right whitespace-nowrap">
-                                    <form method="post" action="{% url 'assessments:exam_restore' exam.pk %}" class="inline-block">
-                                        {% csrf_token %}
-                                        <button type="submit" class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-charcoal hover:bg-neutral-800 text-white transition-colors">
-                                            <i class="fa-solid fa-rotate-left text-[10px]" aria-hidden="true"></i> Restaurar
-                                        </button>
-                                    </form>
+                                    <div class="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                                        <form method="post"
+                                              action="{% url 'assessments:exam_restore' exam.pk %}"
+                                              data-restore-exam-form="true"
+                                              data-confirm-title="Restaurar evaluación"
+                                              data-confirm-label="Restaurar"
+                                              data-confirm-danger="false"
+                                              data-confirm-icon="fa-solid fa-rotate-left"
+                                              data-confirm="¿Restaurar «{{ exam.title }}» desde la papelera? Volverá a aparecer en Evaluaciones."
+                                              class="inline-flex">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="grade" value="{{ eval_grade_filter|default:'' }}" data-restore-exam-grade>
+                                            <input type="hidden" name="section" value="{{ eval_section_filter|default:'' }}" data-restore-exam-section>
+                                            <button type="submit" data-restore-exam-btn="true" class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-charcoal hover:bg-neutral-800 text-white transition-colors">
+                                                <i class="fa-solid fa-rotate-left text-[10px]" aria-hidden="true"></i> Restaurar
+                                            </button>
+                                        </form>
+                                        <form method="post"
+                                              action="{% url 'assessments:exam_trash_purge' exam.pk %}"
+                                              data-purge-exam-form="true"
+                                              data-confirm-title="Borrar evaluación definitivamente"
+                                              data-confirm-label="Borrar definitivamente"
+                                              data-confirm-danger="true"
+                                              data-confirm-icon="fa-solid fa-trash-can"
+                                              data-confirm="¿Borrar «{{ exam.title }}» de la papelera? Se retirará definitivamente de esta vista y ya no podrá restaurarse."
+                                              class="inline-flex">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="grade" value="{{ eval_grade_filter|default:'' }}" data-purge-exam-grade>
+                                            <input type="hidden" name="section" value="{{ eval_section_filter|default:'' }}" data-purge-exam-section>
+                                            <button type="submit" data-purge-exam-btn="true" class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-red-200 text-loyola hover:bg-red-50 hover:border-red-300 transition-colors" title="Borrar definitivamente de la papelera">
+                                                <i class="fa-solid fa-trash-can text-[10px]" aria-hidden="true"></i> Borrar
+                                            </button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                         {% empty %}

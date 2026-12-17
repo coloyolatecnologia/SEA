@@ -82,7 +82,7 @@
                 const numberText = numberEl ? ` ${numberEl.textContent.trim()}` : "";
                 const confirmFn = typeof window.loyolaConfirm === "function"
                     ? window.loyolaConfirm
-                    : (opts) => Promise.resolve(window.confirm(opts.message));
+                    : () => Promise.resolve(false);
                 confirmFn({
                     title: "Eliminar pregunta",
                     message: `Se eliminará la pregunta${numberText} de esta evaluación al guardar los cambios.`,

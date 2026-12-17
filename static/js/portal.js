@@ -199,6 +199,46 @@
             return { stack: trimmed, idx: adjIdx };
         };
 
+        const isEvaluationsTrashHref = (rawHref) => {
+            if (!rawHref) return false;
+            try {
+                const parsed = new URL(rawHref, window.location.origin);
+                if (parsed.origin !== window.location.origin) return false;
+                if (parsed.pathname !== "/educator/" && parsed.pathname !== "/educator") return false;
+                const view = (parsed.searchParams.get("view") || "").toLowerCase();
+                const subview = (parsed.searchParams.get("subview") || "").toLowerCase();
+                return view === "evaluations" && subview === "trash";
+            } catch (_) {
+                return false;
+            }
+        };
+
+        const isEvaluationsMonitorHref = (rawHref) => {
+            if (!rawHref) return false;
+            try {
+                const parsed = new URL(rawHref, window.location.origin);
+                if (parsed.origin !== window.location.origin) return false;
+                if (parsed.pathname !== "/educator/" && parsed.pathname !== "/educator") return false;
+                const view = (parsed.searchParams.get("view") || "").toLowerCase();
+                const subview = (parsed.searchParams.get("subview") || "monitor").toLowerCase();
+                return view === "evaluations" && subview !== "trash";
+            } catch (_) {
+                return false;
+            }
+        };
+
+        const buildEvaluationsMonitorHref = (rawHref) => {
+            const parsed = new URL(rawHref || window.location.href, window.location.origin);
+            const next = new URL("/educator/", window.location.origin);
+            next.searchParams.set("view", "evaluations");
+            next.searchParams.set("subview", "monitor");
+            const grade = (parsed.searchParams.get("grade") || "").trim();
+            const section = (parsed.searchParams.get("section") || "").trim();
+            if (grade && grade.toUpperCase() !== "ALL") next.searchParams.set("grade", grade);
+            if (section && section.toUpperCase() !== "ALL") next.searchParams.set("section", section);
+            return next.href;
+        };
+
         let stack = readStack();
         let idx = Number(sessionStorage.getItem(stateKey));
         const currentUrl = window.location.href;
@@ -220,11 +260,24 @@
                 stack = saved.stack;
                 idx = saved.idx;
             }
+            if (isEvaluationsTrashHref(currentUrl)) {
+                const evalMonitorHref = buildEvaluationsMonitorHref(currentUrl);
+                if (!(idx > 0 && isEvaluationsMonitorHref(stack[idx - 1]))) {
+                    stack.splice(idx, 0, evalMonitorHref);
+                    idx += 1;
+                    const saved = writeStack(stack, idx);
+                    stack = saved.stack;
+                    idx = saved.idx;
+                }
+            }
         }
 
         const resolveFallbackParentHref = () => {
             const path = window.location.pathname;
             if (path === "/educator/" || path === "/educator") {
+                if (isEvaluationsTrashHref(window.location.href)) {
+                    return buildEvaluationsMonitorHref(window.location.href);
+                }
                 const view = (new URLSearchParams(window.location.search).get("view") || "home").toLowerCase();
                 if (view && view !== "home") {
                     return new URL("/educator/", window.location.origin).href;
@@ -284,7 +337,39 @@
             sync();
         };
 
+        window.portalLeaveTrashToEvaluations = function (monitorHref) {
+            const targetHref = new URL(
+                monitorHref || buildEvaluationsMonitorHref(window.location.href),
+                window.location.origin
+            ).href;
+            stack = readStack();
+            const stored = Number(sessionStorage.getItem(stateKey));
+            if (Number.isFinite(stored) && stored >= 0 && stored < stack.length) {
+                idx = stored;
+            } else {
+                idx = Math.max(0, stack.length - 1);
+            }
+            if (idx > 0 && isEvaluationsMonitorHref(stack[idx - 1])) {
+                idx -= 1;
+                stack[idx] = targetHref;
+            } else if (stack.length > 0 && isEvaluationsTrashHref(stack[idx])) {
+                stack.splice(idx, 0, targetHref);
+            } else if (stack.length > 0) {
+                stack[idx] = targetHref;
+            } else {
+                stack = [targetHref];
+                idx = 0;
+            }
+            const saved = writeStack(stack, idx);
+            stack = saved.stack;
+            idx = saved.idx;
+            sync();
+        };
+
         window.portalGetPreviousUrl = function () {
+            if (isEvaluationsTrashHref(window.location.href)) {
+                return buildEvaluationsMonitorHref(window.location.href);
+            }
             stack = readStack();
             const stored = Number(sessionStorage.getItem(stateKey));
             const curIdx = Number.isFinite(stored) && stored >= 0 && stored < stack.length
@@ -380,6 +465,28 @@
                 const actionPath = new URL(form.action, window.location.origin).pathname;
                 const examDelMatch = actionPath.match(/^\/educator\/exams\/(\d+)\/delete\/?$/);
                 const emptyTrashMatch = /^\/educator\/exams\/trash\/empty\/?$/.test(actionPath);
+                const purgeTrashMatch = /^\/educator\/exams\/(\d+)\/purge\/?$/.test(actionPath);
+                const restoreTrashMatch =
+                    /^\/educator\/exams\/\d+\/restore\/?$/.test(actionPath) ||
+                    /^\/educator\/exams\/trash\/restore-all\/?$/.test(actionPath);
+                if (restoreTrashMatch || purgeTrashMatch) {
+                    if (event.defaultPrevented) {
+                        return;
+                    }
+                    if (form.matches("form[data-confirm]") && form.dataset.confirmed !== "1") {
+                        return;
+                    }
+                    if (form.dataset.deleteSubmitted === "1") {
+                        event.preventDefault();
+                        return;
+                    }
+                    form.dataset.deleteSubmitted = "1";
+                    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((btn) => {
+                        btn.disabled = true;
+                        btn.setAttribute("aria-disabled", "true");
+                    });
+                    return;
+                }
                 if (examDelMatch || emptyTrashMatch) {
                     if (event.defaultPrevented) {
                         return;
@@ -431,6 +538,19 @@
             const performBack = function (saveResult) {
                 stack = readStack();
                 if (idx > stack.length - 1) idx = Math.max(0, stack.length - 1);
+                if (isEvaluationsTrashHref(window.location.href)) {
+                    const evalMonitorHref = buildEvaluationsMonitorHref(window.location.href);
+                    if (idx > 0 && isEvaluationsMonitorHref(stack[idx - 1])) {
+                        idx -= 1;
+                    } else {
+                        stack.splice(idx, 0, evalMonitorHref);
+                    }
+                    const saved = writeStack(stack, idx);
+                    stack = saved.stack;
+                    idx = saved.idx;
+                    navigateToStackHref(stack[idx] || evalMonitorHref);
+                    return;
+                }
                 if (idx > 0) {
                     idx -= 1;
                     const saved = writeStack(stack, idx);

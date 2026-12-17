@@ -39,41 +39,276 @@
         overflow-y: auto;
     }
 
-    /* Softened Dark / Night Mode */
-    html.dark-mode body { background-color: #18181b !important; color: #e4e4e7 !important; }
+    /* Calibrated Softened Charcoal & Pearl Night Mode (4-step elevation ladder) */
+    html.dark-mode body,
+    html.dark-mode #main-content,
+    html.dark-mode #view-creator {
+        background-color: #161619 !important;
+        color: #e4e4e7 !important;
+    }
     html.dark-mode header,
-    html.dark-mode aside,
-    html.dark-mode .bg-white { background-color: #202024 !important; color: #e4e4e7 !important; }
+    html.dark-mode .bg-white {
+        background-color: #1e1e22 !important;
+        color: #e4e4e7 !important;
+    }
+    html.dark-mode aside#portal-sidebar {
+        background-color: #19191d !important;
+        border-color: #2b2b33 !important;
+        color: #a1a1aa !important;
+    }
+    html.dark-mode aside#portal-sidebar .bg-white {
+        background-color: #f4f4f5 !important;
+    }
+    html.dark-mode aside#portal-sidebar .bg-neutral-900 {
+        background-color: #212127 !important;
+        border-color: #2e2e36 !important;
+    }
+    html.dark-mode aside#portal-sidebar .bg-neutral-800 {
+        background-color: #282830 !important;
+    }
+    html.dark-mode aside#portal-sidebar button:hover,
+    html.dark-mode aside#portal-sidebar a:hover {
+        background-color: #23232a !important;
+        color: #f4f4f5 !important;
+    }
     html.dark-mode .bg-neutral-50,
-    html.dark-mode .bg-neutral-100 { background-color: #27272a !important; }
+    html.dark-mode .bg-neutral-50\/60,
+    html.dark-mode .bg-neutral-50\/70,
+    html.dark-mode .bg-neutral-50\/80,
+    html.dark-mode .bg-neutral-100,
+    html.dark-mode .bg-neutral-100\/70,
+    html.dark-mode .bg-neutral-100\/80,
+    html.dark-mode .bg-neutral-100\/90 {
+        background-color: #25252b !important;
+    }
+    html.dark-mode .bg-neutral-200 {
+        background-color: #2f2f37 !important;
+        color: #d4d4dc !important;
+    }
     html.dark-mode .border-neutral-200,
     html.dark-mode .border-neutral-100,
-    html.dark-mode .border-neutral-300 { border-color: #3f3f46 !important; }
+    html.dark-mode .border-neutral-300,
+    html.dark-mode .divide-neutral-100 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #303038 !important;
+    }
+    html.dark-mode .border-neutral-300 {
+        border-color: #3d3d47 !important;
+    }
     html.dark-mode .text-neutral-900,
     html.dark-mode .text-neutral-800 { color: #f4f4f5 !important; }
     html.dark-mode .text-neutral-700,
-    html.dark-mode .text-neutral-600 { color: #d4d4d8 !important; }
+    html.dark-mode .text-neutral-600 { color: #d4d4dc !important; }
     html.dark-mode .text-neutral-500,
-    html.dark-mode .text-neutral-400 { color: #a1a1aa !important; }
+    html.dark-mode .text-neutral-400 { color: #9c9ca8 !important; }
+    html.dark-mode .text-neutral-300 { color: #52525e !important; }
+
+    /* Harmonious elevated charcoal actions & banners (no flat black-on-black slabs) */
+    html.dark-mode .bg-charcoal,
+    html.dark-mode .bg-neutral-900 {
+        background-color: #2d2d35 !important;
+        border-color: #40404c !important;
+        color: #f4f4f5 !important;
+    }
+    html.dark-mode button.bg-charcoal:hover,
+    html.dark-mode a.bg-charcoal:hover,
+    html.dark-mode .hover\:bg-neutral-800:hover {
+        background-color: #383842 !important;
+        border-color: #50505e !important;
+    }
+    html.dark-mode .hover\:bg-neutral-900:hover {
+        background-color: #2b2b33 !important;
+    }
+    html.dark-mode .hover\:bg-red-800:hover {
+        background-color: #871a15 !important;
+    }
+    html.dark-mode #view-home button.bg-charcoal {
+        background-color: #24242b !important;
+        border-bottom: 1px solid #303038 !important;
+    }
+    html.dark-mode #view-home button.bg-charcoal:hover {
+        background-color: #2b2b33 !important;
+    }
+    html.dark-mode #view-home button.bg-charcoal .bg-neutral-800 {
+        background-color: #1c1c21 !important;
+        border-color: #34343e !important;
+    }
+
+    /* Controlled, subtle night-mode hovers (eliminating bright white/pink flashes) */
+    html.dark-mode .hover\:bg-neutral-50:hover,
+    html.dark-mode .hover\:bg-neutral-50\/70:hover,
+    html.dark-mode tr.history-exam-row:hover {
+        background-color: #26262d !important;
+    }
+    html.dark-mode .hover\:bg-neutral-100:hover,
+    html.dark-mode .hover\:bg-neutral-100\/70:hover,
+    html.dark-mode .hover\:bg-neutral-200:hover,
+    html.dark-mode .hover\:bg-white:hover,
+    html.dark-mode .hover\:bg-white\/90:hover {
+        background-color: #31313a !important;
+        color: #f4f4f5 !important;
+    }
+    html.dark-mode .focus-within\:bg-white:focus-within {
+        background-color: #2c2c34 !important;
+    }
+    html.dark-mode .hover\:border-neutral-900:hover {
+        border-color: #5a5a68 !important;
+    }
+    html.dark-mode .hover\:bg-red-50:hover,
+    html.dark-mode .hover\:bg-red-50\/80:hover {
+        background-color: rgba(139, 30, 30, 0.24) !important;
+        border-color: rgba(243, 166, 166, 0.45) !important;
+        color: #fecaca !important;
+    }
+    html.dark-mode .border-red-200,
+    html.dark-mode .border-red-200\/90 {
+        border-color: rgba(224, 123, 123, 0.34) !important;
+    }
+    html.dark-mode .text-red-700 {
+        color: #f3a6a6 !important;
+    }
+    html.dark-mode .bg-red-50,
+    html.dark-mode .bg-red-50\/75 {
+        background-color: rgba(127, 29, 29, 0.22) !important;
+        border-color: rgba(243, 166, 166, 0.28) !important;
+    }
+    html.dark-mode .bg-emerald-50\/75 {
+        background-color: rgba(20, 83, 45, 0.22) !important;
+        border-color: rgba(74, 222, 128, 0.28) !important;
+    }
+    html.dark-mode .bg-amber-50,
+    html.dark-mode .loyola-draft-pill {
+        background-color: rgba(180, 120, 24, 0.18) !important;
+        border-color: rgba(245, 190, 90, 0.36) !important;
+        color: #fcd38d !important;
+    }
+    html.dark-mode .bg-amber-50\/70,
+    html.dark-mode tr[data-highlighted-draft="true"] {
+        background-color: rgba(180, 120, 24, 0.12) !important;
+    }
+
+    /* Inputs & controls in dark mode */
     html.dark-mode input:not([type="checkbox"]):not([type="radio"]):not(.grading-score-input),
     html.dark-mode select,
     html.dark-mode textarea {
-        background-color: #27272a !important;
+        background-color: #2c2c33 !important;
         color: #f4f4f5 !important;
-        border-color: #3f3f46 !important;
+        border-color: #3c3c46 !important;
     }
-    html.dark-mode .bg-loyola { background-color: #b42318 !important; color: #ffffff !important; }
+    html.dark-mode input:not([type="checkbox"]):not([type="radio"]):not(.grading-score-input):focus,
+    html.dark-mode select:focus,
+    html.dark-mode textarea:focus {
+        border-color: #5c5c6b !important;
+        box-shadow: 0 0 0 2px rgba(161, 161, 170, 0.18) !important;
+    }
+    html.dark-mode input[data-section-title] {
+        background-color: transparent !important;
+        border-color: transparent !important;
+        box-shadow: none !important;
+    }
+
+    /* Institutional red primary actions in dark mode (deepened & cohesive) */
+    html.dark-mode .bg-loyola {
+        background-color: #a1201a !important;
+        color: #ffffff !important;
+    }
+    html.dark-mode .bg-loyola:hover {
+        background-color: #871a15 !important;
+    }
+    html.dark-mode .text-loyola {
+        color: #eb8a86 !important;
+    }
+    html.dark-mode .bg-loyola .text-loyola,
+    html.dark-mode .bg-loyola {
+        color: #ffffff !important;
+    }
+    html.dark-mode .loyola-deep-red-text {
+        color: #d48888 !important;
+    }
+    html.dark-mode .loyola-en-curso-pill {
+        background-color: #541616 !important;
+        color: #f4ece9 !important;
+        border-color: #702222 !important;
+    }
+    html.dark-mode .loyola-en-curso-dot {
+        background-color: #a63a3a !important;
+    }
+    html.dark-mode .loyola-en-curso-pill .loyola-en-curso-dot {
+        background-color: #e4c4c4 !important;
+    }
+    html.dark-mode .eval-row-actions .eval-stats-link {
+        background-color: #261b1c !important;
+        border-color: #632727 !important;
+        color: #dfb2b2 !important;
+    }
+    html.dark-mode .eval-row-actions .eval-stats-link:hover {
+        background-color: #3a1a1b !important;
+        border-color: #873434 !important;
+        color: #f4e2e2 !important;
+    }
+
+    /* Exam Editor (Editar Evaluación) symmetrical dark surfaces & controls */
+    html.dark-mode .creator-section {
+        background-color: #1e1e22 !important;
+        border-color: #303038 !important;
+    }
+    html.dark-mode .creator-section > div:first-child {
+        background-color: #24242a !important;
+        border-color: #303038 !important;
+    }
+    html.dark-mode .creator-question-card {
+        background-color: #24242a !important;
+        border-color: #34343e !important;
+    }
+    html.dark-mode [data-points-pill],
+    html.dark-mode [data-section-points-pill] {
+        background-color: #2c2c33 !important;
+        border-color: #40404c !important;
+        color: #f4f4f5 !important;
+    }
+    html.dark-mode [data-points-pill] input,
+    html.dark-mode [data-section-points-pill] input {
+        background-color: transparent !important;
+        color: #f4f4f5 !important;
+        border-color: transparent !important;
+    }
+    html.dark-mode [data-points-pill] button:hover,
+    html.dark-mode [data-section-points-pill] button:hover {
+        background-color: #383842 !important;
+        color: #ffffff !important;
+    }
+    html.dark-mode .tf-btn.bg-neutral-900 {
+        background-color: #34343e !important;
+        border-color: #525260 !important;
+        color: #ffffff !important;
+    }
+    html.dark-mode .tf-btn.bg-white {
+        background-color: #25252b !important;
+        border-color: #3a3a44 !important;
+        color: #d4d4dc !important;
+    }
+    html.dark-mode .tf-btn.bg-white:hover {
+        background-color: #2f2f37 !important;
+    }
     html.dark-mode .creator-publish-disabled,
     html.dark-mode .creator-publish-disabled:hover {
-        background-color: #3f3f46 !important;
-        color: #a1a1aa !important;
-        border-color: #52525b !important;
+        background-color: #2d2d35 !important;
+        color: #82828f !important;
+        border-color: #3a3a44 !important;
     }
     html.dark-mode .creator-dropzone {
-        background-color: #18181b !important;
-        border-color: #52525b !important;
+        background-color: #1c1c21 !important;
+        border-color: #42424e !important;
     }
-    html.dark-mode .calendar-day-past { color: #71717a !important; }
+    html.dark-mode #portal-theme-toggle {
+        background-color: #25252b !important;
+        border-color: #3a3a44 !important;
+        color: #d4d4dc !important;
+    }
+    html.dark-mode #portal-theme-toggle:hover {
+        background-color: #31313a !important;
+        color: #f4f4f5 !important;
+    }
+    html.dark-mode .calendar-day-past { color: #6c6c78 !important; }
     html.dark-mode .grading-score-pill {
         background-color: #111111 !important;
         color: #ffffff !important;
@@ -87,6 +322,21 @@
         background-color: #ffffff !important;
         color: #111111 !important;
         border-color: #111111 !important;
+    }
+    html.dark-mode .grading-final-label {
+        color: #a1a1aa !important;
+    }
+    html.dark-mode input.grading-score-input[data-locked-final-score="true"],
+    html.dark-mode .grading-final-locked {
+        background-color: #25252b !important;
+        color: #f4f4f5 !important;
+        border-color: #363640 !important;
+        pointer-events: none !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        caret-color: transparent !important;
+        cursor: default !important;
+        box-shadow: none !important;
     }
     html.dark-mode .grading-score-pill input.grading-score-input {
         background-color: #09090b !important;
@@ -125,16 +375,6 @@
         background-color: #7f1d1d !important;
         border-color: #7f1d1d !important;
         color: #ffffff !important;
-    }
-    html.dark-mode .creator-option-row,
-    html.dark-mode .creator-option-row.is-correct {
-        background-color: #ffffff !important;
-        color: #18181b !important;
-        border-color: transparent !important;
-    }
-    html.dark-mode .creator-option-row input[data-option-text] {
-        background-color: transparent !important;
-        color: #18181b !important;
     }
 </style>
 <script>

@@ -488,15 +488,6 @@ class Exam(models.Model):
         )
 
     @property
-    def can_unlock(self):
-        return (
-            self.deleted_at is None
-            and self.is_manually_locked
-            and self.state != ExamState.CLOSED
-            and not self.is_expired
-        )
-
-    @property
     def can_close(self):
         return (
             self.deleted_at is None
@@ -508,7 +499,7 @@ class Exam(models.Model):
 
     @property
     def is_active(self):
-        if self.deleted_at is not None:
+        if self.deleted_at is not None or self.is_time_expired:
             return False
         return self.state == ExamState.DEPLOYED and is_exam_active(
             start_window=self.start_window,

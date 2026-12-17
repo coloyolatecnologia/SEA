@@ -1045,6 +1045,88 @@ def empty_exam_trash(*, educator, moment=None):
     return emptied_count
 
 
+def purge_trashed_exam(*, exam, educator, moment=None):
+    """Permanently remove a single trashed exam from Papelera while retaining DB rows for auditing."""
+    _owned_exam(exam, educator)
+    now = moment or timezone.now()
+    with transaction.atomic():
+        acquire_educator_exam_lock(educator.pk)
+        locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
+        if locked_exam.deleted_at is None:
+            raise OperationNotAllowed("Esta evaluación no está en la papelera.")
+        if locked_exam.purged_at is not None:
+            return locked_exam
+        locked_exam.purged_at = now
+        locked_exam.save(update_fields=["purged_at"])
+        ExamAuditLog.objects.create(
+            exam=locked_exam,
+            action=ExamAuditAction.TRASH_EXPIRED,
+            actor=educator,
+            occurred_at=now,
+            metadata={
+                "title": locked_exam.title,
+                "deleted_at": locked_exam.deleted_at.isoformat() if locked_exam.deleted_at else None,
+                "trash_expires_at": (
+                    locked_exam.trash_expires_at.isoformat()
+                    if locked_exam.trash_expires_at
+                    else None
+                ),
+                "manual_purge_from_trash": True,
+                "retained_for_audit": True,
+            },
+        )
+        return locked_exam
+
+
+def _restore_locked_exam_instance(locked_exam, educator, now, extra_metadata=None):
+    last_trash_log = (
+        ExamAuditLog.objects.filter(
+            exam=locked_exam, action=ExamAuditAction.TRASHED
+        )
+        .order_by("-occurred_at", "-pk")
+        .first()
+    )
+    restored_locked = False
+    if last_trash_log and isinstance(last_trash_log.metadata, dict):
+        restored_locked = bool(last_trash_log.metadata.get("previous_locked", False))
+    elif locked_exam.state == ExamState.CLOSED:
+        restored_locked = True
+
+    locked_exam.deleted_at = None
+    locked_exam.trash_expires_at = None
+    locked_exam.purged_at = None
+    locked_exam.restored_at = now
+    locked_exam.restored_by = educator
+    locked_exam.is_manually_locked = restored_locked
+    locked_exam.save(
+        update_fields=[
+            "deleted_at",
+            "trash_expires_at",
+            "purged_at",
+            "restored_at",
+            "restored_by",
+            "is_manually_locked",
+        ]
+    )
+
+    metadata = {
+        "title": locked_exam.title,
+        "state": locked_exam.state,
+        "is_manually_locked": restored_locked,
+    }
+    if extra_metadata:
+        metadata.update(extra_metadata)
+    ExamAuditLog.objects.create(
+        exam=locked_exam,
+        action=ExamAuditAction.RESTORED,
+        actor=educator,
+        occurred_at=now,
+        metadata=metadata,
+    )
+    sync_exam_roster(locked_exam)
+    return locked_exam
+
+
 def restore_exam(*, exam, educator):
     """Restore an exam or draft from the Trash Bin if still within its 14-day retention window."""
     _owned_exam(exam, educator)
@@ -1075,81 +1157,29 @@ def restore_exam(*, exam, educator):
                 "La evaluación se conserva únicamente como registro histórico de auditoría."
             )
 
-        last_trash_log = (
-            ExamAuditLog.objects.filter(
-                exam=locked_exam, action=ExamAuditAction.TRASHED
-            )
-            .order_by("-occurred_at", "-pk")
-            .first()
-        )
-        restored_locked = False
-        if last_trash_log and isinstance(last_trash_log.metadata, dict):
-            restored_locked = bool(last_trash_log.metadata.get("previous_locked", False))
-        elif locked_exam.state == ExamState.CLOSED:
-            restored_locked = True
-
-        locked_exam.deleted_at = None
-        locked_exam.trash_expires_at = None
-        locked_exam.purged_at = None
-        locked_exam.restored_at = now
-        locked_exam.restored_by = educator
-        locked_exam.is_manually_locked = restored_locked
-        locked_exam.save(
-            update_fields=[
-                "deleted_at",
-                "trash_expires_at",
-                "purged_at",
-                "restored_at",
-                "restored_by",
-                "is_manually_locked",
-            ]
-        )
-
-        ExamAuditLog.objects.create(
-            exam=locked_exam,
-            action=ExamAuditAction.RESTORED,
-            actor=educator,
-            occurred_at=now,
-            metadata={
-                "title": locked_exam.title,
-                "state": locked_exam.state,
-                "is_manually_locked": restored_locked,
-            },
-        )
-        sync_exam_roster(locked_exam)
-        return locked_exam
+        return _restore_locked_exam_instance(locked_exam, educator, now)
 
 
-def set_exam_lock(*, exam, actor, locked):
-    _owned_exam(exam, actor)
-
+def restore_all_exam_trash(*, educator, moment=None):
+    """Restore all currently trashed exams/drafts for an educator within their 14-day retention window."""
+    if educator is None or educator.role != UserRole.EDUCATOR:
+        raise OperationNotAllowed("No puedes restaurar la papelera de evaluaciones.")
+    now = moment or timezone.now()
+    restored_count = 0
     with transaction.atomic():
-        acquire_educator_exam_lock(actor.pk)
-        locked_exam = Exam.objects.select_for_update(no_key=True).get(pk=exam.pk)
-        _ensure_exam_active_record(locked_exam)
-        now = timezone.now()
-        if not locked:
-            if locked_exam.end_window and now >= locked_exam.end_window:
-                raise OperationNotAllowed(
-                    "No se puede desbloquear esta evaluación porque su tiempo ya venció."
-                )
-            if locked_exam.state == ExamState.CLOSED:
-                raise OperationNotAllowed(
-                    "No se puede desbloquear una evaluación que ya fue cerrada."
-                )
-        locked_exam.is_manually_locked = locked
-        locked_exam.save(update_fields=["is_manually_locked"])
-
-        closed_count = 0
-        if locked:
-            in_progress = list(
-                Submission.objects.select_for_update(no_key=True)
-                .filter(exam=locked_exam, is_test=False, status=SubmissionStatus.IN_PROGRESS)
-                .order_by("pk")
+        acquire_educator_exam_lock(educator.pk)
+        trashed_items = list(
+            Exam.objects.in_trash(moment=now)
+            .filter(creator=educator)
+            .select_for_update(no_key=True)
+            .order_by("pk")
+        )
+        for item in trashed_items:
+            _restore_locked_exam_instance(
+                item,
+                educator,
+                now,
+                extra_metadata={"bulk_restore_all": True},
             )
-            for sub in in_progress:
-                sub.exam = locked_exam
-                close_attempt(sub, now)
-            closed_count = len(in_progress)
-
-    return locked_exam, closed_count
+            restored_count += 1
+    return restored_count

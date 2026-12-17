@@ -24,7 +24,7 @@
     }
 </script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261216n">
+<link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261217i">
 <style>
     .view-section {
         display: none;
@@ -121,6 +121,31 @@
     .grading-scroll-box::-webkit-scrollbar-thumb:hover {
         background: #b42318;
     }
+    .loyola-deep-red-text {
+        color: #6b1a1a;
+    }
+    .loyola-en-curso-pill {
+        background-color: #6b1a1a !important;
+        color: #faf7f5 !important;
+        border: 1px solid #4c1111 !important;
+    }
+    .loyola-en-curso-dot {
+        background-color: #6b1a1a;
+    }
+    .loyola-en-curso-pill .loyola-en-curso-dot {
+        background-color: #f2d7d7 !important;
+    }
+    .eval-row-actions .eval-stats-link {
+        background-color: #fbf7f7 !important;
+        border: 1px solid #cba5a5 !important;
+        color: #6b1a1a !important;
+        text-decoration: none;
+    }
+    .eval-row-actions .eval-stats-link:hover {
+        background-color: #f2e4e4 !important;
+        border-color: #8c3434 !important;
+        color: #4f1212 !important;
+    }
     .portal-nav-arrow {
         background-color: #b42318 !important;
         color: #ffffff !important;
@@ -152,6 +177,30 @@
     .grading-score-input:focus {
         outline: none;
         box-shadow: 0 0 0 2px rgba(17, 17, 17, 0.18);
+    }
+    .grading-final-label {
+        display: block;
+        font-size: 0.65rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #404040;
+        margin-bottom: 0.25rem;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    .grading-score-input[data-locked-final-score="true"],
+    .grading-final-locked {
+        pointer-events: none !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        caret-color: transparent !important;
+        cursor: default !important;
+        background-color: #f4f4f5 !important;
+        color: #18181b !important;
+        border-color: #d4d4d8 !important;
+        outline: none !important;
+        box-shadow: none !important;
     }
     .grading-score-input.is-invalid {
         border-color: #b42318 !important;

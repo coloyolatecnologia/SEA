@@ -295,12 +295,14 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             404,
         )
 
-        # 2. Restore within 14 days brings exam back cleanly with all data intact
+        # 2. Restore within 14 days brings exam back cleanly with all data intact and stays in Papelera
         restore_resp = self.client.post(
             reverse("assessments:exam_restore", args=[exam.pk]),
-            follow=True,
         )
-        self.assertEqual(restore_resp.status_code, 200)
+        self.assertRedirects(
+            restore_resp,
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash",
+        )
         exam.refresh_from_db()
         self.assertIsNone(exam.deleted_at)
         self.assertIsNone(exam.trash_expires_at)
@@ -906,9 +908,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertContains(detail_resp, "9,50 / 15,00")
         self.assertNotContains(detail_resp, "Edición bloqueada")
         self.assertNotContains(detail_resp, "Se activa al publicar")
-        # Calificar Exámenes on exam_detail links directly to detailed submission_grade view (short/summary tab removed)
-        self.assertContains(detail_resp, f'href="{grade_url}"')
-        self.assertContains(detail_resp, 'data-direct-grade-link="true"')
+        # exam_detail omits Calificar Exámenes nav button and links student rows to single-student grading
+        self.assertNotContains(detail_resp, "Calificar Exámenes")
+        self.assertNotContains(detail_resp, 'data-direct-grade-link="true"')
+        self.assertContains(detail_resp, f'href="{grade_url}?single=1"')
         self.assertNotContains(detail_resp, 'id="eval-subview-grading"')
 
         # Direct exam_grade_direct route redirects straight to detailed submission_grade view
@@ -921,17 +924,17 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertNotContains(graded_detail_resp, "Esta entrega fue calificada con")
         self.assertNotContains(graded_detail_resp, "Guardar de nuevo actualiza")
 
-        # Evaluaciones "Calificar Exámenes" links directly to detailed submission_grade view (no inline subview)
+        # Evaluaciones removes "Calificar Exámenes" toolbar tab and redundant per-row "Calificar" button, linking directly to Ver
         eval_resp = self.client.get(
             reverse("assessments:educator_dashboard") + "?view=evaluations"
         )
         self.assertEqual(eval_resp.status_code, 200)
         eval_html = eval_resp.content.decode("utf-8")
         self.assertNotIn('id="eval-subview-grading"', eval_html)
-        grading_btn_match = re.search(r'<a[^>]+id="subtab-btn-grading"[^>]*>', eval_html)
-        self.assertIsNotNone(grading_btn_match)
-        self.assertIn(f'href="{grade_url}"', grading_btn_match.group(0))
-        self.assertIn('data-direct-grade-link="true"', grading_btn_match.group(0))
+        self.assertNotIn('id="subtab-btn-grading"', eval_html)
+        self.assertNotIn("Calificar Exámenes", eval_html)
+        self.assertIn(f'href="{reverse("assessments:exam_detail", args=[exam_15.pk])}"', eval_html)
+        self.assertNotIn("eval-action-grade", eval_html)
         self.assertNotIn("switchEvalSubtab('grading')", eval_html)
 
         # Direct educator_grade_direct route and legacy ?subview=grading redirect straight to detailed submission_grade
@@ -1118,7 +1121,8 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIsNotNone(subnav_match)
         subnav_html = subnav_match.group(1)
         self.assertIn('id="subtab-btn-monitor"', subnav_html)
-        self.assertIn('id="subtab-btn-grading"', subnav_html)
+        self.assertNotIn('id="subtab-btn-grading"', subnav_html)
+        self.assertNotIn("Calificar Exámenes", subnav_html)
         self.assertIn('id="subtab-btn-trash"', subnav_html)
         self.assertIn('data-animated-trash-bin="true"', subnav_html)
         self.assertIn("trash-bin-svg", subnav_html)
@@ -2166,9 +2170,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn("hasStoredCreatorRecovery", portal_js)
         self.assertIn("window.creatorWriteRecovery", portal_js)
 
-    def test_expired_exam_cannot_be_unlocked_and_row_buttons_stay_aligned_and_publish_is_red(self):
-        from assessments.use_cases.authoring import set_exam_lock
-        from assessments.use_cases.exceptions import OperationNotAllowed
+    def test_expired_exam_blocks_automatically_without_manual_lock_controls_and_publish_is_red(self):
+        from django.urls import NoReverseMatch
+        import assessments.use_cases.authoring as authoring_mod
+        import assessments.views as views_mod
 
         now = timezone.now()
         # 1) Publishable draft -> Publicar button on exam_detail uses institutional red (bg-loyola)
@@ -2201,15 +2206,26 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn("text-white", pub_btn.group(0))
         self.assertNotIn("bg-charcoal", pub_btn.group(0))
 
-        # 2) Expired locked exam CANNOT be unlocked (use-case, HTML POST, and AJAX JSON POST)
+        # 2) Manual lock/unlock handlers & URL are completely retired
+        self.assertFalse(hasattr(authoring_mod, "set_exam_lock"))
+        self.assertFalse(hasattr(views_mod, "exam_toggle_lock"))
+        self.assertFalse(hasattr(draft_exam, "can_unlock"))
+        with self.assertRaises(NoReverseMatch):
+            reverse("assessments:exam_toggle_lock", args=[draft_exam.pk])
+        self.assertEqual(
+            self.client.post(f"/educator/exams/{draft_exam.pk}/lock/").status_code,
+            404,
+        )
+
+        # 3) Expired exam blocks automatically based on time (no manual lock toggle needed)
         expired_exam = create_exam(
             creator=self.educator,
-            title="Examen_Vencido_Bloqueado",
+            title="Examen_Vencido_Automatico",
             subject="ITP",
             grade="4to Año",
             section="A",
-            start_window=now - timedelta(hours=3),
-            end_window=now - timedelta(minutes=15),
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
             duration_minutes=45,
             max_score=Decimal("5.00"),
             questions=[
@@ -2221,83 +2237,75 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
                 }
             ],
         )
-        expired_exam.state = ExamState.DEPLOYED
-        expired_exam.is_manually_locked = True
-        expired_exam.save(update_fields=["state", "is_manually_locked"])
-        self.assertTrue(expired_exam.is_expired)
-        self.assertFalse(expired_exam.can_unlock)
-
-        with self.assertRaises(OperationNotAllowed):
-            set_exam_lock(exam=expired_exam, actor=self.educator, locked=False)
-
-        toggle_url = reverse("assessments:exam_toggle_lock", args=[expired_exam.pk])
-        post_resp = self.client.post(toggle_url, follow=True)
-        self.assertEqual(post_resp.status_code, 200)
-        expired_exam.refresh_from_db()
-        self.assertTrue(expired_exam.is_manually_locked)
-        self.assertContains(post_resp, "su tiempo ya venció")
-
-        ajax_resp = self.client.post(
-            toggle_url,
-            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
-            HTTP_ACCEPT="application/json",
+        expired_exam = deploy_exam(exam=expired_exam, educator=self.educator)
+        Exam.objects.filter(pk=expired_exam.pk).update(
+            start_window=now - timedelta(hours=3),
+            end_window=now - timedelta(minutes=15),
+            deployed_at=now - timedelta(hours=3),
+            is_manually_locked=False,
         )
-        self.assertEqual(ajax_resp.status_code, 400)
-        self.assertFalse(ajax_resp.json()["ok"])
         expired_exam.refresh_from_db()
-        self.assertTrue(expired_exam.is_manually_locked)
+        self.assertTrue(expired_exam.is_expired)
+        self.assertTrue(expired_exam.is_time_expired)
+        self.assertFalse(expired_exam.is_active)
 
-        # 3) Active (unexpired) locked exam CAN still be unlocked and keeps aligned single-line slot
-        unexpired_locked = create_exam(
+        # Student access is automatically blocked (HTTP 410) when time expires
+        student_client = self.client_class()
+        entry_resp = student_client.get(
+            reverse("assessments:student_entry", args=[expired_exam.link_token])
+        )
+        self.assertEqual(entry_resp.status_code, 410)
+        self.assertContains(entry_resp, "Esta evaluación ha finalizado.", status_code=410)
+
+        # 4) Duration-expired exam (within end_window, past deployed_at + duration) also blocks automatically
+        duration_expired = create_exam(
             creator=self.educator,
-            title="Examen_Vigente_Bloqueado",
+            title="Examen_Duracion_Vencida",
             subject="ITP",
             grade="4to Año",
             section="A",
             start_window=now - timedelta(minutes=10),
             end_window=now + timedelta(hours=2),
-            duration_minutes=45,
+            duration_minutes=20,
             max_score=Decimal("5.00"),
             questions=[
                 {
                     "question_type": QuestionType.TRUE_FALSE,
-                    "prompt_content": "¿Pregunta vigente?",
+                    "prompt_content": "¿Pregunta duración vencida?",
                     "max_points": Decimal("5.00"),
                     "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
                 }
             ],
         )
-        unexpired_locked = deploy_exam(exam=unexpired_locked, educator=self.educator)
-        unexpired_locked.is_manually_locked = True
-        unexpired_locked.save(update_fields=["is_manually_locked"])
-        self.assertFalse(unexpired_locked.is_expired)
-        self.assertTrue(unexpired_locked.can_unlock)
+        duration_expired = deploy_exam(exam=duration_expired, educator=self.educator)
+        Exam.objects.filter(pk=duration_expired.pk).update(
+            start_window=now - timedelta(minutes=45),
+            deployed_at=now - timedelta(minutes=45),
+            is_manually_locked=False,
+        )
+        duration_expired.refresh_from_db()
+        self.assertTrue(duration_expired.is_time_expired)
+        self.assertFalse(duration_expired.is_active)
 
-        # Evaluaciones table keeps flex-nowrap single-line actions and fixed w-[6.5rem] slot across all rows
+        # 5) Evaluaciones & Exam detail keep flex-nowrap single-line actions and omit ALL Bloquear/Desbloquear controls
         eval_resp = self.client.get(reverse("assessments:educator_dashboard") + "?view=evaluations")
         self.assertEqual(eval_resp.status_code, 200)
         eval_html = eval_resp.content.decode("utf-8")
         self.assertIn("flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap", eval_html)
-        self.assertIn('data-lock-action-btn="lock"', eval_html)
-        self.assertIn('data-lock-action-btn="unlock"', eval_html)
-        self.assertIn('data-lock-action-btn="expired"', eval_html)
-        self.assertIn("w-[6.5rem]", eval_html)
+        self.assertNotIn("data-lock-action-btn", eval_html)
+        self.assertNotIn(">Bloquear<", eval_html)
+        self.assertNotIn(">Desbloquear<", eval_html)
+        self.assertNotIn("Bloqueada", eval_html)
 
-        # Exam detail also disables Desbloquear when expired and shows red "Cerrada" pill (replacing "Acceso bloqueado")
         exp_detail = self.client.get(reverse("assessments:exam_detail", args=[expired_exam.pk]))
         self.assertEqual(exp_detail.status_code, 200)
-        self.assertContains(exp_detail, 'data-lock-action-btn="expired"')
-        self.assertContains(exp_detail, "disabled")
+        self.assertNotContains(exp_detail, "data-lock-action-btn")
+        self.assertNotContains(exp_detail, "Bloquear ahora")
+        self.assertNotContains(exp_detail, "Desbloquear")
         self.assertContains(exp_detail, 'data-student-link-status="closed"')
         self.assertContains(exp_detail, "loyola-institutional-pill inline-flex items-center gap-1 rounded-full bg-loyola text-white px-2 py-0.5 text-[10px] font-bold")
         self.assertContains(exp_detail, '<span class="w-1.5 h-1.5 rounded-full bg-red-300"></span> Cerrada')
         self.assertNotContains(exp_detail, "Acceso bloqueado")
-
-        # Unlocking unexpired exam still works cleanly
-        unlock_ok = self.client.post(reverse("assessments:exam_toggle_lock", args=[unexpired_locked.pk]))
-        self.assertEqual(unlock_ok.status_code, 302)
-        unexpired_locked.refresh_from_db()
-        self.assertFalse(unexpired_locked.is_manually_locked)
 
     def test_student_portal_hierarchy_sidebar_course_details_dragdrop_fit_and_completion_footer(self):
         from assessments.models import ExamSection
@@ -2479,7 +2487,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertTrue(sample_exam_1.can_launch_test_mode)
         self.assertEqual(sample_exam_2.state, ExamState.DEPLOYED)
         self.assertTrue(sample_exam_2.is_expired)
-        self.assertFalse(sample_exam_2.can_unlock)
+        self.assertFalse(sample_exam_2.is_active)
         self.assertTrue(sample_exam_2.can_launch_test_mode)
 
         for sample_ex in (sample_exam_1, sample_exam_2):
@@ -2846,8 +2854,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
 
     def test_educator_test_mode_on_closed_and_expired_exams_preserves_locks_and_isolates_metrics(self):
         from assessments.models import ExamList, User, UserRole
-        from assessments.use_cases.authoring import close_exam, set_exam_lock
-        from assessments.use_cases.exceptions import OperationNotAllowed
+        from assessments.use_cases.authoring import close_exam
 
         now = timezone.now()
 
@@ -2970,12 +2977,12 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(eval_resp.status_code, 200)
         eval_html = eval_resp.content.decode("utf-8")
         self.assertIn("flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap", eval_html)
-        self.assertIn("w-[6.5rem]", eval_html)
+        self.assertNotIn("data-lock-action-btn", eval_html)
         self.assertEqual(eval_html.count('data-test-mode-btn="true"'), 2)
 
         exp_detail = self.client.get(reverse("assessments:exam_detail", args=[expired_exam.pk]))
         self.assertContains(exp_detail, 'data-test-mode-launch="true"')
-        self.assertContains(exp_detail, 'data-lock-action-btn="expired"')
+        self.assertNotContains(exp_detail, "data-lock-action-btn")
         self.assertNotContains(exp_detail, 'data-test-submissions-panel="true"')
 
         act_detail = self.client.get(reverse("assessments:exam_detail", args=[active_exam.pk]))
@@ -2999,12 +3006,14 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(test_sub.tested_by_id, self.educator.pk)
         self.assertEqual(test_sub.status, SubmissionStatus.IN_PROGRESS)
 
-        # Regular student access & expired-exam unlocking rules stay 100% intact!
+        # Regular student access & expired-exam automatic blocking stay 100% intact!
         expired_exam.refresh_from_db()
-        self.assertTrue(expired_exam.is_manually_locked)
-        self.assertFalse(expired_exam.can_unlock)
-        with self.assertRaises(OperationNotAllowed):
-            set_exam_lock(exam=expired_exam, actor=self.educator, locked=False)
+        self.assertTrue(expired_exam.is_time_expired)
+        self.assertFalse(expired_exam.is_active)
+        self.assertEqual(
+            self.client.post(f"/educator/exams/{expired_exam.pk}/lock/").status_code,
+            404,
+        )
         self.assertFalse(
             ExamList.objects.filter(exam=expired_exam, is_used=True).exists()
         )
@@ -4200,6 +4209,979 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn('form.dataset.submitting === "1"', app_js)
         self.assertIn('form.dataset.deleteSubmitted === "1"', portal_js)
         self.assertIn('form.matches("form[data-confirm]") && form.dataset.confirmed !== "1"', portal_js)
+
+    def test_papelera_restore_stays_in_trash_restore_all_and_back_navigation_to_evaluations(self):
+        from urllib.parse import urlencode
+
+        from assessments.models import ExamAuditAction, ExamAuditLog
+        from assessments.use_cases.authoring import delete_exam, empty_exam_trash
+
+        self.client.force_login(self.educator)
+        now = timezone.now()
+        q_spec = [
+            {
+                "question_type": QuestionType.TRUE_FALSE,
+                "prompt_content": "Pregunta de prueba para restaurar papelera.",
+                "max_points": Decimal("5.00"),
+                "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+            }
+        ]
+
+        # 1) When Papelera is empty: Restaurar todo is hidden, Volver a Evaluaciones is present,
+        #    and Calificar Exámenes is omitted from Evaluaciones toolbar.
+        empty_trash_resp = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash"
+        )
+        self.assertEqual(empty_trash_resp.status_code, 200)
+        self.assertNotContains(empty_trash_resp, 'id="restore-all-trash-btn"')
+        self.assertNotContains(empty_trash_resp, 'data-restore-all-trash-form="true"')
+        self.assertNotContains(empty_trash_resp, 'id="subtab-btn-grading"')
+        self.assertNotContains(empty_trash_resp, "Calificar Exámenes")
+        self.assertContains(empty_trash_resp, 'id="trash-back-to-evaluations-btn"')
+        self.assertContains(empty_trash_resp, "Volver a Evaluaciones")
+
+        # 2) Seed 3 trashed items for self.educator (1 later purged), plus 1 trashed item for other_educator
+        ex_single = create_exam(
+            creator=self.educator,
+            title="Examen_Papelera_Restaurar_Uno",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        ex_bulk_1 = create_exam(
+            creator=self.educator,
+            title="Examen_Papelera_Restaurar_Todo_1",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        ex_bulk_2 = create_exam(
+            creator=self.educator,
+            title="Examen_Papelera_Restaurar_Todo_2",
+            subject="ITP",
+            grade="4to Año",
+            section="B",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        ex_purged = create_exam(
+            creator=self.educator,
+            title="Examen_Papelera_Ya_Purgado",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        other_trashed = create_exam(
+            creator=self.other_educator,
+            title="Examen_Otro_Docente_No_Restaurar",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+
+        # Purge ex_purged before trashing the 3 active ones
+        delete_exam(exam=ex_purged, educator=self.educator)
+        empty_exam_trash(educator=self.educator)
+
+        delete_exam(exam=ex_single, educator=self.educator)
+        delete_exam(exam=ex_bulk_1, educator=self.educator)
+        delete_exam(exam=ex_bulk_2, educator=self.educator)
+        delete_exam(exam=other_trashed, educator=self.other_educator)
+
+        # 3) Papelera displays 3 items + Restaurar todo button with non-destructive confirmation
+        filled_resp = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash"
+        )
+        self.assertEqual(filled_resp.status_code, 200)
+        self.assertContains(filled_resp, "3 en papelera")
+        self.assertContains(filled_resp, 'id="restore-all-trash-btn"')
+        self.assertContains(filled_resp, 'data-restore-all-trash-form="true"')
+        self.assertContains(filled_resp, 'data-confirm-title="Restaurar todo"')
+        self.assertContains(filled_resp, 'data-confirm-danger="false"')
+        self.assertContains(filled_resp, 'data-restore-exam-form="true"')
+
+        # 4) Single-item Restaurar keeps educator INSIDE Papelera (preserving grade/section filters)
+        single_restore_resp = self.client.post(
+            reverse("assessments:exam_restore", args=[ex_single.pk]),
+            {"grade": "4to Año", "section": "A"},
+        )
+        expected_single_qs = urlencode(
+            {
+                "view": "evaluations",
+                "subview": "trash",
+                "grade": "4to Año",
+                "section": "A",
+            }
+        )
+        self.assertRedirects(
+            single_restore_resp,
+            f"{reverse('assessments:educator_dashboard')}?{expected_single_qs}",
+        )
+        ex_single.refresh_from_db()
+        self.assertIsNone(ex_single.deleted_at)
+        self.assertTrue(Exam.objects.active().filter(pk=ex_single.pk).exists())
+        self.assertEqual(Exam.objects.in_trash().filter(creator=self.educator).count(), 2)
+
+        # 5) GET on restore-all endpoint is rejected (POST only)
+        self.assertEqual(
+            self.client.get(reverse("assessments:exam_trash_restore_all")).status_code,
+            405,
+        )
+
+        # 6) POST Restaurar todo restores remaining 2 items, stays in Papelera, keeps purged & other educator untouched
+        bulk_resp = self.client.post(
+            reverse("assessments:exam_trash_restore_all"),
+            {"grade": "4to Año", "section": "A"},
+        )
+        self.assertRedirects(
+            bulk_resp,
+            f"{reverse('assessments:educator_dashboard')}?{expected_single_qs}",
+        )
+        after_bulk = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash"
+        )
+        self.assertEqual(after_bulk.status_code, 200)
+        self.assertContains(after_bulk, "0 en papelera")
+        self.assertNotContains(after_bulk, 'id="restore-all-trash-btn"')
+        self.assertNotContains(after_bulk, 'id="empty-trash-btn"')
+
+        for restored_item in (ex_bulk_1, ex_bulk_2):
+            restored_item.refresh_from_db()
+            self.assertIsNone(restored_item.deleted_at)
+            self.assertEqual(restored_item.restored_by_id, self.educator.pk)
+            self.assertTrue(Exam.objects.active().filter(pk=restored_item.pk).exists())
+            audit = ExamAuditLog.objects.filter(
+                exam=restored_item,
+                action=ExamAuditAction.RESTORED,
+                actor=self.educator,
+            ).first()
+            self.assertIsNotNone(audit)
+            self.assertTrue(audit.metadata.get("bulk_restore_all"))
+
+        # Already-purged exam and other educator's trashed exam stay untouched
+        ex_purged.refresh_from_db()
+        self.assertIsNotNone(ex_purged.purged_at)
+        self.assertFalse(Exam.objects.active().filter(pk=ex_purged.pk).exists())
+        self.assertTrue(Exam.objects.in_trash().filter(pk=other_trashed.pk).exists())
+
+        # Idempotent re-post when Papelera is already empty
+        second_bulk = self.client.post(
+            reverse("assessments:exam_trash_restore_all"),
+            follow=True,
+        )
+        self.assertEqual(second_bulk.status_code, 200)
+        self.assertContains(second_bulk, "La papelera ya se encontraba vacía.")
+
+        # 7) Frontend history & in-app back navigation contracts from Papelera -> Evaluaciones (never Homepage)
+        edu_portal_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "educator_portal.js"
+        ).read_text(encoding="utf-8")
+        portal_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "portal.js"
+        ).read_text(encoding="utf-8")
+        app_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("function buildEvaluationsUrl", edu_portal_js)
+        self.assertIn("function leaveTrashToEvaluations", edu_portal_js)
+        self.assertIn("papeleraArmed", edu_portal_js)
+        self.assertIn("fromPapeleraBack", edu_portal_js)
+        self.assertIn("portalLeaveTrashToEvaluations", edu_portal_js)
+        self.assertIn("isEvaluationsTrashHref", portal_js)
+        self.assertIn("isEvaluationsMonitorHref", portal_js)
+        self.assertIn("buildEvaluationsMonitorHref", portal_js)
+        self.assertIn("window.portalLeaveTrashToEvaluations", portal_js)
+        self.assertIn("loyola-confirm-btn-primary", app_js)
+        self.assertIn("confirmDanger", app_js)
+
+    def test_draft_rows_show_direct_edit_without_calificar_and_published_rows_keep_ver_detalle(self):
+        from assessments.use_cases.authoring import close_exam
+
+        self.client.force_login(self.educator)
+        now = timezone.now()
+        q_spec = [
+            {
+                "question_type": QuestionType.TRUE_FALSE,
+                "prompt_content": "¿Pregunta de validación de acciones por estado?",
+                "max_points": Decimal("5.00"),
+                "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+            }
+        ]
+
+        draft_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Borrador_Solo_Editar",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        active_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Publicado_Ver_Detalle",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        active_exam = deploy_exam(exam=active_exam, educator=self.educator)
+
+        closed_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Cerrado_Ver_Detalle",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        closed_exam = deploy_exam(exam=closed_exam, educator=self.educator)
+        closed_exam, _ = close_exam(exam=closed_exam, educator=self.educator)
+
+        resp = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations"
+        )
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+
+        def extract_row(exam_pk):
+            match = re.search(
+                rf'<tr[^>]+data-exam-id="{exam_pk}"[^>]*>.*?</tr>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(match, f"Missing row for exam {exam_pk}")
+            return match.group(0)
+
+        # 1) Draft (Borrador) row: direct Editar -> exam_edit, NO Ver, NO Calificar
+        draft_row = extract_row(draft_exam.pk)
+        draft_edit_url = reverse("assessments:exam_edit", args=[draft_exam.pk])
+        draft_detail_url = reverse("assessments:exam_detail", args=[draft_exam.pk])
+        self.assertIn("Borrador", draft_row)
+        self.assertIn(f'href="{draft_edit_url}"', draft_row)
+        self.assertIn('data-draft-edit-link="true"', draft_row)
+        self.assertIn("Editar", draft_row)
+        self.assertNotIn("Ver detalle", draft_row)
+        self.assertNotIn('data-exam-detail-link="true"', draft_row)
+        self.assertNotIn(f'href="{draft_detail_url}"', draft_row)
+        self.assertNotIn("Calificar", draft_row)
+        self.assertNotIn('data-direct-grade-link="true"', draft_row)
+
+        # Clicking Editar opens the draft directly in the creator editor ready to complete & publish
+        edit_resp = self.client.get(draft_edit_url)
+        self.assertEqual(edit_resp.status_code, 200)
+        self.assertEqual(edit_resp.context["active_view"], "creator")
+        self.assertContains(edit_resp, 'id="creator-edit-exam-data"')
+        self.assertContains(edit_resp, "Examen_Borrador_Solo_Editar")
+
+        # 2) Published (En Curso) and Closed rows: full-width Ver over Probar + Estadísticas, NO redundant Calificar, NO Editar
+        for pub_exam in (active_exam, closed_exam):
+            pub_row = extract_row(pub_exam.pk)
+            pub_detail_url = reverse("assessments:exam_detail", args=[pub_exam.pk])
+            pub_edit_url = reverse("assessments:exam_edit", args=[pub_exam.pk])
+            self.assertIn(f'href="{pub_detail_url}"', pub_row)
+            self.assertIn('data-exam-detail-link="true"', pub_row)
+            self.assertIn(">Ver</a>", pub_row)
+            self.assertNotIn("Ver detalle", pub_row)
+            self.assertNotIn('data-direct-grade-link="true"', pub_row)
+            self.assertNotIn("eval-action-grade", pub_row)
+            self.assertNotIn(">Calificar</a>", pub_row)
+            self.assertIn("eval-stats-link", pub_row)
+            self.assertIn(">Estadísticas</a>", pub_row)
+            self.assertNotIn('data-draft-edit-link="true"', pub_row)
+            self.assertNotIn(f'href="{pub_edit_url}"', pub_row)
+            if pub_exam.can_launch_test_mode and pub_exam.questions.count():
+                self.assertIn('data-eval-actions-matrix="3"', pub_row)
+                self.assertIn("eval-action-detail eval-action-span-2", pub_row)
+                self.assertIn('data-test-mode-btn="true"', pub_row)
+            else:
+                self.assertIn('data-eval-actions-matrix="2"', pub_row)
+
+        # 3) Classic evaluations list also links drafts directly to Editar and published rows to Monitorear
+        classic_resp = self.client.get(
+            f"{reverse('assessments:educator_evaluations')}?classic=1"
+        )
+        self.assertEqual(classic_resp.status_code, 200)
+        self.assertContains(classic_resp, f'href="{draft_edit_url}"')
+        self.assertContains(classic_resp, 'data-draft-edit-link="true"')
+        self.assertContains(
+            classic_resp, reverse("assessments:exam_detail", args=[active_exam.pk])
+        )
+
+    def test_papelera_individual_purge_and_custom_confirmation_modals_across_educator_actions(self):
+        from assessments.use_cases.authoring import restore_exam
+        from assessments.use_cases.exceptions import OperationNotAllowed
+
+        self.client.force_login(self.educator)
+        now = timezone.now()
+        q_spec = [
+            {
+                "question_type": QuestionType.TRUE_FALSE,
+                "prompt_content": "¿Confirmación de acciones en Papelera?",
+                "max_points": Decimal("5.00"),
+                "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+            }
+        ]
+
+        active_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Activo_Confirmaciones",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=10),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        active_exam = deploy_exam(exam=active_exam, educator=self.educator)
+
+        draft_exam = create_exam(
+            creator=self.educator,
+            title="Examen_Borrador_Confirmaciones",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now,
+            end_window=now + timedelta(hours=1),
+            duration_minutes=30,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "¿Pregunta completa de 20 pts lista para publicar?",
+                    "max_points": Decimal("20.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                }
+            ],
+        )
+
+        trashed_a = create_exam(
+            creator=self.educator,
+            title="Papelera_Purgar_Uno",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        trashed_b = create_exam(
+            creator=self.educator,
+            title="Papelera_Conservar_Otro",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+        other_edu = self.other_educator
+        other_trashed = create_exam(
+            creator=other_edu,
+            title="Papelera_Otro_Docente",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("5.00"),
+            questions=q_spec,
+        )
+
+        delete_exam(exam=trashed_a, educator=self.educator)
+        delete_exam(exam=trashed_b, educator=self.educator)
+        delete_exam(exam=other_trashed, educator=other_edu)
+
+        # 1) Verify explicit custom confirmation modal attributes across Papelera & Evaluaciones
+        trash_url = (
+            f"{reverse('assessments:educator_dashboard')}"
+            "?view=evaluations&subview=trash&grade=4to+A%C3%B1o&section=A"
+        )
+        trash_resp = self.client.get(trash_url)
+        self.assertEqual(trash_resp.status_code, 200)
+        trash_html = trash_resp.content.decode("utf-8")
+
+        # Vaciar papelera & Restaurar todo
+        self.assertIn('data-empty-trash-form="true"', trash_html)
+        self.assertIn('data-confirm-title="Vaciar papelera"', trash_html)
+        self.assertIn('data-confirm-label="Vaciar papelera"', trash_html)
+        self.assertIn('data-confirm-danger="true"', trash_html)
+
+        self.assertIn('data-restore-all-trash-form="true"', trash_html)
+        self.assertIn('data-confirm-title="Restaurar todo"', trash_html)
+        self.assertIn('data-confirm-label="Restaurar todo"', trash_html)
+        self.assertIn('data-confirm-danger="false"', trash_html)
+
+        # Individual Restaurar & Borrar inside Papelera
+        purge_a_url = reverse("assessments:exam_trash_purge", args=[trashed_a.pk])
+        restore_a_url = reverse("assessments:exam_restore", args=[trashed_a.pk])
+        self.assertIn(f'action="{restore_a_url}"', trash_html)
+        self.assertIn('data-restore-exam-form="true"', trash_html)
+        self.assertIn('data-confirm-title="Restaurar evaluación"', trash_html)
+        self.assertIn(
+            'data-confirm="¿Restaurar «Papelera_Purgar_Uno» desde la papelera? Volverá a aparecer en Evaluaciones."',
+            trash_html,
+        )
+
+        self.assertIn(f'action="{purge_a_url}"', trash_html)
+        self.assertIn('data-purge-exam-form="true"', trash_html)
+        self.assertIn('data-purge-exam-btn="true"', trash_html)
+        self.assertIn('data-confirm-title="Borrar evaluación definitivamente"', trash_html)
+        self.assertIn('data-confirm-label="Borrar definitivamente"', trash_html)
+        self.assertIn(
+            'data-confirm="¿Borrar «Papelera_Purgar_Uno» de la papelera? Se retirará definitivamente de esta vista y ya no podrá restaurarse."',
+            trash_html,
+        )
+
+        # 2) Verify exam_detail confirmation attributes (Publicar, Cerrar, Mover a la papelera)
+        active_detail = self.client.get(
+            reverse("assessments:exam_detail", args=[active_exam.pk])
+        )
+        self.assertEqual(active_detail.status_code, 200)
+        self.assertContains(active_detail, 'data-confirm-title="Cerrar evaluación"')
+        self.assertContains(active_detail, 'data-confirm-label="Cerrar evaluación"')
+        self.assertContains(active_detail, 'data-confirm-icon="fa-solid fa-circle-stop"')
+        self.assertContains(active_detail, 'data-confirm-title="Mover a la papelera"')
+        self.assertContains(active_detail, 'data-confirm-icon="fa-solid fa-trash-can"')
+
+        draft_detail = self.client.get(
+            reverse("assessments:exam_detail", args=[draft_exam.pk])
+        )
+        self.assertEqual(draft_detail.status_code, 200)
+        self.assertContains(draft_detail, 'data-confirm-title="Publicar evaluación"')
+        self.assertContains(draft_detail, 'data-confirm-label="Publicar"')
+        self.assertContains(draft_detail, 'data-confirm-danger="false"')
+        self.assertContains(draft_detail, 'data-confirm-icon="fa-solid fa-paper-plane"')
+
+        # 3) Per-exam purge endpoint access & validation guards
+        self.assertEqual(self.client.get(purge_a_url).status_code, 405)
+        self.assertEqual(
+            self.client.post(
+                reverse("assessments:exam_trash_purge", args=[other_trashed.pk])
+            ).status_code,
+            404,
+        )
+
+        # Cannot purge an active (non-trashed) exam
+        active_purge_resp = self.client.post(
+            reverse("assessments:exam_trash_purge", args=[active_exam.pk]),
+            {"grade": "4to Año", "section": "A"},
+        )
+        self.assertEqual(active_purge_resp.status_code, 302)
+        self.assertIn("subview=trash", active_purge_resp["Location"])
+        active_exam.refresh_from_db()
+        self.assertIsNone(active_exam.purged_at)
+        self.assertTrue(Exam.objects.active().filter(pk=active_exam.pk).exists())
+
+        # 4) Purging trashed_a permanently hides it from Papelera, keeps DB & audit trail, stays in Papelera
+        purge_resp = self.client.post(
+            purge_a_url,
+            {"grade": "4to Año", "section": "A"},
+        )
+        self.assertEqual(purge_resp.status_code, 302)
+        self.assertIn("view=evaluations", purge_resp["Location"])
+        self.assertIn("subview=trash", purge_resp["Location"])
+        self.assertIn("section=A", purge_resp["Location"])
+
+        trashed_a.refresh_from_db()
+        self.assertIsNotNone(trashed_a.deleted_at)
+        self.assertIsNotNone(trashed_a.purged_at)
+        self.assertFalse(Exam.objects.in_trash().filter(pk=trashed_a.pk).exists())
+        self.assertFalse(Exam.objects.active().filter(pk=trashed_a.pk).exists())
+        self.assertTrue(Exam.objects.filter(pk=trashed_a.pk).exists())
+
+        audit = (
+            ExamAuditLog.objects.filter(
+                exam=trashed_a,
+                action=ExamAuditAction.TRASH_EXPIRED,
+            )
+            .order_by("-occurred_at")
+            .first()
+        )
+        self.assertIsNotNone(audit)
+        self.assertTrue(audit.metadata.get("manual_purge_from_trash"))
+        self.assertTrue(audit.metadata.get("retained_for_audit"))
+
+        with self.assertRaises(OperationNotAllowed):
+            restore_exam(exam=trashed_a, educator=self.educator)
+
+        # Sibling & other educator's trashed exams remain untouched
+        self.assertTrue(Exam.objects.in_trash().filter(pk=trashed_b.pk).exists())
+        self.assertTrue(Exam.objects.in_trash().filter(pk=other_trashed.pk).exists())
+
+        # Idempotent re-post on already-purged exam stays in Papelera cleanly
+        repeat_resp = self.client.post(purge_a_url, follow=True)
+        self.assertEqual(repeat_resp.status_code, 200)
+        self.assertContains(repeat_resp, "ya había sido borrada de la papelera")
+
+    def test_no_native_browser_leave_or_confirm_prompts_in_educator_editor_and_scripts(self):
+        base_dir = Path(settings.BASE_DIR)
+        creator_js = (base_dir / "static" / "js" / "creator_builder.js").read_text(
+            encoding="utf-8"
+        )
+        edu_portal_js = (base_dir / "static" / "js" / "educator_portal.js").read_text(
+            encoding="utf-8"
+        )
+        portal_js = (base_dir / "static" / "js" / "portal.js").read_text(
+            encoding="utf-8"
+        )
+        exam_form_js = (base_dir / "static" / "js" / "educator_exam_form.js").read_text(
+            encoding="utf-8"
+        )
+        exam_builder_js = (base_dir / "static" / "js" / "exam_builder.js").read_text(
+            encoding="utf-8"
+        )
+        app_js = (base_dir / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        creator_tpl = (
+            base_dir / "templates" / "educator" / "_view_creator.html"
+        ).read_text(encoding="utf-8")
+        base_css = (base_dir / "static" / "css" / "base.css").read_text(
+            encoding="utf-8"
+        )
+
+        # 1) Never trigger native browser "¿Quieres salir del sitio web?" leave dialog
+        self.assertNotIn("event.returnValue", creator_js)
+        self.assertIn('window.addEventListener("beforeunload"', creator_js)
+        self.assertIn("state.editingExamId || state.loadedExistingExamId", creator_js)
+        self.assertIn('title: "Publicar evaluación"', creator_js)
+        self.assertIn("window.loyolaConfirm", creator_js)
+
+        # 2) Zero native window.confirm() or raw alert() across all educator/portal scripts
+        for script_name, source in (
+            ("creator_builder.js", creator_js),
+            ("educator_portal.js", edu_portal_js),
+            ("portal.js", portal_js),
+            ("educator_exam_form.js", exam_form_js),
+            ("exam_builder.js", exam_builder_js),
+            ("app.js", app_js),
+        ):
+            self.assertIsNone(
+                re.search(r"\bwindow\.confirm\s*\(", source),
+                f"Unexpected window.confirm() in {script_name}",
+            )
+            self.assertIsNone(
+                re.search(r"(?<![.\w])confirm\s*\(", source),
+                f"Unexpected confirm() in {script_name}",
+            )
+            self.assertIsNone(
+                re.search(r"(?<![.\w])alert\s*\(", source),
+                f"Unexpected alert() in {script_name}",
+            )
+
+        # 3) Unified softened in-app modal styles & markup + Papelera purge JS hooks
+        self.assertIn("loyola-confirm-backdrop", creator_tpl)
+        self.assertIn("loyola-confirm-dialog", creator_tpl)
+        self.assertIn("loyola-confirm-icon-soft", creator_tpl)
+        self.assertIn("loyola-confirm-actions", creator_tpl)
+        self.assertIn(".loyola-confirm-icon.loyola-confirm-icon-soft", base_css)
+        self.assertIn("function showEducatorAlert", edu_portal_js)
+        self.assertIn('form[data-purge-exam-form="true"]', edu_portal_js)
+        self.assertIn("purgeTrashMatch", portal_js)
+        self.assertIn("(?:delete|purge)", app_js)
+
+    def test_papelera_red_controls_balanced_rows_unified_detail_single_grading_and_kid_friendly_dragdrop(self):
+        self.client.force_login(self.educator)
+        now = timezone.now()
+
+        # Create a published active exam with 2 questions (including dragdrop) and a draft exam
+        exam = create_exam(
+            creator=self.educator,
+            title="Evaluación Unificada ITP",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now - timedelta(minutes=15),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.ESSAY,
+                    "prompt_content": "Ubica cada bloque en su lugar correcto.",
+                    "max_points": Decimal("10.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "dragdrop",
+                        "pairs": [
+                            {"left": "Sol", "right": "Día"},
+                            {"left": "Luna", "right": "Noche"},
+                        ],
+                    },
+                },
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "Explica brevemente tu respuesta.",
+                    "max_points": Decimal("10.00"),
+                    "correct_answer_payload": {
+                        "ui_type": "short",
+                        "answer": "Explicación clara.",
+                    },
+                },
+            ],
+        )
+        exam = deploy_exam(exam=exam, educator=self.educator)
+
+        draft_exam = create_exam(
+            creator=self.educator,
+            title="Borrador Alineado",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=30,
+            max_score=Decimal("10.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "Pregunta de borrador.",
+                    "max_points": Decimal("10.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                }
+            ],
+        )
+
+        stu_active = Student.objects.create(
+            id_number="30901001",
+            first_name="Andrea",
+            last_name="Activa",
+            grade="4to Año",
+            section="A",
+        )
+        stu_pending_1 = Student.objects.create(
+            id_number="30901002",
+            first_name="Javier",
+            last_name="Aguilar Torres",
+            grade="4to Año",
+            section="A",
+        )
+        stu_pending_2 = Student.objects.create(
+            id_number="30901003",
+            first_name="Sofía",
+            last_name="Benítez",
+            grade="4to Año",
+            section="A",
+        )
+        for stu in (stu_active, stu_pending_1, stu_pending_2):
+            ExamList.objects.get_or_create(exam=exam, cedula=stu)
+
+        sub_active = Submission.objects.create(
+            exam=exam,
+            student=stu_active,
+            status=SubmissionStatus.IN_PROGRESS,
+            started_at=now - timedelta(minutes=8),
+            last_activity_at=now - timedelta(minutes=1),
+        )
+        q_dd, q_short = list(exam.questions.order_by("order_index", "pk"))
+        StudentAnswer.objects.create(
+            submission=sub_active,
+            question=q_dd,
+            student_response_payload={"value": "{}"},
+        )
+
+        sub_javier = Submission.objects.create(
+            exam=exam,
+            student=stu_pending_1,
+            status=SubmissionStatus.SUBMITTED,
+            started_at=now - timedelta(minutes=12),
+            submitted_at=now - timedelta(minutes=3),
+            last_activity_at=now - timedelta(minutes=3),
+        )
+        StudentAnswer.objects.create(
+            submission=sub_javier,
+            question=q_short,
+            student_response_payload={"value": "Mi explicación"},
+        )
+
+        sub_sofia = Submission.objects.create(
+            exam=exam,
+            student=stu_pending_2,
+            status=SubmissionStatus.SUBMITTED,
+            started_at=now - timedelta(minutes=10),
+            submitted_at=now - timedelta(minutes=2),
+            last_activity_at=now - timedelta(minutes=2),
+        )
+        StudentAnswer.objects.create(
+            submission=sub_sofia,
+            question=q_short,
+            student_response_payload={"value": "Respuesta de Sofía"},
+        )
+
+        # 1) Institutional red Volver a Evaluaciones + red confirmation primary button CSS + balanced row buttons
+        eval_resp = self.client.get(
+            f"{reverse('assessments:educator_dashboard')}?view=evaluations"
+        )
+        self.assertEqual(eval_resp.status_code, 200)
+        eval_html = eval_resp.content.decode("utf-8")
+
+        back_btn_match = re.search(
+            r'<button[^>]+id="trash-back-to-evaluations-btn"[^>]*>', eval_html, re.S
+        )
+        self.assertIsNotNone(back_btn_match)
+        self.assertIn("bg-loyola", back_btn_match.group(0))
+        self.assertIn("text-white", back_btn_match.group(0))
+
+        self.assertIn("eval-row-actions", eval_html)
+        self.assertIn("eval-actions-matrix", eval_html)
+        self.assertIn("eval-actions-matrix-draft", eval_html)
+        self.assertIn("eval-actions-matrix-2", eval_html)
+        self.assertIn("eval-draft-edit-btn", eval_html)
+        self.assertIn("eval-action-detail", eval_html)
+        self.assertNotIn("eval-action-grade", eval_html)
+        self.assertIn("eval-stats-link", eval_html)
+        self.assertIn("eval-trash-btn", eval_html)
+
+        base_css = (Path(settings.BASE_DIR) / "static" / "css" / "base.css").read_text(
+            encoding="utf-8"
+        )
+        base_educator_tpl = (
+            Path(settings.BASE_DIR) / "templates" / "portal" / "base_educator.html"
+        ).read_text(encoding="utf-8")
+        creator_tpl = (
+            Path(settings.BASE_DIR) / "templates" / "educator" / "_view_creator.html"
+        ).read_text(encoding="utf-8")
+
+        primary_confirm_block = re.search(
+            r"\.loyola-confirm-btn-primary\s*\{([^}]*)\}", base_css
+        )
+        self.assertIsNotNone(primary_confirm_block)
+        self.assertIn("background: #b42318;", primary_confirm_block.group(1))
+        self.assertIn(".eval-row-actions .eval-actions-matrix", base_css)
+        self.assertIn("grid-template-columns: repeat(2, 6.5rem);", base_css)
+        self.assertIn(".eval-row-actions .eval-action-span-2", base_css)
+        self.assertIn(".eval-row-actions .eval-stats-link", base_css)
+        self.assertIn("color: #6b1a1a !important;", base_css)
+        self.assertIn("border: 1px solid #cba5a5 !important;", base_css)
+        self.assertIn("background-color: #261b1c !important;", base_css)
+        self.assertIn("color: #dfb2b2 !important;", base_css)
+        self.assertIn("html.dark-mode .eval-row-actions .eval-stats-link {", base_educator_tpl)
+        self.assertIn(".loyola-en-curso-pill", base_css)
+        self.assertIn("background-color: #6b1a1a !important;", base_css)
+        self.assertIn("border: 1px solid #4c1111 !important;", base_css)
+        self.assertIn("color: #faf7f5 !important;", base_css)
+        self.assertIn("color: #6b1a1a;", base_css)
+        self.assertIn("background-color: #541616 !important;", base_css)
+        self.assertIn("html.dark-mode .loyola-en-curso-pill {", base_educator_tpl)
+        self.assertIn("background-color: #541616 !important;", base_educator_tpl)
+
+        # Night mode symmetry: no forced white slabs in creator option rows/prompts, calibrated elevation ladder & hover rules
+        self.assertNotIn(
+            "html.dark-mode .creator-option-row,\n    html.dark-mode .creator-option-row.is-correct {\n        background-color: #ffffff !important;",
+            base_educator_tpl,
+        )
+        self.assertIn("html.dark-mode #view-creator", base_educator_tpl)
+        self.assertIn("html.dark-mode .bg-neutral-50\\/60", base_educator_tpl)
+        self.assertIn("html.dark-mode .bg-neutral-50\\/70", base_educator_tpl)
+        self.assertIn("html.dark-mode tr.history-exam-row:hover", base_educator_tpl)
+        self.assertIn("html.dark-mode .creator-question-card", base_educator_tpl)
+        self.assertIn("html.dark-mode .creator-option-row {", creator_tpl)
+        self.assertIn("html.dark-mode .creator-option-row.is-correct {", creator_tpl)
+        self.assertIn("html.dark-mode .eval-row-actions .eval-stats-link", base_css)
+        self.assertIn("html.dark-mode .animated-trash-bin", base_css)
+
+        # Sección & Año dropdown menus fill width cleanly without oversized 196px overhang or wide gaps
+        grade_menu_block = re.search(
+            r'\.creator-dropdown-menu\[data-dropdown-kind="grade"\]\s*\{([^}]*)\}',
+            base_css,
+        )
+        section_menu_block = re.search(
+            r'\.creator-dropdown-menu\[data-dropdown-kind="section"\]\s*\{([^}]*)\}',
+            base_css,
+        )
+        self.assertIsNotNone(grade_menu_block)
+        self.assertIsNotNone(section_menu_block)
+        self.assertNotIn("196px", grade_menu_block.group(1))
+        self.assertNotIn("196px", section_menu_block.group(1))
+        self.assertIn("min-width: 100%;", grade_menu_block.group(1))
+        self.assertIn("min-width: 100%;", section_menu_block.group(1))
+        dropdown_menu_block = re.search(
+            r"\.creator-dropdown-menu\s*\{([^}]*)\}", base_css
+        )
+        self.assertIsNotNone(dropdown_menu_block)
+        self.assertIn("align-items: stretch;", dropdown_menu_block.group(1))
+        self.assertIn("padding: 0.25rem;", dropdown_menu_block.group(1))
+        self.assertIn("gap: 0.1875rem;", dropdown_menu_block.group(1))
+
+        # 2) Exam Detail: no Calificar Exámenes, no Última actividad, deepened red En curso accent, unified list
+        detail_url = reverse("assessments:exam_detail", args=[exam.pk])
+        detail_resp = self.client.get(detail_url)
+        self.assertEqual(detail_resp.status_code, 200)
+        detail_html = detail_resp.content.decode("utf-8")
+
+        self.assertNotIn("Calificar Exámenes", detail_html)
+        self.assertNotIn("Última actividad", detail_html)
+        self.assertNotIn("data-monitor-last-activity", detail_html)
+        self.assertIn('data-en-curso-pill="true"', detail_html)
+        self.assertIn("loyola-en-curso-pill", detail_html)
+        self.assertIn("loyola-deep-red-text", detail_html)
+        self.assertIn('data-exam-detail-tabs="true"', detail_html)
+        self.assertIn("grid-cols-1 sm:grid-cols-3", detail_html)
+        self.assertIn('data-unified-monitor-table="true"', detail_html)
+        self.assertNotIn("data-monitor-active-body", detail_html)
+        self.assertNotIn("Estudiantes en curso", detail_html)
+        self.assertNotIn("Historial de entregas y resultados", detail_html)
+
+        # Deduplicated: each student appears ONCE in the unified table (in-progress student NOT repeated)
+        tbody_match = re.search(
+            r'<tbody[^>]+data-monitor-history-body[^>]*>(.*?)</tbody>',
+            detail_html,
+            re.S,
+        )
+        self.assertIsNotNone(tbody_match)
+        tbody_html = tbody_match.group(1)
+        self.assertEqual(tbody_html.count("Andrea Activa"), 1)
+        self.assertEqual(tbody_html.count("Javier Aguilar Torres"), 1)
+        self.assertEqual(tbody_html.count("Sofía Benítez"), 1)
+        self.assertIn("1 / 2", tbody_html)
+
+        javier_single_url = (
+            f"{reverse('assessments:submission_grade', args=[exam.pk, sub_javier.pk])}?single=1"
+        )
+        self.assertIn(f'href="{javier_single_url}"', tbody_html)
+
+        # Monitor API also deduplicates and emits ?single=1 grade URLs
+        api_resp = self.client.get(
+            reverse("assessments:exam_monitor_api", args=[exam.pk])
+        )
+        self.assertEqual(api_resp.status_code, 200)
+        api_subs = api_resp.json()["submissions"]
+        self.assertEqual(len(api_subs), 3)
+        self.assertEqual(len({row["student_id"] for row in api_subs}), 3)
+        javier_api = next(r for r in api_subs if r["id"] == sub_javier.pk)
+        self.assertEqual(javier_api["grade_url"], javier_single_url)
+
+        # 3) Single-student grading view from exam_detail: no multi-student queue, has in-view back button & refined header
+        single_grade_resp = self.client.get(javier_single_url)
+        self.assertEqual(single_grade_resp.status_code, 200)
+        single_html = single_grade_resp.content.decode("utf-8")
+        self.assertIn('data-single-student-grading="true"', single_html)
+        self.assertNotIn('id="grading-submissions-queue"', single_html)
+        self.assertNotIn("grading_queue.js", single_html)
+        self.assertNotIn("Sofía Benítez", single_html)
+        self.assertIn('id="grade-back-to-exam-btn"', single_html)
+        self.assertIn(f'href="{detail_url}"', single_html)
+        self.assertIn('data-grading-student-header="true"', single_html)
+        self.assertIn("Javier Aguilar Torres", single_html)
+        self.assertIn("Evaluación Unificada ITP", single_html)
+
+        # Shortened "Ver" label consistently (no "Ver detalle" in evaluation list or admin mock list)
+        self.assertNotIn("Ver detalle", eval_html)
+        self.assertIn(">Ver</a>", eval_html)
+        admin_crud_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "admin_mock_crud.js"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn('"Ver detalle"', admin_crud_js)
+        self.assertIn('adminActionButton("Ver", "evaluation-view"', admin_crud_js)
+
+        # Strictly locked CALIFICACIÓN FINAL (non-clickable, non-focusable, non-selectable, no "bloqueado" badge)
+        # and strict client-side PUNTOS cap with zero keystroke fetch/DB calls
+        self.assertIn('data-locked-final-score="true"', single_html)
+        self.assertIn('tabindex="-1"', single_html)
+        self.assertIn("pointer-events-none", single_html)
+        self.assertIn("grading-final-locked", single_html)
+        self.assertIn('id="final-score-label"', single_html)
+        self.assertNotIn('for="id_final_score"', single_html)
+        self.assertNotIn("Bloqueado", single_html)
+        self.assertNotIn("bloqueado", single_html.lower())
+        self.assertIn('addEventListener("beforeinput"', single_html)
+        self.assertIn('evt.key === "Enter"', single_html)
+        self.assertNotIn("fetch(", single_html)
+        self.assertIn(".grading-final-locked", base_css)
+        self.assertIn("pointer-events: none !important;", base_css)
+
+        # Saving in single-student mode redirects straight back to exam_detail (not jumping to Sofía)
+        save_single_resp = self.client.post(
+            javier_single_url,
+            {
+                "single": "1",
+                f"manual_score_{q_short.pk}": "8,00",
+                "final_score": "8,00",
+                "feedback": "Buen trabajo",
+            },
+        )
+        self.assertRedirects(save_single_resp, detail_url, fetch_redirect_response=False)
+
+        # Separate multi-student grading route (without ?single=1) keeps the queue panel + in-view back button
+        queue_grade_resp = self.client.get(
+            reverse("assessments:submission_grade", args=[exam.pk, sub_sofia.pk])
+        )
+        self.assertEqual(queue_grade_resp.status_code, 200)
+        self.assertContains(queue_grade_resp, 'id="grading-submissions-queue"')
+        self.assertContains(queue_grade_resp, 'id="grade-back-to-exam-btn"')
+
+        # 4) Strict drag-and-drop: unoccupied-only targets, NO click-selection or "Toca un cuadro libre" token
+        student_client = self.client_class()
+        ExamList.objects.get_or_create(exam=exam, cedula=self.student)
+        student_client.post(
+            reverse("assessments:student_entry", args=[exam.link_token]),
+            {"cedula": self.student.id_number},
+        )
+        take_resp = student_client.get(
+            reverse("assessments:student_take", args=[exam.link_token])
+        )
+        self.assertEqual(take_resp.status_code, 200)
+        take_html = take_resp.content.decode("utf-8")
+        self.assertIn("Bloques disponibles", take_html)
+        self.assertIn("Cuadros de respuesta", take_html)
+        self.assertIn("Suelta aquí", take_html)
+        self.assertNotIn("haz clic en un bloque", take_html)
+        self.assertNotIn("Toca o suelta", take_html)
+        self.assertIn('data-occupied="false"', take_html)
+
+        student_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "student_exam.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("isZoneOccupied", student_js)
+        self.assertIn("triggerOccupiedFeedback", student_js)
+        self.assertNotIn("placeSelectedIntoZone", student_js)
+        self.assertNotIn("selectedSource", student_js)
+        self.assertNotIn("Toca aquí para colocar", student_js)
+        self.assertNotIn("Toca un cuadro libre", base_css)
+        self.assertNotIn(".dragdrop-item.selected", base_css)
+        self.assertIn("is-occupied-shake", student_js)
+        self.assertIn("@keyframes dragDropOccupiedShake", base_css)
+        self.assertNotIn("scale(0.94)", student_js)
 
 
 

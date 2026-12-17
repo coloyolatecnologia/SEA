@@ -779,11 +779,14 @@ class GradeSubmissionForm(forms.Form):
         self.fields["final_score"].widget.attrs["max"] = str(effective)
         if self.readonly_final:
             self.fields["final_score"].widget.attrs["readonly"] = "readonly"
+            self.fields["final_score"].widget.attrs["tabindex"] = "-1"
             self.fields["final_score"].widget.attrs["data-locked-final-score"] = "true"
             self.fields["final_score"].widget.attrs["aria-readonly"] = "true"
+            self.fields["final_score"].widget.attrs["aria-labelledby"] = "final-score-label"
             self.fields["final_score"].widget.attrs["class"] = (
-                "grading-score-input w-full text-right text-base font-black border border-neutral-300 "
-                "rounded-lg px-3 py-2 bg-neutral-100 text-neutral-900 cursor-default select-none"
+                "grading-score-input grading-final-locked w-full text-right text-base font-black "
+                "border border-neutral-300 rounded-lg px-3 py-2 bg-neutral-100 text-neutral-900 "
+                "cursor-default select-none pointer-events-none"
             )
 
     def clean_final_score(self):

@@ -1059,7 +1059,7 @@ function renderAdminEvaluations() {
     list.innerHTML = evaluations.map(function (evaluation) {
         const tone = evaluation.status === "Activa" ? "green" : evaluation.status === "Borrador" || evaluation.status === "Finalizada" ? "neutral" : "amber";
         const actions =
-            adminActionButton("Ver detalle", "evaluation-view", { id: evaluation.id }, "bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors");
+            adminActionButton("Ver", "evaluation-view", { id: evaluation.id }, "bg-charcoal hover:bg-neutral-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors");
         return adminRowHtml(evaluation.title, evaluation.date + " · " + evaluation.grade + " · " + (evaluation.teacher || "Equipo docente") + " · Secciones " + evaluation.sections + " · Calificadas " + (evaluation.graded_count || 0) + "/" + (evaluation.submission_count || 0),
            adminBadge(evaluation.status, tone) + adminBadge("Token " + evaluation.token, "neutral"), actions);
     }).join("") || '<div class="px-5 py-8 text-center text-xs text-neutral-500">No hay evaluaciones para los filtros actuales.</div>';

@@ -141,8 +141,8 @@
                                 <input type="hidden" name="question_{{ row.id }}" class="dragdrop-answer" value="{{ row.value|default:'' }}">
                                 <div class="didactic-guide">
                                     <div class="didactic-guide-copy">
-                                        <span class="didactic-guide-title"><i class="fa-solid fa-hand-pointer" aria-hidden="true"></i> ¿Cómo responder?</span>
-                                        <p>Arrastra cada tarjeta de la izquierda hacia el cuadro que le corresponde (o haz clic en una tarjeta y luego en su cuadro). Puedes quitarla en cualquier momento con el botón <strong>×</strong>.</p>
+                                        <span class="didactic-guide-title"><i class="fa-solid fa-arrows-up-down-left-right" aria-hidden="true"></i> ¿Cómo responder?</span>
+                                        <p>Arrastra cada bloque hasta un cuadro libre. Para quitarlo, pulsa <strong>×</strong>.</p>
                                     </div>
                                     <span class="didactic-progress-pill" data-dragdrop-counter>{{ row.dragdrop_placed_count|default:0 }} / {{ row.dragdrop_total|default:0 }} ubicadas</span>
                                 </div>
@@ -151,20 +151,20 @@
                                         <div class="dragdrop-column-head">
                                             <span class="dragdrop-step-num">1</span>
                                             <div>
-                                                <h4>Tarjetas disponibles</h4>
-                                                <p>Arrastra o haz clic en una tarjeta para elegirla</p>
+                                                <h4>Bloques disponibles</h4>
+                                                <p>Arrastra un bloque hacia la derecha</p>
                                             </div>
                                         </div>
                                         <div class="dragdrop-sources" data-dragdrop-sources>
                                             {% for item in row.dragdrop_items %}
-                                                <div class="dragdrop-item" draggable="true" tabindex="0" role="button" data-dragdrop-item data-item-id="{{ item.id }}" data-item-text="{{ item.text }}">
+                                                <div class="dragdrop-item" draggable="true" data-dragdrop-item data-item-id="{{ item.id }}" data-item-text="{{ item.text }}">
                                                     <i class="fa-solid fa-grip-vertical drag-handle" aria-hidden="true"></i>
                                                     <span class="dragdrop-item-label">{{ item.text }}</span>
                                                 </div>
                                             {% endfor %}
                                             <p class="dragdrop-empty-note" data-dragdrop-empty hidden>
                                                 <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
-                                                ¡Todas las tarjetas están ubicadas! Puedes quitar cualquiera con × para cambiarla.
+                                                Todos los bloques están ubicados.
                                             </p>
                                         </div>
                                     </div>
@@ -172,8 +172,8 @@
                                         <div class="dragdrop-column-head">
                                             <span class="dragdrop-step-num">2</span>
                                             <div>
-                                                <h4>Espacios de respuesta</h4>
-                                                <p>Suelta o haz clic en el cuadro que corresponde</p>
+                                                <h4>Cuadros de respuesta</h4>
+                                                <p>Suelta cada bloque en un cuadro libre</p>
                                             </div>
                                         </div>
                                         <div class="dragdrop-targets" data-dragdrop-targets>
@@ -183,15 +183,15 @@
                                                         <span class="target-index">{{ forloop.counter }}</span>
                                                         <span class="target-label">{{ target.label }}</span>
                                                     </div>
-                                                    <div class="target-dropzone" data-dropzone tabindex="0">
+                                                    <div class="target-dropzone" data-dropzone data-occupied="{% if target.filled_item %}true{% else %}false{% endif %}">
                                                         {% if target.filled_item %}
                                                             <div class="dragdrop-item placed" draggable="true" data-dragdrop-item data-item-id="{{ target.filled_item.id }}" data-item-text="{{ target.filled_item.text }}">
                                                                 <i class="fa-solid fa-circle-check placed-check" aria-hidden="true"></i>
                                                                 <span class="dragdrop-item-label">{{ target.filled_item.text }}</span>
-                                                                <button type="button" class="remove-item" data-remove-item aria-label="Quitar tarjeta" title="Quitar tarjeta">&times;</button>
+                                                                <button type="button" class="remove-item" data-remove-item aria-label="Quitar bloque" title="Quitar bloque">&times;</button>
                                                             </div>
                                                         {% else %}
-                                                            <span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>
+                                                            <span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line drop-arrow-icon" aria-hidden="true"></i> <span class="drop-placeholder-text">Suelta aquí</span></span>
                                                         {% endif %}
                                                     </div>
                                                 </div>
@@ -360,5 +360,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/student_exam.js' %}?v=20261215h" defer></script>
+<script src="{% static 'js/student_exam.js' %}?v=20261217d" defer></script>
 {% endblock %}

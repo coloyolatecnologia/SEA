@@ -351,7 +351,10 @@ def attempt_is_open(submission, moment=None):
         return False
     if submission.exam.deleted_at is not None:
         return False
-    if not submission.is_test and submission.exam.is_manually_locked:
+    if not submission.is_test and (
+        submission.exam.state != ExamState.DEPLOYED
+        or submission.exam.is_manually_locked
+    ):
         return False
     moment = moment or timezone.now()
     return moment < effective_deadline(submission)

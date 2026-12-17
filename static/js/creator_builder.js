@@ -1466,13 +1466,10 @@
         if (!isCreatorViewVisible() || state.savingExplicit || state.allowLeaveBypass) {
             return false;
         }
-        if (state.activeUploads > 0) {
+        if (state.activeUploads > 0 || state.editingExamId || state.loadedExistingExamId) {
             return true;
         }
         const payload = collectPayload({ keepEmptySections: true });
-        if (state.loadedExistingExamId) {
-            return Boolean(state.hasUserModifiedSinceLoad || state.dirty);
-        }
         return Boolean(
             state.hasUserModifiedSinceLoad ||
             state.dirty ||
@@ -1619,7 +1616,9 @@
         }
         if (stayBtn) {
             stayBtn.disabled = false;
-            stayBtn.textContent = isReloadedNotice ? "Continuar editando" : "Continuar creando";
+            stayBtn.textContent = (isReloadedNotice || state.loadedExistingExamId)
+                ? "Continuar editando"
+                : "Continuar creando";
         }
         if (statusEl) {
             statusEl.textContent = "";
@@ -1761,20 +1760,19 @@
         return true;
     }
 
-    function resolveExitDestinationAfterBack(saveResult) {
-        if (typeof window.portalGetPreviousUrl === "function") {
-            const prevUrl = window.portalGetPreviousUrl();
-            if (prevUrl) {
-                try {
-                    const parsed = new URL(prevUrl, window.location.origin);
-                    const isSameCreator =
-                        (parsed.pathname === "/educator/" || parsed.pathname === "/educator") &&
-                        (parsed.searchParams.get("view") || "home") === "creator";
-                    if (!isSameCreator) {
-                        return parsed.href;
-                    }
-                } catch (_) {}
-            }
+    function resolveExitDestinationAfterBack(saveResult, steppedUrl) {
+        const candidateUrl = steppedUrl || (typeof window.portalGetPreviousUrl === "function" ? window.portalGetPreviousUrl() : "");
+        if (candidateUrl) {
+            try {
+                const parsed = new URL(candidateUrl, window.location.origin);
+                const isSameCreator =
+                    /^\/educator\/exams\/\d+\/edit\/?$/.test(parsed.pathname) ||
+                    ((parsed.pathname === "/educator/" || parsed.pathname === "/educator") &&
+                        (parsed.searchParams.get("view") || "home") === "creator");
+                if (!isSameCreator) {
+                    return parsed.href;
+                }
+            } catch (_) {}
         }
         if (saveResult && saveResult.evaluations_url) {
             return saveResult.evaluations_url;
@@ -1801,10 +1799,10 @@
         openCreatorLeaveModal({
             mode: "back",
             proceed: function (saveResult) {
-                if (typeof window.portalStepBackHistory === "function") {
-                    window.portalStepBackHistory();
-                }
-                const targetUrl = resolveExitDestinationAfterBack(saveResult);
+                const steppedUrl = typeof window.portalStepBackHistory === "function"
+                    ? window.portalStepBackHistory()
+                    : "";
+                const targetUrl = resolveExitDestinationAfterBack(saveResult, steppedUrl);
                 window.location.assign(targetUrl);
             },
         });
@@ -1913,22 +1911,17 @@
                 recordCreatorBrowserReloadNotice(state.editingExamId || null);
             }
         });
-        window.addEventListener("beforeunload", function (event) {
+        window.addEventListener("beforeunload", function () {
             if (state.allowLeaveBypass || state.savingExplicit) {
                 return;
             }
-            const guardReload = shouldGuardCreatorReload();
-            // Browsers restrict custom HTML modals inside native beforeunload (e.g. browser
-            // toolbar refresh / tab close), so engage the native confirmation guard first
-            // and immediately persist the draft in place without duplicating records.
-            if (guardReload || state.activeUploads > 0) {
-                event.preventDefault();
-                event.returnValue = "";
-            }
+            // Silently persist draft progress on hard unload without invoking the native
+            // browser leave dialog; in-app navigation, back, and reload shortcuts use the
+            // styled #creator-leave-confirm-modal instead.
             try {
                 persistEmergencyDraftOnUnload({ recordNotice: false });
             } catch (_) {
-                /* preserve native beforeunload prompt even if storage is unavailable */
+                /* keep unload resilient if storage is unavailable */
             }
         });
         window.addEventListener("keydown", function (event) {
@@ -3885,7 +3878,7 @@
             const questionCount = section.querySelectorAll("[data-question]").length;
             const confirmFn = typeof window.loyolaConfirm === "function"
                 ? window.loyolaConfirm
-                : function (opts) { return Promise.resolve(window.confirm(opts.message)); };
+                : function () { return Promise.resolve(false); };
             confirmFn({
                 title: "Eliminar sección",
                 message: 'Se eliminará la sección "' + sectionName + '" junto con ' + questionCount + (questionCount === 1 ? " pregunta." : " preguntas.") + " Esta acción no se puede deshacer.",
@@ -3934,7 +3927,7 @@
                 : "";
             const confirmFn = typeof window.loyolaConfirm === "function"
                 ? window.loyolaConfirm
-                : function (opts) { return Promise.resolve(window.confirm(opts.message)); };
+                : function () { return Promise.resolve(false); };
             confirmFn({
                 title: "Eliminar pregunta",
                 message: "Se eliminará esta pregunta" + preview + " de la evaluación. Esta acción no se puede deshacer.",
@@ -4019,10 +4012,10 @@
             if (row) {
                 const titleInput = row.querySelector("[data-media-title]");
                 const mediaName = titleInput && titleInput.value.trim() ? ' "' + titleInput.value.trim() + '"' : "";
-                const confirmFn = typeof window.loyolaConfirm === "function"
-                    ? window.loyolaConfirm
-                    : function (opts) { return Promise.resolve(window.confirm(opts.message)); };
-                confirmFn({
+                if (typeof window.loyolaConfirm !== "function") {
+                    return;
+                }
+                window.loyolaConfirm({
                     title: "Eliminar recurso multimedia",
                     message: "Se eliminará el recurso multimedia" + mediaName + " de esta sección.",
                     confirmLabel: "Eliminar",
@@ -5465,6 +5458,21 @@
         if (errors.length) {
             showFeedback(errors.join(" "), "error");
             return;
+        }
+
+        if (publish && typeof window.loyolaConfirm === "function") {
+            const publishTitle = payload.title ? "«" + payload.title + "»" : "esta evaluación";
+            const confirmedPublish = await window.loyolaConfirm({
+                title: "Publicar evaluación",
+                message: "¿Confirmas que deseas publicar " + publishTitle + "? Una vez publicada no podrá editarse y el enlace quedará disponible para los estudiantes.",
+                confirmLabel: "Publicar",
+                cancelLabel: "Cancelar",
+                danger: false,
+                icon: "fa-solid fa-paper-plane",
+            });
+            if (!confirmedPublish) {
+                return;
+            }
         }
 
         const csrfToken = getCsrfToken();

@@ -149,10 +149,11 @@ from assessments.use_cases.authoring import (
     is_valid_exam_title,
     normalize_draft_token,
     normalize_section_merge_key,
+    purge_trashed_exam,
     rebalance_points_to_threshold,
+    restore_all_exam_trash,
     restore_exam,
     sanitize_exam_title,
-    set_exam_lock,
     sync_exam_roster,
     update_exam,
 )
@@ -1624,10 +1625,32 @@ def _monitor_payload(exam):
         Submission.objects.filter(exam=exam, is_test=False)
         .select_related("student")
         .annotate(answered_count=Count("answers", distinct=True))
-        .order_by("-last_activity_at", "-started_at")
+        .order_by("-last_activity_at", "-started_at", "-pk")
     )
+    status_priority = {
+        SubmissionStatus.IN_PROGRESS: 0,
+        SubmissionStatus.SUBMITTED: 1,
+        SubmissionStatus.GRADED: 2,
+    }
+    deduped_submissions = []
+    seen_student_ids = set()
+    for submission in sorted(
+        submissions,
+        key=lambda sub: (
+            status_priority.get(sub.status, 3),
+            -(sub.last_activity_at.timestamp() if sub.last_activity_at else 0),
+            -(sub.started_at.timestamp() if sub.started_at else 0),
+            -sub.pk,
+        ),
+    ):
+        student_key = submission.student_id or f"sub-{submission.pk}"
+        if student_key in seen_student_ids:
+            continue
+        seen_student_ids.add(student_key)
+        deduped_submissions.append(submission)
+
     rows = []
-    for submission in submissions:
+    for submission in deduped_submissions:
         started_at = submission.started_at
         reference_end = submission.submitted_at or now
         elapsed_seconds = max(0, int((reference_end - started_at).total_seconds())) if started_at else 0
@@ -1652,6 +1675,7 @@ def _monitor_payload(exam):
         rows.append(
             {
                 "id": submission.pk,
+                "student_id": submission.student_id,
                 "student": submission.student.full_name,
                 "id_number": submission.student.id_number_display,
                 "grade": (submission.student.grade or "").strip(),
@@ -1674,9 +1698,8 @@ def _monitor_payload(exam):
                     if submission.last_activity_at
                     else None
                 ),
-                "grade_url": reverse(
-                    "assessments:submission_grade",
-                    args=[exam.pk, submission.pk],
+                "grade_url": (
+                    f"{reverse('assessments:submission_grade', args=[exam.pk, submission.pk])}?single=1"
                 ),
             }
         )
@@ -1997,7 +2020,7 @@ def supervision_dashboard(request):
     exam_rows = []
     calendar_events = {}
     for exam in exams:
-        if exam.is_manually_locked or exam.end_window <= now:
+        if exam.state == ExamState.CLOSED or exam.is_time_expired or exam.is_manually_locked or exam.end_window <= now:
             status = "Finalizada"
         elif exam.is_active:
             status = "Activa"
@@ -2972,6 +2995,19 @@ def exam_delete(request, pk):
     return redirect(f"{reverse('assessments:educator_dashboard')}?{urlencode(params)}")
 
 
+def _trash_redirect_url(request):
+    from urllib.parse import urlencode
+
+    params = {"view": "evaluations", "subview": "trash"}
+    grade_filter = (request.POST.get("grade") or "").strip()
+    section_filter = (request.POST.get("section") or "").strip()
+    if grade_filter and grade_filter.upper() != "ALL":
+        params["grade"] = grade_filter
+    if section_filter and section_filter.upper() != "ALL":
+        params["section"] = section_filter
+    return f"{reverse('assessments:educator_dashboard')}?{urlencode(params)}"
+
+
 @role_required(UserRole.EDUCATOR)
 @require_POST
 def exam_restore(request, pk):
@@ -2981,20 +3017,61 @@ def exam_restore(request, pk):
         restored = restore_exam(exam=exam, educator=request.user)
     except OperationNotAllowed as exc:
         messages.error(request, str(exc))
-        return redirect(f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash")
     else:
         messages.success(
             request,
             f"Evaluación «{restored.title}» restaurada correctamente desde la papelera.",
         )
-        return redirect("assessments:exam_detail", pk=restored.pk)
+    return redirect(_trash_redirect_url(request))
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_trash_restore_all(request):
+    expire_stale_trashed_exams()
+    try:
+        restored_count = restore_all_exam_trash(educator=request.user)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        if restored_count > 0:
+            messages.success(
+                request,
+                f"Se restauraron {restored_count} elemento"
+                f"{'s' if restored_count != 1 else ''} de la papelera correctamente.",
+            )
+        else:
+            messages.info(request, "La papelera ya se encontraba vacía.")
+    return redirect(_trash_redirect_url(request))
+
+
+@role_required(UserRole.EDUCATOR)
+@require_POST
+def exam_trash_purge(request, pk):
+    expire_stale_trashed_exams()
+    exam = get_object_or_404(Exam, pk=pk, creator=request.user)
+    if exam.purged_at is not None:
+        messages.info(
+            request,
+            f"La evaluación «{exam.title}» ya había sido borrada de la papelera.",
+        )
+        return redirect(_trash_redirect_url(request))
+    try:
+        purged = purge_trashed_exam(exam=exam, educator=request.user)
+    except OperationNotAllowed as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(
+            request,
+            f"Evaluación «{purged.title}» borrada definitivamente de la papelera "
+            "(su registro histórico permanece en la base de datos para auditoría).",
+        )
+    return redirect(_trash_redirect_url(request))
 
 
 @role_required(UserRole.EDUCATOR)
 @require_POST
 def exam_trash_empty(request):
-    from urllib.parse import urlencode
-
     expire_stale_trashed_exams()
     try:
         emptied_count = empty_exam_trash(educator=request.user)
@@ -3010,14 +3087,7 @@ def exam_trash_empty(request):
             )
         else:
             messages.info(request, "La papelera ya se encontraba vacía.")
-    params = {"view": "evaluations", "subview": "trash"}
-    grade_filter = (request.POST.get("grade") or "").strip()
-    section_filter = (request.POST.get("section") or "").strip()
-    if grade_filter and grade_filter.upper() != "ALL":
-        params["grade"] = grade_filter
-    if section_filter and section_filter.upper() != "ALL":
-        params["section"] = section_filter
-    return redirect(f"{reverse('assessments:educator_dashboard')}?{urlencode(params)}")
+    return redirect(_trash_redirect_url(request))
 
 
 def _api_moment(value):
@@ -4765,12 +4835,34 @@ def exam_detail(request, pk):
         )
     questions = list(exam.questions.all())
     section_choices = _section_choices(exam)
-    submissions = list(
+    raw_submissions = list(
         exam.submissions.filter(is_test=False)
         .select_related("student")
+        .annotate(answered_count=Count("answers", distinct=True))
         .prefetch_related("answers")
-        .order_by("-started_at")
+        .order_by("-last_activity_at", "-started_at", "-pk")
     )
+    status_priority = {
+        SubmissionStatus.IN_PROGRESS: 0,
+        SubmissionStatus.SUBMITTED: 1,
+        SubmissionStatus.GRADED: 2,
+    }
+    submissions = []
+    seen_student_ids = set()
+    for sub in sorted(
+        raw_submissions,
+        key=lambda item: (
+            status_priority.get(item.status, 3),
+            -(item.last_activity_at.timestamp() if item.last_activity_at else 0),
+            -(item.started_at.timestamp() if item.started_at else 0),
+            -item.pk,
+        ),
+    ):
+        stu_key = sub.student_id or f"sub-{sub.pk}"
+        if stu_key in seen_student_ids:
+            continue
+        seen_student_ids.add(stu_key)
+        submissions.append(sub)
     for sub in submissions:
         if sub.status in (SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED):
             sub.exam = exam
@@ -4997,7 +5089,7 @@ def exam_detail(request, pk):
     for idx, entry in enumerate(roster_entries, start=1):
         sub = submission_by_student_id.get(entry.cedula.pk)
         grade_url = (
-            reverse("assessments:submission_grade", args=[exam.pk, sub.pk])
+            f"{reverse('assessments:submission_grade', args=[exam.pk, sub.pk])}?single=1"
             if sub is not None and sub.status != SubmissionStatus.IN_PROGRESS
             else ""
         )
@@ -5160,44 +5252,6 @@ def exam_detail(request, pk):
         ),
     }
     return render(request, "educator/exam_detail.html", context)
-
-
-@role_required(UserRole.EDUCATOR)
-@require_POST
-def exam_toggle_lock(request, pk):
-    exam = get_object_or_404(
-        Exam.objects.active(),
-        pk=pk,
-        creator=request.user,
-    )
-    should_lock = not exam.is_manually_locked
-    try:
-        exam, closed_count = set_exam_lock(
-            exam=exam,
-            actor=request.user,
-            locked=should_lock,
-        )
-    except OperationNotAllowed as exc:
-        if (
-            request.headers.get("X-Requested-With") == "XMLHttpRequest"
-            or "application/json" in (request.headers.get("Accept") or "")
-        ):
-            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
-        messages.error(request, str(exc))
-    else:
-        if should_lock:
-            messages.success(
-                request,
-                f"Evaluación bloqueada. {closed_count} intento"
-                f"{'s' if closed_count != 1 else ''} en curso enviado"
-                f"{'s' if closed_count != 1 else ''}.",
-            )
-        else:
-            messages.success(
-                request,
-                "Evaluación desbloqueada. Los intentos iniciados siguen enviados.",
-            )
-    return redirect("assessments:exam_detail", pk=exam.pk)
 
 
 @role_required(UserRole.EDUCATOR)
@@ -5712,6 +5766,10 @@ def submission_grade(request, pk, submission_id):
                 submission_id=fallback_sub.pk,
             )
         return redirect("assessments:exam_detail", pk=exam.pk)
+    single_student_mode = (
+        request.GET.get("single") == "1"
+        or request.POST.get("single") == "1"
+    )
     if submission.status == SubmissionStatus.IN_PROGRESS:
         messages.error(request, "Esta entrega aún está en curso.")
         return redirect("assessments:exam_detail", pk=exam.pk)
@@ -5835,6 +5893,12 @@ def submission_grade(request, pk, submission_id):
                     row["display_manual_score"] = posted_manual_scores[qid_str]
                     row["display_manual_score_es"] = posted_manual_scores[qid_str]
         else:
+            if single_student_mode:
+                messages.success(
+                    request,
+                    "Calificación de prueba guardada." if submission.is_test else "Calificación guardada.",
+                )
+                return redirect("assessments:exam_detail", pk=exam.pk)
             next_qs = (
                 Submission.objects.filter(
                     exam=exam,
@@ -5980,6 +6044,7 @@ def submission_grade(request, pk, submission_id):
     context = {
         "exam": exam,
         "submission": submission,
+        "single_student_mode": single_student_mode,
         "gradable_submissions": gradable_submissions,
         "gradable_total_count": gradable_total_count,
         "gradable_pending_count": gradable_pending_count,
@@ -6050,7 +6115,7 @@ def _answers_from_request(request):
 def _unavailable_reason(exam):
     if exam.state == ExamState.DRAFT:
         return "Esta evaluación todavía no ha sido publicada."
-    if exam.state == ExamState.CLOSED:
+    if exam.state == ExamState.CLOSED or exam.is_time_expired:
         return "Esta evaluación ha finalizado."
     if exam.is_manually_locked:
         return "El docente ha bloqueado esta evaluación."

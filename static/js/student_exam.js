@@ -684,7 +684,7 @@ function animateElementFlight(fromRect, targetEl) {
         [
             {
                 transform: `translate(${dx}px, ${dy}px)`,
-                opacity: 0.85,
+                opacity: 0.88,
             },
             {
                 transform: "translate(0, 0)",
@@ -692,7 +692,7 @@ function animateElementFlight(fromRect, targetEl) {
             },
         ],
         {
-            duration: 280,
+            duration: 320,
             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         }
     );
@@ -733,7 +733,7 @@ function animateFlyingWordToken(fromRect, toEl, labelText) {
     }
 }
 
-// Drag-and-drop functionality for "Arrastrar y soltar" questions
+// Drag-and-drop functionality for "Arrastrar y soltar" questions (strict drag-and-drop onto unoccupied slots)
 function initDragDropQuestions() {
     document.querySelectorAll(".dragdrop-question").forEach((question) => {
         const sources = question.querySelector("[data-dragdrop-sources]");
@@ -747,7 +747,16 @@ function initDragDropQuestions() {
         const totalZones = targets.querySelectorAll("[data-dragdrop-target]").length;
         let draggedItem = null;
         let draggedFromZone = null;
-        let selectedSource = null;
+
+        const isZoneOccupied = (zone) => Boolean(zone && zone.querySelector("[data-dragdrop-item]"));
+
+        const triggerOccupiedFeedback = (zone) => {
+            if (!zone) return;
+            zone.classList.remove("is-occupied-shake");
+            void zone.offsetWidth;
+            zone.classList.add("is-occupied-shake");
+            window.setTimeout(() => zone.classList.remove("is-occupied-shake"), 380);
+        };
 
         const syncDragDropUI = () => {
             const placedCount = targets.querySelectorAll("[data-dropzone] [data-dragdrop-item]").length;
@@ -759,24 +768,24 @@ function initDragDropQuestions() {
                 const remaining = sources.querySelectorAll("[data-dragdrop-item]").length;
                 emptyNote.hidden = remaining > 0;
             }
-            question.classList.toggle("has-selected-card", Boolean(selectedSource));
-            question.classList.toggle("is-dragging-card", Boolean(draggedItem));
+            const isDragging = Boolean(draggedItem);
+            question.classList.toggle("is-dragging-card", isDragging);
             targets.querySelectorAll("[data-dropzone]").forEach((zone) => {
-                const isFilled = Boolean(zone.querySelector("[data-dragdrop-item]"));
+                const isFilled = isZoneOccupied(zone);
+                const canAccept = isDragging && !isFilled;
                 zone.classList.toggle("is-filled", isFilled);
-                zone.classList.toggle("is-ready", (Boolean(selectedSource) || Boolean(draggedItem)) && !isFilled);
+                zone.classList.toggle("is-ready", canAccept);
+                zone.dataset.occupied = isFilled ? "true" : "false";
+                zone.setAttribute("aria-disabled", isFilled ? "true" : "false");
+                const targetCard = zone.closest("[data-dragdrop-target]");
+                if (targetCard) {
+                    targetCard.classList.toggle("is-open-target", canAccept);
+                    targetCard.classList.toggle("is-filled-target", isFilled);
+                }
             });
         };
 
-        const clearSelected = () => {
-            if (selectedSource) {
-                selectedSource.classList.remove("selected");
-                selectedSource = null;
-            }
-            syncDragDropUI();
-        };
-
-        const bindSourceItem = (item) => {
+        const bindDraggableItem = (item) => {
             item.addEventListener("dragstart", (e) => {
                 draggedItem = item;
                 draggedFromZone = item.closest("[data-dropzone]");
@@ -789,39 +798,23 @@ function initDragDropQuestions() {
                 item.classList.remove("dragging");
                 draggedItem = null;
                 draggedFromZone = null;
+                sources.classList.remove("drag-over-bank");
+                targets.querySelectorAll("[data-dropzone]").forEach((zone) => {
+                    zone.classList.remove("drag-over", "is-occupied-hover");
+                });
                 syncDragDropUI();
-            });
-            const toggleSelect = () => {
-                if (item.closest("[data-dropzone]")) return;
-                if (selectedSource === item) {
-                    clearSelected();
-                    return;
-                }
-                clearSelected();
-                selectedSource = item;
-                item.classList.add("selected");
-                syncDragDropUI();
-            };
-            item.addEventListener("click", toggleSelect);
-            item.addEventListener("keydown", (e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    toggleSelect();
-                }
             });
         };
 
         const resetDropzonePlaceholder = (zone) => {
             if (!zone) return;
-            zone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line drop-arrow-icon" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>';
+            zone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line drop-arrow-icon" aria-hidden="true"></i> <span class="drop-placeholder-text">Suelta aquí</span></span>';
         };
 
         const placeInZone = (dropzone, itemId, itemText, fromRect) => {
-            const existing = dropzone.querySelector("[data-dragdrop-item]");
-            if (existing) {
-                const prevRect = existing.getBoundingClientRect();
-                const returned = returnSourceItem(sources, existing.dataset.itemId, existing.dataset.itemText, bindSourceItem);
-                if (returned) animateElementFlight(prevRect, returned);
+            if (!dropzone || isZoneOccupied(dropzone)) {
+                triggerOccupiedFeedback(dropzone);
+                return false;
             }
             const placedItem = document.createElement("div");
             placedItem.className = "dragdrop-item placed is-just-placed";
@@ -832,13 +825,14 @@ function initDragDropQuestions() {
             placedItem.innerHTML = `
                 <i class="fa-solid fa-circle-check placed-check" aria-hidden="true"></i>
                 <span class="dragdrop-item-label">${escapeHtml(itemText)}</span>
-                <button type="button" class="remove-item" data-remove-item aria-label="Quitar tarjeta" title="Quitar tarjeta">&times;</button>
+                <button type="button" class="remove-item" data-remove-item aria-label="Quitar bloque" title="Quitar bloque">&times;</button>
             `;
             dropzone.innerHTML = "";
             dropzone.appendChild(placedItem);
-            bindSourceItem(placedItem);
-            placedItem.querySelector("[data-remove-item]").addEventListener("click", () => {
-                removeDragDropItem(placedItem, sources, itemId, itemText, bindSourceItem, syncDragDropUI);
+            bindDraggableItem(placedItem);
+            placedItem.querySelector("[data-remove-item]").addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                removeDragDropItem(placedItem, sources, itemId, itemText, bindDraggableItem, syncDragDropUI);
             });
             if (fromRect) {
                 animateElementFlight(fromRect, placedItem);
@@ -846,25 +840,72 @@ function initDragDropQuestions() {
             window.setTimeout(() => placedItem.classList.remove("is-just-placed"), 460);
             updateDragDropAnswer(answerInput, targets);
             syncDragDropUI();
+            return true;
         };
 
-        sources.querySelectorAll("[data-dragdrop-item]").forEach(bindSourceItem);
-        targets.querySelectorAll("[data-dropzone] [data-dragdrop-item]").forEach(bindSourceItem);
+        sources.querySelectorAll("[data-dragdrop-item]").forEach(bindDraggableItem);
+        targets.querySelectorAll("[data-dropzone] [data-dragdrop-item]").forEach(bindDraggableItem);
 
-        targets.querySelectorAll("[data-dropzone]").forEach((dropzone) => {
-            dropzone.addEventListener("dragover", (e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                dropzone.classList.add("drag-over");
-            });
-            dropzone.addEventListener("dragleave", () => {
-                dropzone.classList.remove("drag-over");
-            });
-            dropzone.addEventListener("drop", (e) => {
-                e.preventDefault();
-                dropzone.classList.remove("drag-over");
+        // Allow dragging a placed block back into the source bank.
+        sources.addEventListener("dragover", (e) => {
+            if (!draggedItem || !draggedFromZone) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            sources.classList.add("drag-over-bank");
+        });
+        sources.addEventListener("dragleave", () => {
+            sources.classList.remove("drag-over-bank");
+        });
+        sources.addEventListener("drop", (e) => {
+            e.preventDefault();
+            sources.classList.remove("drag-over-bank");
+            if (!draggedItem || !draggedFromZone) return;
+            const placedItem = draggedItem;
+            draggedItem = null;
+            draggedFromZone = null;
+            removeDragDropItem(
+                placedItem,
+                sources,
+                placedItem.dataset.itemId,
+                placedItem.dataset.itemText,
+                bindDraggableItem,
+                syncDragDropUI
+            );
+        });
+
+        targets.querySelectorAll("[data-dragdrop-target]").forEach((targetCard) => {
+            const dropzone = targetCard.querySelector("[data-dropzone]");
+            if (!dropzone) return;
+
+            const handleDragOver = (e) => {
                 if (!draggedItem) return;
                 if (draggedFromZone === dropzone) return;
+                if (isZoneOccupied(dropzone)) {
+                    e.dataTransfer.dropEffect = "none";
+                    dropzone.classList.remove("drag-over");
+                    dropzone.classList.add("is-occupied-hover");
+                    return;
+                }
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                dropzone.classList.remove("is-occupied-hover");
+                dropzone.classList.add("drag-over");
+            };
+
+            const handleDragLeave = (e) => {
+                if (targetCard.contains(e.relatedTarget)) return;
+                dropzone.classList.remove("drag-over", "is-occupied-hover");
+            };
+
+            const handleDrop = (e) => {
+                e.preventDefault();
+                dropzone.classList.remove("drag-over", "is-occupied-hover");
+                if (!draggedItem) return;
+                if (draggedFromZone === dropzone) return;
+                if (isZoneOccupied(dropzone)) {
+                    triggerOccupiedFeedback(dropzone);
+                    return;
+                }
                 const fromRect = draggedItem.getBoundingClientRect();
                 const itemId = draggedItem.dataset.itemId;
                 const itemText = draggedItem.dataset.itemText;
@@ -873,33 +914,20 @@ function initDragDropQuestions() {
                 if (originZone) {
                     resetDropzonePlaceholder(originZone);
                 }
-                clearSelected();
-                placeInZone(dropzone, itemId, itemText, fromRect);
-            });
-            const handleZoneClick = (e) => {
-                if (e.target.closest("[data-remove-item]")) return;
-                if (!selectedSource) return;
-                const fromRect = selectedSource.getBoundingClientRect();
-                const itemId = selectedSource.dataset.itemId;
-                const itemText = selectedSource.dataset.itemText;
-                selectedSource.remove();
-                clearSelected();
                 placeInZone(dropzone, itemId, itemText, fromRect);
             };
-            dropzone.addEventListener("click", handleZoneClick);
-            dropzone.addEventListener("keydown", (e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    handleZoneClick(e);
-                }
-            });
+
+            targetCard.addEventListener("dragover", handleDragOver);
+            targetCard.addEventListener("dragleave", handleDragLeave);
+            targetCard.addEventListener("drop", handleDrop);
         });
 
         targets.querySelectorAll("[data-remove-item]").forEach((btn) => {
-            btn.addEventListener("click", () => {
+            btn.addEventListener("click", (ev) => {
+                ev.stopPropagation();
                 const placedItem = btn.closest("[data-dragdrop-item]");
                 if (!placedItem) return;
-                removeDragDropItem(placedItem, sources, placedItem.dataset.itemId, placedItem.dataset.itemText, bindSourceItem, syncDragDropUI);
+                removeDragDropItem(placedItem, sources, placedItem.dataset.itemId, placedItem.dataset.itemText, bindDraggableItem, syncDragDropUI);
             });
         });
 
@@ -927,13 +955,14 @@ function initDragDropQuestions() {
                     placedItem.innerHTML = `
                         <i class="fa-solid fa-circle-check placed-check" aria-hidden="true"></i>
                         <span class="dragdrop-item-label">${escapeHtml(itemTexts[itemId])}</span>
-                        <button type="button" class="remove-item" data-remove-item aria-label="Quitar tarjeta" title="Quitar tarjeta">&times;</button>
+                        <button type="button" class="remove-item" data-remove-item aria-label="Quitar bloque" title="Quitar bloque">&times;</button>
                     `;
                     dropzone.innerHTML = "";
                     dropzone.appendChild(placedItem);
-                    bindSourceItem(placedItem);
-                    placedItem.querySelector("[data-remove-item]").addEventListener("click", () => {
-                        removeDragDropItem(placedItem, sources, itemId, itemTexts[itemId], bindSourceItem, syncDragDropUI);
+                    bindDraggableItem(placedItem);
+                    placedItem.querySelector("[data-remove-item]").addEventListener("click", (ev) => {
+                        ev.stopPropagation();
+                        removeDragDropItem(placedItem, sources, itemId, itemTexts[itemId], bindDraggableItem, syncDragDropUI);
                     });
                 }
             });
@@ -948,13 +977,11 @@ function initDragDropQuestions() {
     });
 }
 
-function returnSourceItem(sources, itemId, itemText, bindSourceItem) {
+function returnSourceItem(sources, itemId, itemText, bindDraggableItem) {
     if (!itemId) return null;
     const sourceItem = document.createElement("div");
     sourceItem.className = "dragdrop-item";
     sourceItem.draggable = true;
-    sourceItem.tabIndex = 0;
-    sourceItem.setAttribute("role", "button");
     sourceItem.dataset.dragdropItem = "";
     sourceItem.dataset.itemId = itemId;
     sourceItem.dataset.itemText = itemText || "";
@@ -968,19 +995,19 @@ function returnSourceItem(sources, itemId, itemText, bindSourceItem) {
     } else {
         sources.appendChild(sourceItem);
     }
-    if (typeof bindSourceItem === "function") bindSourceItem(sourceItem);
+    if (typeof bindDraggableItem === "function") bindDraggableItem(sourceItem);
     return sourceItem;
 }
 
-function removeDragDropItem(placedItem, sources, itemId, itemText, bindSourceItem, onAfter) {
+function removeDragDropItem(placedItem, sources, itemId, itemText, bindDraggableItem, onAfter) {
     const fromRect = placedItem.getBoundingClientRect();
     const dropzone = placedItem.closest("[data-dropzone]");
     const question = placedItem.closest(".dragdrop-question");
     const answerInput = question ? question.querySelector(".dragdrop-answer") : null;
     const targets = placedItem.closest("[data-dragdrop-targets]");
-    const returned = returnSourceItem(sources, itemId, itemText, bindSourceItem);
+    const returned = returnSourceItem(sources, itemId, itemText, bindDraggableItem);
     if (dropzone) {
-        dropzone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line drop-arrow-icon" aria-hidden="true"></i> Suelta la tarjeta aquí o haz clic</span>';
+        dropzone.innerHTML = '<span class="drop-placeholder"><i class="fa-solid fa-arrow-down-to-line drop-arrow-icon" aria-hidden="true"></i> <span class="drop-placeholder-text">Suelta aquí</span></span>';
     }
     if (returned) {
         animateElementFlight(fromRect, returned);

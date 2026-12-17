@@ -61,8 +61,10 @@
                         <td class="px-5 py-3.5">
                             {% if exam.is_active %}
                                 <span class="bg-loyola text-white px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap">En Curso</span>
-                            {% elif exam.is_manually_locked %}
-                                <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Bloqueada</span>
+                            {% elif exam.state == "draft" %}
+                                <span class="loyola-draft-pill inline-flex items-center gap-1 bg-amber-50 text-amber-900 border border-amber-300 px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap">Borrador</span>
+                            {% elif exam.state == "closed" or exam.is_time_expired %}
+                                <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Cerrada</span>
                             {% elif exam.start_window > now %}
                                 <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Programada</span>
                             {% else %}
@@ -72,17 +74,23 @@
                         <td class="px-5 py-3.5 text-center font-bold text-neutral-700">{{ exam.roster_count }}</td>
                         <td class="px-5 py-3.5 text-center font-bold text-neutral-700">{{ exam.submission_count }}</td>
                         <td class="px-5 py-3.5 text-right">
-                            <div class="flex items-center justify-end gap-2">
-                                {% if exam.can_launch_test_mode and exam.question_count %}
-                                    <form method="post" action="{% url 'assessments:exam_test_start' exam.pk %}" class="inline-flex shrink-0">
-                                        {% csrf_token %}
-                                        <button type="submit" data-test-mode-btn="true" title="Ejecutar prueba docente aislada sin desbloquear la evaluación ni afectar estadísticas" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-neutral-50 border border-neutral-300 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 transition-colors whitespace-nowrap">
-                                            <i class="fa-solid fa-flask text-[10px] text-neutral-500" aria-hidden="true"></i> Probar
-                                        </button>
-                                    </form>
+                            <div class="eval-row-actions flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
+                                {% if exam.state == "draft" %}
+                                    <a href="{% url 'assessments:exam_edit' exam.pk %}" data-draft-edit-link="true" class="eval-action-btn eval-action-detail inline-flex items-center gap-1.5 bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800 transition-colors">
+                                        <i class="fa-solid fa-pen-to-square text-[10px]" aria-hidden="true"></i> Editar
+                                    </a>
+                                {% else %}
+                                    {% if exam.can_launch_test_mode and exam.question_count %}
+                                        <form method="post" action="{% url 'assessments:exam_test_start' exam.pk %}" class="inline-flex shrink-0">
+                                            {% csrf_token %}
+                                            <button type="submit" data-test-mode-btn="true" title="Hacer una prueba aislada sin afectar estadísticas reales" class="eval-action-btn eval-action-probe inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-neutral-50 border border-neutral-300 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 transition-colors whitespace-nowrap">
+                                                <i class="fa-solid fa-flask text-[10px] text-neutral-500" aria-hidden="true"></i> Probar
+                                            </button>
+                                        </form>
+                                    {% endif %}
+                                    <a href="{% url 'assessments:exam_detail' exam.pk %}" data-exam-detail-link="true" class="eval-action-btn eval-action-detail inline-flex items-center bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800 transition-colors">Monitorear</a>
                                 {% endif %}
-                                <a href="{% url 'assessments:exam_detail' exam.pk %}" class="bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800">Monitorear</a>
-                                <a href="{% url 'assessments:educator_stats' %}?exam={{ exam.pk }}" class="text-loyola font-bold underline">Estadísticas</a>
+                                <a href="{% url 'assessments:educator_stats' %}?exam={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 transition-colors">Estadísticas</a>
                             </div>
                         </td>
                     </tr>

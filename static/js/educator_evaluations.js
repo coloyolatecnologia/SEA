@@ -155,15 +155,30 @@
         setText(cells[5], formatTime(submission.last_activity_at));
     }
 
+    function deduplicateSubmissions(items) {
+        if (!Array.isArray(items)) return [];
+        const seen = new Set();
+        const unique = [];
+        items.forEach((item) => {
+            if (!item) return;
+            const key = item.student_id != null ? ("stu-" + item.student_id) : ("sub-" + item.id);
+            if (seen.has(key)) return;
+            seen.add(key);
+            unique.push(item);
+        });
+        return unique;
+    }
+
     function updateHistoryRow(row, submission) {
         row.className = "hover:bg-neutral-50/70";
-        const cells = ensureCells(row, 7, [
+        if (submission.student_id != null) {
+            row.setAttribute("data-student-id", String(submission.student_id));
+        }
+        const cells = ensureCells(row, 5, [
             "px-4 py-2.5",
-            "px-3 py-2.5",
-            "px-3 py-2.5 text-neutral-500 whitespace-nowrap",
-            "px-3 py-2.5 text-neutral-500 whitespace-nowrap",
-            "px-3 py-2.5 text-neutral-500 whitespace-nowrap",
-            "px-3 py-2.5 font-bold text-neutral-800 whitespace-nowrap",
+            "px-3 py-2.5 whitespace-nowrap",
+            "px-3 py-2.5 text-neutral-600 whitespace-nowrap",
+            "px-3 py-2.5 font-bold text-neutral-800 whitespace-nowrap tabular-nums",
             "px-4 py-2.5 text-right whitespace-nowrap",
         ]);
 
@@ -184,25 +199,77 @@
             cells[0].append(strong, sub);
         }
 
-        const statusSig = (submission.status_label || "") + "|" + (submission.is_late ? "1" : "0");
+        const statusSig = (submission.status || "") + "|" + (submission.status_label || "") + "|" + (submission.is_late ? "1" : "0");
         if (cells[1].dataset.sig !== statusSig) {
             cells[1].dataset.sig = statusSig;
             cells[1].innerHTML = "";
             const badge = document.createElement("span");
-            badge.className = "bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]";
-            badge.textContent = submission.status_label || submission.status || "";
+            if (submission.status === "in_progress") {
+                badge.className = "loyola-en-curso-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold text-[10px]";
+                const dot = document.createElement("span");
+                dot.className = "loyola-en-curso-dot w-1.5 h-1.5 rounded-full";
+                dot.setAttribute("aria-hidden", "true");
+                badge.append(dot, document.createTextNode(" En curso"));
+            } else if (submission.status === "graded") {
+                badge.className = "loyola-success-pill inline-flex items-center bg-[#14532d] text-white border border-[#0f3f22] px-2.5 py-0.5 rounded-full font-bold text-[10px]";
+                badge.textContent = submission.status_label || "Calificado";
+            } else {
+                badge.className = "bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]";
+                badge.textContent = submission.status_label || submission.status || "";
+            }
             cells[1].appendChild(badge);
             if (submission.is_late) {
                 const late = document.createElement("span");
-                late.className = "block mt-1 text-[10px] font-bold text-loyola";
+                late.className = "loyola-deep-red-text block mt-1 text-[10px] font-bold";
                 late.textContent = "Tardío";
                 cells[1].appendChild(late);
             }
         }
 
-        setText(cells[2], formatShortDateTime(submission.started_at));
-        setText(cells[3], submission.submitted_at ? formatShortDateTime(submission.submitted_at) : "—");
-        setText(cells[4], submission.last_activity_at ? formatDateTime(submission.last_activity_at) : "—");
+        const totalQ = Number(submission.total_questions || 0);
+        const answeredQ = Number(submission.answered_count || 0);
+        const progressLabel = totalQ > 0 ? (answeredQ + " / " + totalQ) : String(answeredQ);
+        const startedText = formatShortDateTime(submission.started_at);
+        const submittedText = submission.submitted_at ? formatShortDateTime(submission.submitted_at) : "—";
+        const timelineSig = submission.status === "in_progress"
+            ? ("active|" + progressLabel + "|" + (submission.started_at || ""))
+            : ("done|" + startedText + "|" + submittedText);
+        if (cells[2].dataset.sig !== timelineSig) {
+            cells[2].dataset.sig = timelineSig;
+            cells[2].innerHTML = "";
+            if (submission.status === "in_progress") {
+                const prog = document.createElement("span");
+                prog.className = "font-bold text-neutral-800 tabular-nums";
+                prog.setAttribute("data-monitor-progress", "");
+                prog.textContent = progressLabel;
+                const detail = document.createElement("span");
+                detail.className = "block text-[10px] text-neutral-500 mt-0.5";
+                const elapsed = document.createElement("strong");
+                elapsed.className = "font-semibold text-neutral-700 tabular-nums";
+                elapsed.setAttribute("data-monitor-elapsed", "1");
+                elapsed.setAttribute("data-started-at", submission.started_at || "");
+                elapsed.textContent = formatElapsed(submission.elapsed_seconds);
+                detail.append(
+                    document.createTextNode("Tiempo: "),
+                    elapsed,
+                    document.createTextNode(" · Inicio " + startedText)
+                );
+                cells[2].append(prog, detail);
+            } else {
+                const startLine = document.createElement("span");
+                startLine.className = "text-neutral-700";
+                startLine.textContent = "Inicio " + startedText;
+                const submitLine = document.createElement("span");
+                submitLine.className = "block text-[10px] text-neutral-500 mt-0.5";
+                submitLine.textContent = "Entrega " + submittedText;
+                cells[2].append(startLine, submitLine);
+            }
+        } else if (submission.status === "in_progress") {
+            const elapsedEl = cells[2].querySelector("[data-monitor-elapsed]");
+            if (elapsedEl) {
+                setText(elapsedEl, formatElapsed(submission.elapsed_seconds));
+            }
+        }
 
         const maxLabel = submission.max_points_es || "20,00";
         const scoreLabel = submission.final_score_es != null
@@ -211,41 +278,41 @@
         const scoreSig = scoreLabel != null
             ? ("score:" + scoreLabel + "/" + maxLabel)
             : ("st:" + (submission.status || ""));
-        if (cells[5].dataset.sig !== scoreSig) {
-            cells[5].dataset.sig = scoreSig;
-            cells[5].innerHTML = "";
+        if (cells[3].dataset.sig !== scoreSig) {
+            cells[3].dataset.sig = scoreSig;
+            cells[3].innerHTML = "";
             if (scoreLabel != null) {
-                cells[5].textContent = scoreLabel + " / " + maxLabel;
+                cells[3].textContent = scoreLabel + " / " + maxLabel;
             } else if (submission.status === "in_progress") {
                 const span = document.createElement("span");
                 span.className = "text-neutral-400 font-semibold";
                 span.textContent = "En curso";
-                cells[5].appendChild(span);
+                cells[3].appendChild(span);
             } else {
                 const pill = document.createElement("span");
                 pill.className = "loyola-status-pill loyola-status-pill-pending inline-flex items-center rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold";
                 pill.textContent = "Pendiente";
-                cells[5].appendChild(pill);
+                cells[3].appendChild(pill);
             }
         }
 
         const actSig = submission.status + "|" + (submission.grade_url || "");
-        if (cells[6].dataset.sig !== actSig) {
-            cells[6].dataset.sig = actSig;
-            cells[6].innerHTML = "";
+        if (cells[4].dataset.sig !== actSig) {
+            cells[4].dataset.sig = actSig;
+            cells[4].innerHTML = "";
             if (submission.status === "in_progress") {
                 const span = document.createElement("span");
                 span.className = "text-neutral-400";
                 span.textContent = "En curso";
-                cells[6].appendChild(span);
+                cells[4].appendChild(span);
             } else if (submission.grade_url) {
                 const link = document.createElement("a");
                 link.className = "text-loyola font-bold underline";
                 link.href = submission.grade_url;
                 link.textContent = submission.status === "graded" ? "Revisar nota" : "Calificar";
-                cells[6].appendChild(link);
+                cells[4].appendChild(link);
             } else {
-                cells[6].textContent = "—";
+                cells[4].textContent = "—";
             }
         }
     }
@@ -342,7 +409,7 @@
 
     function renderMonitor(payload) {
         if (!payload) return;
-        const submissions = Array.isArray(payload.submissions) ? payload.submissions : [];
+        const submissions = deduplicateSubmissions(payload.submissions);
         const scrollTargets = [
             document.getElementById("main-content"),
             activeBody && activeBody.closest(".overflow-x-auto"),
@@ -466,9 +533,10 @@
         });
         document.querySelectorAll("[data-eval-tab]").forEach((button) => {
             const active = button.dataset.evalTab === normalized;
+            button.setAttribute("aria-selected", active ? "true" : "false");
             button.className = active
-                ? "text-xs font-bold px-3.5 py-2.5 rounded-lg bg-charcoal text-white text-left flex items-center gap-2"
-                : "text-xs font-bold px-3.5 py-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 text-left flex items-center gap-2";
+                ? "text-xs font-bold px-4 py-2.5 rounded-lg bg-charcoal text-white flex items-center justify-center gap-2 transition-colors"
+                : "text-xs font-bold px-4 py-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 flex items-center justify-center gap-2 transition-colors";
         });
         if (normalized === "monitor") {
             startMonitorPolling();

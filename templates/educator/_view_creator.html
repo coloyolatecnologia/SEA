@@ -25,36 +25,83 @@
         .student-mode .creator-header-title { display: none; }
         .student-mode .creator-student-banner { display: flex !important; }
         .creator-student-banner { display: none; }
-        .creator-question-card { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+        .creator-question-card { transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease; }
         .creator-question-card:focus-within { border-color: #a1a1aa; }
         .creator-option-row {
-            border: 0 !important;
-            border-color: transparent !important;
-            background-color: #f4f4f5 !important;
+            border: 1px solid transparent;
+            background-color: #f4f4f5;
         }
         .creator-option-row:focus-within {
-            background-color: #ffffff !important;
-            box-shadow: 0 0 0 2px #d4d4d8 !important;
+            background-color: #ffffff;
+            box-shadow: 0 0 0 2px #d4d4d8;
         }
         .creator-question-card [data-prompt],
         .creator-question-card [data-media-kind],
         .creator-question-card [data-media-url],
         .creator-question-card [data-media-caption] {
-            border-color: transparent !important;
-            background-color: #f4f4f5 !important;
+            border-color: transparent;
+            background-color: #f4f4f5;
         }
         .creator-question-card [data-prompt]:focus,
         .creator-question-card [data-media-kind]:focus,
         .creator-question-card [data-media-url]:focus,
         .creator-question-card [data-media-caption]:focus {
-            background-color: #ffffff !important;
-            box-shadow: 0 0 0 2px #d4d4d8 !important;
-            border-color: transparent !important;
+            background-color: #ffffff;
+            box-shadow: 0 0 0 2px #d4d4d8;
+            border-color: transparent;
         }
-        .creator-option-row.is-correct { border-color: #16a34a !important; background-color: #f0fdf4 !important; }
+        .creator-option-row.is-correct { border-color: #16a34a; background-color: #f0fdf4; }
         .creator-option-correct-badge { display: none; }
         .creator-option-row.is-correct .creator-option-correct-badge { display: inline-flex; }
         .student-mode .creator-option-row.is-correct { border-color: #e5e5e5; background-color: #fff; }
+        html.dark-mode .creator-question-card:focus-within {
+            border-color: #4b4b58;
+        }
+        html.dark-mode .creator-option-row {
+            background-color: #2c2c33 !important;
+            border-color: #3a3a44 !important;
+            color: #f4f4f5 !important;
+        }
+        html.dark-mode .creator-option-row:hover {
+            background-color: #32323a !important;
+            border-color: #464652 !important;
+        }
+        html.dark-mode .creator-option-row:focus-within {
+            background-color: #34343d !important;
+            border-color: #555564 !important;
+            box-shadow: 0 0 0 2px rgba(161, 161, 170, 0.22) !important;
+        }
+        html.dark-mode .creator-option-row.is-correct {
+            background-color: rgba(20, 83, 45, 0.26) !important;
+            border-color: rgba(74, 222, 128, 0.36) !important;
+            color: #f4f4f5 !important;
+        }
+        html.dark-mode .creator-option-row.is-correct:hover,
+        html.dark-mode .creator-option-row.is-correct:focus-within {
+            background-color: rgba(20, 83, 45, 0.34) !important;
+            border-color: rgba(74, 222, 128, 0.5) !important;
+        }
+        html.dark-mode .creator-option-row input[data-option-text] {
+            background-color: transparent !important;
+            border-color: transparent !important;
+            color: #f4f4f5 !important;
+        }
+        html.dark-mode .creator-question-card [data-prompt],
+        html.dark-mode .creator-question-card [data-media-kind],
+        html.dark-mode .creator-question-card [data-media-url],
+        html.dark-mode .creator-question-card [data-media-caption] {
+            background-color: #2c2c33 !important;
+            border-color: #3a3a44 !important;
+            color: #f4f4f5 !important;
+        }
+        html.dark-mode .creator-question-card [data-prompt]:focus,
+        html.dark-mode .creator-question-card [data-media-kind]:focus,
+        html.dark-mode .creator-question-card [data-media-url]:focus,
+        html.dark-mode .creator-question-card [data-media-caption]:focus {
+            background-color: #32323b !important;
+            border-color: #555564 !important;
+            box-shadow: 0 0 0 2px rgba(161, 161, 170, 0.22) !important;
+        }
         #creator-add-menu.hidden { display: none !important; }
         .creator-dropzone {
             border: 1.5px dashed #d4d4d8;
@@ -65,6 +112,11 @@
         .creator-dropzone.is-dragover {
             border-color: #b42318 !important;
             background-color: #fef2f2 !important;
+        }
+        html.dark-mode .creator-dropzone:hover,
+        html.dark-mode .creator-dropzone.is-dragover {
+            border-color: rgba(243, 166, 166, 0.55) !important;
+            background-color: rgba(139, 30, 30, 0.2) !important;
         }
         .creator-publish-disabled,
         .creator-publish-disabled:hover {
@@ -296,21 +348,21 @@
         </div>
     </div>
 
-    <div id="creator-leave-confirm-modal" class="hidden fixed inset-0 z-[70] items-center justify-center bg-neutral-900/55 backdrop-blur-[2px] p-4" role="dialog" aria-modal="true" aria-labelledby="creator-leave-modal-title" aria-describedby="creator-leave-modal-message" data-creator-leave-backdrop>
-        <div class="bg-white border border-neutral-200 rounded-2xl w-full max-w-md p-6 shadow-2xl modal-animate space-y-4" role="document">
-            <div class="flex items-start gap-3.5">
-                <div class="w-10 h-10 rounded-xl bg-red-50 border border-red-100 text-loyola flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-triangle-exclamation text-base" aria-hidden="true"></i>
+    <div id="creator-leave-confirm-modal" class="loyola-confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="creator-leave-modal-title" aria-describedby="creator-leave-modal-message" data-creator-leave-backdrop>
+        <div class="loyola-confirm-dialog modal-animate" role="document">
+            <div class="loyola-confirm-body">
+                <div class="loyola-confirm-icon loyola-confirm-icon-soft" aria-hidden="true">
+                    <i class="fa-solid fa-floppy-disk"></i>
                 </div>
-                <div class="min-w-0">
-                    <h3 id="creator-leave-modal-title" class="text-base font-black text-neutral-900 leading-snug">¿Seguro que deseas salir?</h3>
-                    <p id="creator-leave-modal-message" class="text-xs text-neutral-600 mt-1.5 leading-relaxed">Si sales ahora, esta evaluación se guardará como borrador («sin nombre») para no perder tu progreso, o puedes continuar creando el examen.</p>
+                <div class="loyola-confirm-copy">
+                    <h3 id="creator-leave-modal-title" class="loyola-confirm-title">¿Seguro que deseas salir?</h3>
+                    <p id="creator-leave-modal-message" class="loyola-confirm-message">Si sales ahora, esta evaluación se guardará como borrador («sin nombre») para no perder tu progreso, o puedes continuar creando el examen.</p>
+                    <p id="creator-leave-modal-status" class="hidden mt-2 text-[11px] font-bold text-loyola bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="status"></p>
                 </div>
             </div>
-            <p id="creator-leave-modal-status" class="hidden text-[11px] font-bold text-loyola bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="status"></p>
-            <div class="pt-3 border-t border-neutral-100 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
-                <button type="button" id="creator-leave-stay-btn" class="px-4 py-2.5 rounded-xl text-xs font-bold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 transition-colors">Continuar creando</button>
-                <button type="button" id="creator-leave-save-btn" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-loyola hover:bg-red-800 transition-colors inline-flex items-center justify-center gap-2">
+            <div class="loyola-confirm-actions">
+                <button type="button" id="creator-leave-stay-btn" class="loyola-confirm-btn loyola-confirm-btn-cancel">Continuar creando</button>
+                <button type="button" id="creator-leave-save-btn" class="loyola-confirm-btn loyola-confirm-btn-danger inline-flex items-center justify-center gap-2">
                     <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
                     <span id="creator-leave-save-label">Guardar borrador y salir</span>
                 </button>

@@ -2493,7 +2493,6 @@ html.dark-mode .exam-live-time-tracker.is-warning {
 .fill-clear {
     border: 0; background: transparent; color: var(--muted); font-weight: 700; cursor: pointer; text-decoration: underline;
 }
-.dragdrop-item.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .matching-container { position: relative; align-items: start; min-height: 180px; }
 .matching-column { min-width: 0; }
 .matching-item { min-height: 52px; box-sizing: border-box; }
@@ -2640,6 +2639,154 @@ html.dark-mode .loyola-success-banner {
 .loyola-confirm-btn-danger:hover {
     background: #911b12;
     border-color: #911b12;
+}
+.loyola-confirm-btn-primary {
+    background: #b42318;
+    border-color: #b42318;
+    color: #ffffff;
+}
+.loyola-confirm-btn-primary:hover {
+    background: #911b12;
+    border-color: #911b12;
+}
+.loyola-confirm-icon.loyola-confirm-icon-neutral {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #b42318;
+}
+.loyola-confirm-icon.loyola-confirm-icon-soft {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #b42318;
+}
+html.dark-mode .loyola-confirm-btn-primary {
+    background: #b42318;
+    border-color: #b42318;
+    color: #ffffff;
+}
+html.dark-mode .loyola-confirm-btn-primary:hover {
+    background: #911b12;
+    border-color: #911b12;
+}
+html.dark-mode .loyola-confirm-icon.loyola-confirm-icon-neutral {
+    background: rgba(180, 35, 24, 0.18);
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    color: #fca5a5;
+}
+html.dark-mode .loyola-confirm-icon.loyola-confirm-icon-soft {
+    background: rgba(180, 35, 24, 0.18);
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    color: #fca5a5;
+}
+
+/* Deep, sober institutional crimson/maroon for "En curso" counters & badges */
+.loyola-deep-red-text {
+    color: #6b1a1a;
+}
+.loyola-en-curso-pill {
+    background-color: #6b1a1a !important;
+    color: #faf7f5 !important;
+    border: 1px solid #4c1111 !important;
+}
+.loyola-en-curso-dot {
+    background-color: #6b1a1a;
+}
+.loyola-en-curso-pill .loyola-en-curso-dot {
+    background-color: #f2d7d7 !important;
+}
+html.dark-mode .loyola-deep-red-text {
+    color: #d48888;
+}
+html.dark-mode .loyola-en-curso-pill {
+    background-color: #541616 !important;
+    color: #f4ece9 !important;
+    border-color: #702222 !important;
+}
+html.dark-mode .loyola-en-curso-dot {
+    background-color: #a63a3a;
+}
+html.dark-mode .loyola-en-curso-pill .loyola-en-curso-dot {
+    background-color: #e4c4c4 !important;
+}
+
+/* Compact, symmetrical 2-column ACCIONES matrix aligned identically across Borrador & Published rows */
+.eval-row-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+.eval-row-actions .eval-actions-matrix {
+    display: grid;
+    grid-template-columns: repeat(2, 6.5rem);
+    gap: 0.375rem;
+    align-items: stretch;
+    flex: 0 0 auto;
+}
+.eval-row-actions .eval-action-form {
+    display: flex;
+    width: 100%;
+    margin: 0;
+}
+.eval-row-actions .eval-action-btn {
+    height: 1.95rem;
+    min-height: 1.95rem;
+    justify-content: center;
+    box-sizing: border-box;
+    text-align: center;
+    line-height: 1;
+}
+.eval-row-actions .eval-actions-matrix .eval-action-btn {
+    width: 100%;
+}
+.eval-row-actions .eval-action-span-2 {
+    grid-column: span 2 / span 2;
+}
+.eval-row-actions .eval-trash-btn {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    box-sizing: border-box;
+}
+.eval-row-actions .eval-stats-link {
+    background-color: #fbf7f7 !important;
+    border: 1px solid #cba5a5 !important;
+    color: #6b1a1a !important;
+    text-decoration: none;
+}
+.eval-row-actions .eval-stats-link:hover {
+    background-color: #f2e4e4 !important;
+    border-color: #8c3434 !important;
+    color: #4f1212 !important;
+}
+html.dark-mode .eval-row-actions .eval-action-probe {
+    background-color: #25252b !important;
+    border-color: #3d3d47 !important;
+    color: #d4d4dc !important;
+}
+html.dark-mode .eval-row-actions .eval-action-probe:hover {
+    background-color: #31313a !important;
+    border-color: #50505e !important;
+    color: #f4f4f5 !important;
+}
+html.dark-mode .eval-row-actions .eval-stats-link {
+    background-color: #261b1c !important;
+    border-color: #632727 !important;
+    color: #dfb2b2 !important;
+}
+html.dark-mode .eval-row-actions .eval-stats-link:hover {
+    background-color: #3a1a1b !important;
+    border-color: #873434 !important;
+    color: #f4e2e2 !important;
+}
+html.dark-mode .eval-row-actions .eval-trash-btn {
+    background-color: #25252b !important;
+    border-color: rgba(224, 123, 123, 0.34) !important;
+    color: #f3a6a6 !important;
+}
+html.dark-mode .eval-row-actions .eval-trash-btn:hover {
+    background-color: rgba(139, 30, 30, 0.24) !important;
+    border-color: rgba(243, 166, 166, 0.5) !important;
+    color: #fecaca !important;
 }
 html.dark-mode .loyola-confirm-dialog {
     background: #202024;
@@ -2867,11 +3014,6 @@ html.dark-mode .loyola-confirm-btn-cancel {
     text-align: left;
     overflow-wrap: break-word;
     word-break: normal;
-}
-.dragdrop-item.selected {
-    border-color: #b42318;
-    background: #fef2f2;
-    box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.18);
 }
 .dragdrop-item.placed {
     width: 100%;
@@ -3114,51 +3256,80 @@ html.dark-mode .loyola-confirm-btn-cancel {
     100% { transform: translateY(0) scale(1); opacity: 1; }
 }
 
+@keyframes dragDropOccupiedShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-5px); }
+    45% { transform: translateX(5px); }
+    70% { transform: translateX(-3px); }
+    88% { transform: translateX(2px); }
+}
+
 .dragdrop-item {
     position: relative;
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, border-color 150ms ease, background-color 150ms ease;
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 160ms ease, background-color 160ms ease;
 }
 .dragdrop-item:not(.placed):hover {
     transform: translateY(-2px) scale(1.012);
-    border-color: #b42318;
+    border-color: #8b1e1e;
     box-shadow: 0 8px 18px rgba(24, 24, 27, 0.09);
 }
-.dragdrop-item.selected {
-    transform: translateY(-2px) scale(1.015);
+.dragdrop-item.placed .remove-item {
+    width: 28px;
+    height: 28px;
+    font-size: 1.25rem;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(20, 83, 45, 0.18);
+    color: #3f3f46;
 }
-.dragdrop-item.selected::after {
-    content: "Toca un cuadro →";
-    margin-left: auto;
-    padding: 0.15rem 0.5rem;
-    border-radius: 999px;
-    background: #b42318;
-    color: #ffffff;
-    font-size: 0.68rem;
-    font-weight: 800;
-    white-space: nowrap;
+.dragdrop-item.placed .remove-item:hover {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #8b1e1e;
 }
 .dragdrop-item.is-just-placed {
-    animation: dragDropSettle 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: dragDropSettle 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .dragdrop-item.is-just-placed .placed-check {
-    animation: checkBadgePop 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: checkBadgePop 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dragdrop-sources {
+    transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+.dragdrop-sources.drag-over-bank {
+    border-color: #8b1e1e;
+    background: #f9eeee;
+    box-shadow: 0 0 0 3px rgba(139, 30, 30, 0.12);
+}
+.dragdrop-target {
+    transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
 }
 .target-dropzone {
-    transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+    cursor: default;
+    transition: border-color 200ms ease, background-color 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
 }
 .target-dropzone.is-ready {
     animation: targetPulseGlow 1.6s ease-in-out infinite;
+    border-color: #8b1e1e;
+    background: #fdf6f6;
 }
 .target-dropzone.drag-over {
     transform: scale(1.018);
-    border-color: #b42318;
-    background: #fef2f2;
-    box-shadow: 0 0 0 4px rgba(180, 35, 24, 0.16);
+    border-color: #8b1e1e;
+    background: #f9eeee;
+    box-shadow: 0 0 0 4px rgba(139, 30, 30, 0.16);
+}
+.target-dropzone.is-occupied-hover,
+.target-dropzone.is-occupied-shake {
+    border-color: #8b1e1e;
+    box-shadow: 0 0 0 3px rgba(139, 30, 30, 0.22);
+}
+.target-dropzone.is-occupied-shake {
+    animation: dragDropOccupiedShake 340ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 .target-dropzone.is-ready .drop-arrow-icon,
 .target-dropzone.drag-over .drop-arrow-icon {
     display: inline-block;
-    color: #b42318;
+    color: #8b1e1e;
     animation: arrowBob 0.9s ease-in-out infinite;
 }
 
@@ -3551,6 +3722,23 @@ a.grading-row-selected[data-selected-student="true"] {
     box-shadow: 0 2px 6px rgba(180, 35, 24, 0.35);
 }
 
+html.dark-mode .animated-trash-bin {
+    color: #eb8a86;
+}
+html.dark-mode .animated-trash-bin:hover,
+html.dark-mode .animated-trash-bin.is-active,
+html.dark-mode .animated-trash-bin:hover .trash-bin-svg,
+html.dark-mode .animated-trash-bin.is-active .trash-bin-svg {
+    color: #f5b8b8;
+}
+html.dark-mode .animated-trash-bin.is-active::after {
+    background: #eb8a86;
+}
+html.dark-mode .animated-trash-bin-badge {
+    background: #a1201a;
+    border-color: #161619;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .animated-trash-bin,
     .trash-bin-svg,
@@ -3650,22 +3838,24 @@ a.grading-row-selected[data-selected-student="true"] {
 
 .creator-dropdown-menu {
     position: absolute;
-    top: calc(100% + 7px);
+    top: calc(100% + 6px);
     left: 0;
     z-index: 50;
+    box-sizing: border-box;
     width: 100%;
     min-width: 100%;
     max-height: 280px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0.55rem;
+    padding: 0.25rem;
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    align-items: stretch;
+    gap: 0.1875rem;
     background-color: #ffffff;
     border: 1.5px solid #d4d4d8;
-    border-radius: 0.9rem;
-    box-shadow: 0 16px 36px rgba(24, 24, 27, 0.14), 0 3px 8px rgba(24, 24, 27, 0.06);
+    border-radius: 0.75rem;
+    box-shadow: 0 14px 32px rgba(24, 24, 27, 0.14), 0 3px 8px rgba(24, 24, 27, 0.06);
 }
 
 .creator-dropdown.align-right .creator-dropdown-menu {
@@ -3675,7 +3865,7 @@ a.grading-row-selected[data-selected-student="true"] {
 
 .creator-dropdown.open-up .creator-dropdown-menu {
     top: auto;
-    bottom: calc(100% + 7px);
+    bottom: calc(100% + 6px);
 }
 
 .creator-dropdown-menu.hidden {
@@ -3683,42 +3873,49 @@ a.grading-row-selected[data-selected-student="true"] {
 }
 
 .creator-dropdown-menu[data-dropdown-kind="grade"] {
-    min-width: max(100%, 196px);
+    width: 100%;
+    min-width: 100%;
 }
 
 .creator-dropdown-menu[data-dropdown-kind="section"] {
-    min-width: max(100%, 196px);
+    width: 100%;
+    min-width: 100%;
 }
 
 .creator-dropdown-option-all {
-    border-style: solid;
+    border-color: #e4e4e7;
     background-color: #f4f4f5;
+    font-weight: 700;
 }
 
 html.dark-mode .creator-dropdown-option-all {
     background-color: #2f2f35 !important;
+    border-color: #3f3f46 !important;
 }
 
 .creator-dropdown-option {
+    box-sizing: border-box;
     width: 100%;
-    min-height: 40px;
-    padding: 0.6rem 0.85rem;
+    margin: 0;
+    flex: 0 0 auto;
+    align-self: stretch;
+    min-height: 36px;
+    padding: 0.45rem 0.7rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.6rem;
-    border: 1.5px solid #d4d4d8;
-    outline: 1px solid rgba(24, 24, 27, 0.04);
-    outline-offset: -1px;
-    border-radius: 0.65rem;
-    background-color: #fafafa;
+    gap: 0.5rem;
+    border: 1px solid transparent;
+    outline: none;
+    border-radius: 0.5rem;
+    background-color: transparent;
     color: #18181b;
-    font-size: 0.8rem;
-    font-weight: 700;
+    font-size: 0.78rem;
+    font-weight: 600;
     line-height: 1.25;
     text-align: left;
     cursor: pointer;
-    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
 .creator-dropdown-option-text {
@@ -3732,36 +3929,33 @@ html.dark-mode .creator-dropdown-option-all {
 .creator-dropdown-option:hover,
 .creator-dropdown-option:focus-visible {
     outline: none;
-    border-color: #18181b;
-    background-color: #ffffff;
-    box-shadow: 0 3px 10px rgba(24, 24, 27, 0.09);
-    transform: translateY(-0.5px);
+    border-color: #e4e4e7;
+    background-color: #f4f4f5;
+    color: #18181b;
 }
 
 .creator-dropdown-option.is-selected {
-    border-color: #b42318;
-    background-color: #fef2f2;
-    color: #991b1b;
-    box-shadow: 0 0 0 1px rgba(180, 35, 24, 0.2);
+    border-color: #e4c7c7;
+    background-color: #f9eeee;
+    color: #7f1d1d;
+    font-weight: 700;
 }
 
 .creator-dropdown-option-check {
     flex: 0 0 auto;
-    width: 1.2rem;
-    height: 1.2rem;
+    width: 1.1rem;
+    height: 1.1rem;
     border-radius: 9999px;
-    display: inline-flex;
+    display: none;
     align-items: center;
     justify-content: center;
-    font-size: 0.62rem;
-    opacity: 0;
-    background-color: #b42318;
+    font-size: 0.58rem;
+    background-color: #8b1e1e;
     color: #ffffff;
-    transition: opacity 140ms ease;
 }
 
 .creator-dropdown-option.is-selected .creator-dropdown-option-check {
-    opacity: 1;
+    display: inline-flex;
 }
 
 .creator-dropdown-empty {
@@ -3775,63 +3969,63 @@ html.dark-mode .creator-dropdown-option-all {
 }
 
 html.dark-mode .creator-dropdown-trigger {
-    background-color: #27272a !important;
-    border-color: #52525b !important;
+    background-color: #2c2c33 !important;
+    border-color: #3c3c46 !important;
     color: #f4f4f5 !important;
 }
 
 html.dark-mode .creator-dropdown-trigger:hover:not(:disabled) {
-    border-color: #a1a1aa !important;
-    background-color: #303036 !important;
+    border-color: #555564 !important;
+    background-color: #32323b !important;
 }
 
 html.dark-mode .creator-dropdown-trigger:focus-visible,
 html.dark-mode .creator-dropdown.is-open .creator-dropdown-trigger {
-    border-color: #f4f4f5 !important;
-    box-shadow: 0 0 0 3px rgba(244, 244, 245, 0.14);
+    border-color: #666677 !important;
+    box-shadow: 0 0 0 2px rgba(161, 161, 170, 0.18);
 }
 
 html.dark-mode .creator-dropdown-trigger:disabled {
-    background-color: #1f1f23 !important;
-    border-color: #3f3f46 !important;
-    color: #71717a !important;
+    background-color: #212127 !important;
+    border-color: #303038 !important;
+    color: #6c6c78 !important;
 }
 
 html.dark-mode .creator-dropdown-trigger.is-placeholder .creator-dropdown-trigger-label {
-    color: #a1a1aa !important;
+    color: #9c9ca8 !important;
 }
 
 html.dark-mode .creator-dropdown-chevron {
-    color: #a1a1aa !important;
+    color: #9c9ca8 !important;
 }
 
 html.dark-mode .creator-dropdown-menu {
-    background-color: #202024 !important;
-    border-color: #52525b !important;
+    background-color: #222228 !important;
+    border-color: #3c3c46 !important;
     box-shadow: 0 18px 38px rgba(0, 0, 0, 0.45);
 }
 
 html.dark-mode .creator-dropdown-option {
-    background-color: #27272a !important;
-    border-color: #52525b !important;
+    background-color: transparent !important;
+    border-color: transparent !important;
     color: #f4f4f5 !important;
 }
 
 html.dark-mode .creator-dropdown-option:hover,
 html.dark-mode .creator-dropdown-option:focus-visible {
-    border-color: #e4e4e7 !important;
-    background-color: #323238 !important;
+    border-color: #3c3c46 !important;
+    background-color: #2d2d35 !important;
 }
 
 html.dark-mode .creator-dropdown-option.is-selected {
-    border-color: #ef4444 !important;
-    background-color: rgba(180, 35, 24, 0.24) !important;
+    border-color: rgba(243, 166, 166, 0.35) !important;
+    background-color: rgba(127, 29, 29, 0.28) !important;
     color: #ffffff !important;
 }
 
 html.dark-mode .creator-dropdown-empty {
-    border-color: #52525b !important;
-    color: #a1a1aa !important;
+    border-color: #3c3c46 !important;
+    color: #9c9ca8 !important;
 }
 
 .creator-threshold-btn.is-selected {
@@ -3841,20 +4035,52 @@ html.dark-mode .creator-dropdown-empty {
 }
 
 html.dark-mode .creator-threshold-btn {
-    background-color: #27272a !important;
-    color: #d4d4d8 !important;
-    border-color: #3f3f46 !important;
+    background-color: #25252b !important;
+    color: #d4d4dc !important;
+    border-color: #3a3a44 !important;
 }
 
 html.dark-mode .creator-threshold-btn:hover {
-    background-color: #323237 !important;
+    background-color: #31313a !important;
+    border-color: #50505e !important;
     color: #f4f4f5 !important;
 }
 
 html.dark-mode .creator-threshold-btn.is-selected {
-    background-color: #b42318 !important;
+    background-color: #a1201a !important;
     color: #ffffff !important;
-    border-color: #b42318 !important;
+    border-color: #a1201a !important;
+}
+
+.grading-final-label {
+    display: block;
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #404040;
+    margin-bottom: 0.25rem;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.grading-final-locked,
+.grading-score-input[data-locked-final-score="true"] {
+    pointer-events: none !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    caret-color: transparent !important;
+    cursor: default !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+html.dark-mode .grading-final-label {
+    color: #a1a1aa !important;
+}
+html.dark-mode .grading-final-locked,
+html.dark-mode .grading-score-input[data-locked-final-score="true"] {
+    background-color: #25252b !important;
+    color: #f4f4f5 !important;
+    border-color: #363640 !important;
 }
 
 .grading-queue-filter-btn {
@@ -4077,7 +4303,7 @@ html.dark-mode .grading-aside-scroll::-webkit-scrollbar-thumb:active {
     background: #ef4444;
 }
 
-/* Creator leave / reload confirmation modal — resilient visibility independent of CDN utility timing */
+/* Creator leave / reload confirmation modal — unified softened styling & resilient visibility */
 #creator-leave-confirm-modal.hidden {
     display: none !important;
 }
@@ -4089,4 +4315,7 @@ html.dark-mode .grading-aside-scroll::-webkit-scrollbar-thumb:active {
     z-index: 9999;
     align-items: center;
     justify-content: center;
+    padding: 1rem;
+    background: rgba(24, 24, 27, 0.56);
+    backdrop-filter: blur(2px);
 }

@@ -105,14 +105,19 @@ urlpatterns = [
         name="exam_restore",
     ),
     path(
+        "educator/exams/<int:pk>/purge/",
+        views.exam_trash_purge,
+        name="exam_trash_purge",
+    ),
+    path(
+        "educator/exams/trash/restore-all/",
+        views.exam_trash_restore_all,
+        name="exam_trash_restore_all",
+    ),
+    path(
         "educator/exams/trash/empty/",
         views.exam_trash_empty,
         name="exam_trash_empty",
-    ),
-    path(
-        "educator/exams/<int:pk>/lock/",
-        views.exam_toggle_lock,
-        name="exam_toggle_lock",
     ),
     path(
         "educator/exams/<int:pk>/deploy/",

@@ -264,12 +264,16 @@
 
         const titleEl = backdrop.querySelector("#loyola-confirm-title");
         const messageEl = backdrop.querySelector("#loyola-confirm-message");
+        const iconWrapEl = backdrop.querySelector(".loyola-confirm-icon");
         const iconEl = backdrop.querySelector("#loyola-confirm-icon-glyph");
         const cancelBtn = backdrop.querySelector("#loyola-confirm-cancel");
         const acceptBtn = backdrop.querySelector("#loyola-confirm-accept");
 
         if (titleEl) titleEl.textContent = title;
         if (messageEl) messageEl.textContent = message;
+        if (iconWrapEl) {
+            iconWrapEl.classList.toggle("loyola-confirm-icon-neutral", !isDelete);
+        }
         if (iconEl) {
             iconEl.className = opts.icon || (isDelete ? "fa-solid fa-trash-can" : "fa-solid fa-triangle-exclamation");
         }
@@ -277,7 +281,11 @@
             cancelBtn.hidden = false;
             cancelBtn.textContent = cancelLabel;
         }
-        if (acceptBtn) acceptBtn.textContent = confirmLabel;
+        if (acceptBtn) {
+            acceptBtn.textContent = confirmLabel;
+            acceptBtn.classList.toggle("loyola-confirm-btn-danger", isDelete);
+            acceptBtn.classList.toggle("loyola-confirm-btn-primary", !isDelete);
+        }
 
         activeConfirmPreviousFocus = document.activeElement;
         backdrop.hidden = false;
@@ -307,12 +315,16 @@
 
         const titleEl = backdrop.querySelector("#loyola-confirm-title");
         const messageEl = backdrop.querySelector("#loyola-confirm-message");
+        const iconWrapEl = backdrop.querySelector(".loyola-confirm-icon");
         const iconEl = backdrop.querySelector("#loyola-confirm-icon-glyph");
         const cancelBtn = backdrop.querySelector("#loyola-confirm-cancel");
         const acceptBtn = backdrop.querySelector("#loyola-confirm-accept");
 
         if (titleEl) titleEl.textContent = title;
         if (messageEl) messageEl.textContent = message;
+        if (iconWrapEl) {
+            iconWrapEl.classList.remove("loyola-confirm-icon-neutral");
+        }
         if (iconEl) {
             iconEl.className = opts.icon || "fa-solid fa-circle-exclamation";
         }
@@ -321,6 +333,8 @@
         }
         if (acceptBtn) {
             acceptBtn.textContent = confirmLabel;
+            acceptBtn.classList.add("loyola-confirm-btn-danger");
+            acceptBtn.classList.remove("loyola-confirm-btn-primary");
         }
 
         activeConfirmPreviousFocus = document.activeElement;
@@ -358,7 +372,13 @@
         event.preventDefault();
         const submitter = event.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
         const submitterText = submitter ? (submitter.textContent || submitter.value || "").trim() : "";
-        const isDeleteAction = /eliminar|borrar|papelera/i.test(`${submitterText} ${form.dataset.confirm || ""}`);
+        const rawDanger = (form.dataset.confirmDanger || "").trim().toLowerCase();
+        const isDeleteAction =
+            rawDanger === "false"
+                ? false
+                : rawDanger === "true"
+                    ? true
+                    : /eliminar|borrar|papelera/i.test(`${submitterText} ${form.dataset.confirm || ""}`);
 
         window.loyolaConfirm({
             title: form.dataset.confirmTitle || (isDeleteAction ? "Confirmar eliminación" : "Confirmar acción"),
@@ -366,6 +386,7 @@
             confirmLabel: form.dataset.confirmLabel || (isDeleteAction ? "Eliminar" : "Confirmar"),
             cancelLabel: "Cancelar",
             danger: isDeleteAction,
+            icon: form.dataset.confirmIcon || undefined,
         }).then((confirmed) => {
             if (!confirmed || form.dataset.submitting === "1") {
                 return;
@@ -374,7 +395,7 @@
                 let deletedId = "";
                 try {
                     const actionPath = new URL(form.action || "", window.location.origin).pathname;
-                    const match = actionPath.match(/^\/educator\/exams\/(\d+)\/delete\/?$/);
+                    const match = actionPath.match(/^\/educator\/exams\/(\d+)\/(?:delete|purge)\/?$/);
                     if (match) deletedId = match[1];
                 } catch (_) { /* ignore */ }
                 window.creatorCancelPendingSavesForExam(deletedId || null);
