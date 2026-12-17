@@ -126,8 +126,27 @@
             cursor: not-allowed !important;
             box-shadow: none !important;
         }
+        #creator-publish-btn[data-zero-point-blocked="true"],
+        #creator-publish-btn[data-zero-point-blocked="true"]:hover {
+            cursor: pointer !important;
+        }
         .creator-points-invalid {
-            box-shadow: 0 0 0 2px #b42318 !important;
+            border-color: #b42318 !important;
+            box-shadow: 0 0 0 2px rgba(180, 35, 24, 0.45) !important;
+        }
+        .creator-question-card.creator-question-zero-alert {
+            border-color: #b42318 !important;
+            background-color: #fdf5f5 !important;
+            box-shadow: 0 0 0 2px rgba(180, 35, 24, 0.22) !important;
+        }
+        html.dark-mode .creator-question-card.creator-question-zero-alert {
+            border-color: #c93b34 !important;
+            background-color: #281b1c !important;
+            box-shadow: 0 0 0 2px rgba(180, 35, 24, 0.36) !important;
+        }
+        html.dark-mode .creator-points-invalid {
+            border-color: #c93b34 !important;
+            box-shadow: 0 0 0 2px rgba(201, 59, 52, 0.45) !important;
         }
         #view-creator input[type="number"][data-points]::-webkit-outer-spin-button,
         #view-creator input[type="number"][data-points]::-webkit-inner-spin-button,

@@ -4324,3 +4324,15 @@ html.dark-mode .grading-aside-scroll::-webkit-scrollbar-thumb:active {
     background: rgba(24, 24, 27, 0.56);
     backdrop-filter: blur(2px);
 }
+
+/* Zero-point question highlight in creator/editor */
+.creator-question-card.creator-question-zero-alert {
+    border-color: #b42318 !important;
+    background-color: #fdf5f5 !important;
+    box-shadow: 0 0 0 2px rgba(180, 35, 24, 0.22) !important;
+}
+html.dark-mode .creator-question-card.creator-question-zero-alert {
+    border-color: #c93b34 !important;
+    background-color: #281b1c !important;
+    box-shadow: 0 0 0 2px rgba(180, 35, 24, 0.36) !important;
+}

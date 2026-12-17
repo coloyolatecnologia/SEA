@@ -2815,13 +2815,29 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn("return true;", should_guard_block.group(1))
         self.assertNotIn("hasMeaningfulDraftContent", should_guard_block.group(1))
         self.assertIn("se guardará en borradores como «sin nombre»", builder_js)
-        self.assertIn("stayBtn.classList.toggle(\"loyola-confirm-btn-primary\", isReloadedNotice);", builder_js)
         self.assertIn("getCurrentCreatorHref(saveResult.exam_id)", builder_js)
-        self.assertIn("consumeCreatorBrowserReloadNotice", builder_js)
-        self.assertIn("recordCreatorBrowserReloadNotice", builder_js)
-        self.assertIn("Evaluación resguardada al recargar", builder_js)
-        self.assertIn("creator_builder.js?v=20261217j", html)
+        self.assertIn("purgeStaleCreatorCachesAndNotices", builder_js)
+        self.assertIn("loyolaCreatorAssetCacheVersion", builder_js)
+        self.assertNotIn("Evaluación resguardada al recargar", builder_js)
+        self.assertNotIn('mode: "reloaded"', builder_js)
+        self.assertNotIn("recordCreatorBrowserReloadNotice", builder_js)
+        self.assertIn("creator_builder.js?v=20261217k", html)
         self.assertIn("#creator-leave-confirm-modal.is-open", base_css)
+        # Priority-based point-distribution engine & direct 0,00 scroll/focus validation
+        for token in (
+            "isCardPointsManual",
+            "setCardPointsManual",
+            "getMaxAllowedCentsForCard",
+            "distributeEvenCents",
+            "rebalanceAfterQuestionDelete",
+            "findFirstZeroPointQuestionCard",
+            "focusZeroPointQuestionCard",
+            "creator-question-zero-alert",
+            'data-points-manual="false"',
+            "data-zero-point-blocked",
+        ):
+            self.assertIn(token, builder_js)
+        self.assertIn(".creator-question-card.creator-question-zero-alert", base_css)
         classic_form_js = (
             Path(settings.BASE_DIR) / "static" / "js" / "educator_exam_form.js"
         ).read_text(encoding="utf-8")

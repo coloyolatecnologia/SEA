@@ -32,6 +32,7 @@
         multimedia: "Recursos y preguntas",
     };
     const MIN_POINTS = 0.1;
+    const MIN_POINTS_CENTS = 10;
     const ALLOWED_MAX_SCORES = [5, 10, 15, 20];
     const DEFAULT_MAX_SCORE = 20;
     const MAX_TARGET_SCORE = 20;
@@ -39,7 +40,9 @@
     const RAW_DRAFT_PLACEHOLDER_TITLE = "borrador sin título";
     const UNNAMED_DRAFT_TITLE = "sin nombre";
     const UNNAMED_DRAFT_NOTICE_KEY = "loyolaCreatorUnnamedDraftNotice";
-    const BROWSER_RELOAD_NOTICE_KEY = "loyolaCreatorBrowserReloadNotice";
+    const LEGACY_BROWSER_RELOAD_NOTICE_KEY = "loyolaCreatorBrowserReloadNotice";
+    const CREATOR_ASSET_CACHE_KEY = "loyolaCreatorAssetCacheVersion";
+    const CREATOR_ASSET_CACHE_VERSION = "20261217k";
     const TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_";
     const EXAM_TITLE_ALLOWED_RE = /^[\p{L}\p{Nd} _.]+$/u;
     const EXAM_TITLE_DISALLOWED_RE = /[^\p{L}\p{Nd} _.]/gu;
@@ -535,11 +538,31 @@
         return normalizeThresholdScore(raw);
     }
 
+    function isCardPointsManual(card) {
+        return Boolean(card && card.getAttribute("data-points-manual") === "true");
+    }
+
+    function setCardPointsManual(card, manual) {
+        if (!card) return;
+        const flag = Boolean(manual);
+        card.setAttribute("data-points-manual", flag ? "true" : "false");
+        card.classList.toggle("creator-points-manual", flag);
+        const pill = card.querySelector("[data-points-pill]");
+        if (pill) {
+            pill.classList.toggle("creator-points-manual", flag);
+        }
+    }
+
     function setCardPointsCents(card, cents) {
         if (!card) return;
+        const safeCents = Math.max(0, Math.round(Number(cents) || 0));
         const input = card.querySelector("[data-points]");
         if (input) {
-            input.value = formatCents(cents);
+            input.value = formatCents(safeCents);
+        }
+        if (safeCents >= MIN_POINTS_CENTS) {
+            card.dataset.lastValidPointsCents = String(safeCents);
+            card.classList.remove("creator-question-zero-alert");
         }
     }
 
@@ -548,6 +571,144 @@
         const input = card.querySelector("[data-points]");
         const parsed = input ? parsePointsValue(input.value) : NaN;
         return Number.isNaN(parsed) ? 0 : toCents(parsed);
+    }
+
+    function getMaxAllowedCentsForCard(editedCard) {
+        const targetCents = toCents(getTargetMaxScore());
+        if (!root) return targetCents;
+        let otherManualTotal = 0;
+        root.querySelectorAll("[data-question]").forEach(function (card) {
+            if (card === editedCard || !isCardPointsManual(card)) return;
+            otherManualTotal += getCardPointsCents(card);
+        });
+        return Math.max(0, targetCents - otherManualTotal);
+    }
+
+    function distributeEvenCents(count, poolCents) {
+        const n = Math.max(0, Math.floor(Number(count) || 0));
+        if (n === 0) return [];
+        const cleanPool = Math.max(0, Math.round(Number(poolCents) || 0));
+        if (cleanPool < MIN_POINTS_CENTS) {
+            return new Array(n).fill(0);
+        }
+        if (cleanPool < n * MIN_POINTS_CENTS) {
+            const fitCount = Math.floor(cleanPool / MIN_POINTS_CENTS);
+            const result = new Array(n).fill(0);
+            const remainder = cleanPool - fitCount * MIN_POINTS_CENTS;
+            for (let i = 0; i < fitCount; i += 1) {
+                result[i] = MIN_POINTS_CENTS + (i === 0 ? remainder : 0);
+            }
+            return result;
+        }
+        const base = Math.floor(cleanPool / n);
+        const rem = cleanPool - base * n;
+        const result = new Array(n);
+        for (let i = 0; i < n; i += 1) {
+            result[i] = base + (i < rem ? 1 : 0);
+        }
+        return result;
+    }
+
+    function allocateWithMinFloor(weightsCents, targetCents) {
+        const n = weightsCents.length;
+        if (n === 0) return [];
+        const cleanTarget = Math.max(0, Math.round(Number(targetCents) || 0));
+        if (cleanTarget < n * MIN_POINTS_CENTS) {
+            return distributeEvenCents(n, cleanTarget);
+        }
+        const rawAlloc = allocateCentsProportionally(weightsCents, cleanTarget);
+        let deficit = 0;
+        for (let i = 0; i < n; i += 1) {
+            if (rawAlloc[i] < MIN_POINTS_CENTS) {
+                deficit += MIN_POINTS_CENTS - rawAlloc[i];
+                rawAlloc[i] = MIN_POINTS_CENTS;
+            }
+        }
+        if (deficit > 0) {
+            const indices = rawAlloc
+                .map(function (v, idx) { return { v: v, idx: idx }; })
+                .sort(function (a, b) { return b.v - a.v; });
+            for (let k = 0; k < indices.length && deficit > 0; k += 1) {
+                const idx = indices[k].idx;
+                const spare = rawAlloc[idx] - MIN_POINTS_CENTS;
+                if (spare > 0) {
+                    const take = Math.min(spare, deficit);
+                    rawAlloc[idx] -= take;
+                    deficit -= take;
+                }
+            }
+        }
+        return rawAlloc;
+    }
+
+    function findFirstZeroPointQuestionCard() {
+        if (!root) return null;
+        const cards = Array.prototype.slice.call(root.querySelectorAll("[data-question]"));
+        for (let i = 0; i < cards.length; i += 1) {
+            const card = cards[i];
+            const input = card.querySelector("[data-points]");
+            const parsed = input ? parsePointsValue(input.value) : NaN;
+            if (Number.isNaN(parsed) || toCents(parsed) < MIN_POINTS_CENTS) {
+                return card;
+            }
+        }
+        return null;
+    }
+
+    function clearZeroPointCardHighlights() {
+        if (!root) return;
+        root.querySelectorAll(".creator-question-zero-alert").forEach(function (el) {
+            el.classList.remove("creator-question-zero-alert");
+        });
+    }
+
+    function focusZeroPointQuestionCard(card) {
+        if (!card) return;
+        clearZeroPointCardHighlights();
+
+        const parentSection = card.closest("[data-section]");
+        if (parentSection) {
+            const secBody = parentSection.querySelector("[data-section-body]");
+            if (secBody && secBody.classList.contains("collapsed-body")) {
+                secBody.classList.remove("collapsed-body");
+                const secToggle = parentSection.querySelector('[data-action="toggle-section-collapse"] [data-toggle-icon]');
+                if (secToggle) {
+                    secToggle.classList.remove("fa-chevron-right");
+                    secToggle.classList.add("fa-chevron-down");
+                }
+            }
+        }
+        const qBody = card.querySelector("[data-question-body]");
+        if (qBody && qBody.classList.contains("collapsed-body")) {
+            qBody.classList.remove("collapsed-body");
+            const qToggle = card.querySelector('[data-action="toggle-question-collapse"] [data-toggle-icon]');
+            if (qToggle) {
+                qToggle.classList.remove("fa-chevron-right");
+                qToggle.classList.add("fa-chevron-down");
+            }
+        }
+
+        card.classList.add("creator-question-zero-alert");
+        const pill = card.querySelector("[data-points-pill]");
+        if (pill) {
+            pill.classList.add("creator-points-invalid");
+        }
+        if (typeof card.scrollIntoView === "function") {
+            card.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        const input = card.querySelector("[data-points]");
+        if (input) {
+            const focusInput = function () {
+                try {
+                    input.focus({ preventScroll: true });
+                } catch (_) {
+                    try { input.focus(); } catch (__) {}
+                }
+                try { input.select(); } catch (_) {}
+            };
+            window.requestAnimationFrame(focusInput);
+            window.setTimeout(focusInput, 160);
+        }
     }
 
     function syncSectionPointsDisplays(skipSectionInput) {
@@ -587,49 +748,97 @@
             updateTotals();
             return;
         }
+
         if (opts.newlyAddedCard && allCards.indexOf(opts.newlyAddedCard) >= 0) {
-            if (allCards.length === 1) {
-                setCardPointsCents(opts.newlyAddedCard, targetCents);
+            setCardPointsManual(opts.newlyAddedCard, false);
+            const manualCards = allCards.filter(isCardPointsManual);
+            const autoCards = allCards.filter(function (c) { return !isCardPointsManual(c); });
+            const manualTotal = manualCards.reduce(function (acc, c) { return acc + getCardPointsCents(c); }, 0);
+            const remainingPool = Math.max(0, targetCents - manualTotal);
+            if (remainingPool === 0) {
+                // Max scale budget already allocated to interacted questions -> initialize new untouched question at 0,00
+                setCardPointsCents(opts.newlyAddedCard, 0);
             } else {
-                const existingCards = allCards.filter(function (c) { return c !== opts.newlyAddedCard; });
-                const newCardShare = Math.max(0, Math.min(targetCents, Math.round(targetCents / allCards.length)));
-                const remainingCents = targetCents - newCardShare;
-                const existingWeights = existingCards.map(getCardPointsCents);
-                const existingAlloc = allocateCentsProportionally(existingWeights, remainingCents);
-                existingCards.forEach(function (c, idx) {
-                    setCardPointsCents(c, existingAlloc[idx]);
+                const alloc = distributeEvenCents(autoCards.length, remainingPool);
+                autoCards.forEach(function (c, idx) {
+                    setCardPointsCents(c, alloc[idx]);
                 });
-                setCardPointsCents(opts.newlyAddedCard, newCardShare);
             }
             syncSectionPointsDisplays();
             updateTotals();
             return;
         }
 
-        const activeSections = Array.prototype.slice
-            .call(root.querySelectorAll("[data-section]"))
-            .filter(function (sec) { return sec.querySelectorAll("[data-question]").length > 0; });
-        if (!activeSections.length) {
-            const alloc = allocateCentsProportionally(allCards.map(getCardPointsCents), targetCents);
-            allCards.forEach(function (c, idx) { setCardPointsCents(c, alloc[idx]); });
+        const manualCards = allCards.filter(isCardPointsManual);
+        const autoCards = allCards.filter(function (c) { return !isCardPointsManual(c); });
+        const manualTotal = manualCards.reduce(function (acc, c) { return acc + getCardPointsCents(c); }, 0);
+
+        if (manualCards.length > 0 && !opts.ignoreManual) {
+            if (manualTotal > targetCents) {
+                // Scale ceiling lowered below locked sum -> proportionally fit manual cards within ceiling
+                const fitted = allocateWithMinFloor(manualCards.map(getCardPointsCents), targetCents);
+                manualCards.forEach(function (c, idx) {
+                    setCardPointsCents(c, fitted[idx]);
+                });
+                autoCards.forEach(function (c) {
+                    setCardPointsCents(c, 0);
+                });
+            } else if (autoCards.length > 0) {
+                const remainingPool = Math.max(0, targetCents - manualTotal);
+                const alloc = distributeEvenCents(autoCards.length, remainingPool);
+                autoCards.forEach(function (c, idx) {
+                    setCardPointsCents(c, alloc[idx]);
+                });
+            }
             syncSectionPointsDisplays();
             updateTotals();
             return;
         }
 
-        const secWeights = activeSections.map(function (sec) {
-            return Array.prototype.slice.call(sec.querySelectorAll("[data-question]")).reduce(function (acc, c) {
-                return acc + getCardPointsCents(c);
-            }, 0);
+        const evenAlloc = distributeEvenCents(allCards.length, targetCents);
+        allCards.forEach(function (c, idx) {
+            setCardPointsCents(c, evenAlloc[idx]);
         });
-        const secAlloc = allocateCentsProportionally(secWeights, targetCents);
-        activeSections.forEach(function (sec, sIdx) {
-            const secCards = Array.prototype.slice.call(sec.querySelectorAll("[data-question]"));
-            const qAlloc = allocateCentsProportionally(secCards.map(getCardPointsCents), secAlloc[sIdx]);
-            secCards.forEach(function (c, qIdx) {
-                setCardPointsCents(c, qAlloc[qIdx]);
+        syncSectionPointsDisplays();
+        updateTotals();
+    }
+
+    function rebalanceAfterQuestionDelete() {
+        if (!root) return;
+        const targetCents = toCents(getTargetMaxScore());
+        const allCards = Array.prototype.slice.call(root.querySelectorAll("[data-question]"));
+        if (!allCards.length) {
+            syncSectionPointsDisplays();
+            updateTotals();
+            return;
+        }
+        const manualCards = allCards.filter(isCardPointsManual);
+        const autoCards = allCards.filter(function (c) { return !isCardPointsManual(c); });
+        const manualTotal = manualCards.reduce(function (acc, c) { return acc + getCardPointsCents(c); }, 0);
+
+        if (autoCards.length > 0) {
+            if (manualTotal > targetCents) {
+                const fitted = allocateWithMinFloor(manualCards.map(getCardPointsCents), targetCents);
+                manualCards.forEach(function (c, idx) {
+                    setCardPointsCents(c, fitted[idx]);
+                });
+                autoCards.forEach(function (c) {
+                    setCardPointsCents(c, 0);
+                });
+            } else {
+                const remainingPool = Math.max(0, targetCents - manualTotal);
+                const alloc = distributeEvenCents(autoCards.length, remainingPool);
+                autoCards.forEach(function (c, idx) {
+                    setCardPointsCents(c, alloc[idx]);
+                });
+            }
+        } else {
+            // All remaining questions were interacted -> redistribute freed budget proportionally across them
+            const redistributed = allocateWithMinFloor(manualCards.map(getCardPointsCents), targetCents);
+            manualCards.forEach(function (c, idx) {
+                setCardPointsCents(c, redistributed[idx]);
             });
-        });
+        }
         syncSectionPointsDisplays();
         updateTotals();
     }
@@ -641,28 +850,89 @@
         if (!allCards.length) return;
 
         const input = editedCard.querySelector("[data-points]");
-        if (allCards.length === 1) {
-            if (isBlur || toCents(desiredValue) > targetCents) {
-                setCardPointsCents(editedCard, targetCents);
+        const otherManualCards = allCards.filter(function (c) {
+            return c !== editedCard && isCardPointsManual(c);
+        });
+        const otherAutoCards = allCards.filter(function (c) {
+            return c !== editedCard && !isCardPointsManual(c);
+        });
+        const otherManualTotal = otherManualCards.reduce(function (acc, c) {
+            return acc + getCardPointsCents(c);
+        }, 0);
+        const maxAllowedCents = Math.max(0, targetCents - otherManualTotal);
+
+        if (maxAllowedCents < MIN_POINTS_CENTS) {
+            // Remaining budget is 0 because other interacted questions already consume the exam scale
+            if (input) {
+                input.value = formatCents(0);
+            }
+            setCardPointsManual(editedCard, false);
+            syncSectionPointsDisplays();
+            updateTotals();
+            return;
+        }
+
+        const rawStr = input ? String(input.value || "").trim() : "";
+        const rawCents = Number.isNaN(desiredValue) ? 0 : toCents(desiredValue);
+
+        if (!isBlur) {
+            // Allow transient typing ("", "0", "0,", "0,0") so educator can type "0,50" without fighting the cursor,
+            // while strictly blocking manual "0,00" and strictly clamping over-cap inputs on the client.
+            if (rawStr === "" || /^0,?$/.test(rawStr) || /^0,0$/.test(rawStr)) {
+                syncSectionPointsDisplays();
+                updateTotals();
+                return;
+            }
+            if (/^0+,00$/.test(rawStr) || rawCents < MIN_POINTS_CENTS) {
+                const floorCents = Math.min(maxAllowedCents, MIN_POINTS_CENTS);
+                if (input) input.value = formatCents(floorCents);
+                setCardPointsManual(editedCard, true);
+                editedCard.dataset.lastValidPointsCents = String(floorCents);
+                editedCard.classList.remove("creator-question-zero-alert");
+                if (otherAutoCards.length > 0) {
+                    const allocFloor = distributeEvenCents(otherAutoCards.length, Math.max(0, targetCents - otherManualTotal - floorCents));
+                    otherAutoCards.forEach(function (c, idx) { setCardPointsCents(c, allocFloor[idx]); });
+                }
+                syncSectionPointsDisplays();
+                updateTotals();
+                return;
+            }
+            const clampedTypingCents = Math.min(maxAllowedCents, rawCents);
+            if (input && rawCents > maxAllowedCents) {
+                input.value = formatCents(clampedTypingCents);
+            }
+            setCardPointsManual(editedCard, true);
+            editedCard.dataset.lastValidPointsCents = String(clampedTypingCents);
+            editedCard.classList.remove("creator-question-zero-alert");
+            if (otherAutoCards.length > 0) {
+                const remTyping = Math.max(0, targetCents - otherManualTotal - clampedTypingCents);
+                const allocTyping = distributeEvenCents(otherAutoCards.length, remTyping);
+                otherAutoCards.forEach(function (c, idx) {
+                    setCardPointsCents(c, allocTyping[idx]);
+                });
             }
             syncSectionPointsDisplays();
             updateTotals();
             return;
         }
 
-        const rawCents = Number.isNaN(desiredValue) ? 0 : toCents(desiredValue);
-        const clampedCents = Math.max(0, Math.min(targetCents, rawCents));
-        if (input && (isBlur || rawCents > targetCents)) {
-            input.value = formatCents(clampedCents);
+        // Blur / Change / +/- step: educator can NEVER manually leave 0,00
+        let finalCents = rawCents;
+        if (Number.isNaN(desiredValue) || finalCents < MIN_POINTS_CENTS) {
+            finalCents = Math.min(maxAllowedCents, MIN_POINTS_CENTS);
+        } else if (finalCents > maxAllowedCents) {
+            finalCents = maxAllowedCents;
         }
+        setCardPointsManual(editedCard, true);
+        setCardPointsCents(editedCard, finalCents);
 
-        const otherCards = allCards.filter(function (c) { return c !== editedCard; });
-        const remainingCents = targetCents - clampedCents;
-        const otherWeights = otherCards.map(getCardPointsCents);
-        const otherAlloc = allocateCentsProportionally(otherWeights, remainingCents);
-        otherCards.forEach(function (c, idx) {
-            setCardPointsCents(c, otherAlloc[idx]);
-        });
+        if (otherAutoCards.length > 0) {
+            const remainingForAuto = Math.max(0, targetCents - otherManualTotal - finalCents);
+            const otherAlloc = distributeEvenCents(otherAutoCards.length, remainingForAuto);
+            otherAutoCards.forEach(function (c, idx) {
+                setCardPointsCents(c, otherAlloc[idx]);
+            });
+        }
         syncSectionPointsDisplays();
         updateTotals();
     }
@@ -678,45 +948,38 @@
             return;
         }
 
-        const activeSections = Array.prototype.slice
-            .call(root.querySelectorAll("[data-section]"))
-            .filter(function (sec) { return sec.querySelectorAll("[data-question]").length > 0; });
-
-        if (activeSections.length === 1) {
-            const qAllocSingle = allocateCentsProportionally(editedCards.map(getCardPointsCents), targetCents);
-            editedCards.forEach(function (c, idx) { setCardPointsCents(c, qAllocSingle[idx]); });
-            if (secInput && (isBlur || toCents(desiredValue) > targetCents)) {
-                secInput.value = formatCents(targetCents);
-            }
-            syncSectionPointsDisplays(isBlur ? null : secInput);
-            updateTotals();
-            return;
-        }
+        const otherCards = Array.prototype.slice
+            .call(root.querySelectorAll("[data-question]"))
+            .filter(function (c) { return !editedSection.contains(c); });
+        const otherManualCards = otherCards.filter(isCardPointsManual);
+        const otherAutoCards = otherCards.filter(function (c) { return !isCardPointsManual(c); });
+        const otherManualTotal = otherManualCards.reduce(function (acc, c) { return acc + getCardPointsCents(c); }, 0);
+        const maxAllowedSecCents = Math.max(0, targetCents - otherManualTotal);
 
         const rawCents = Number.isNaN(desiredValue) ? 0 : toCents(desiredValue);
-        const clampedSecCents = Math.max(0, Math.min(targetCents, rawCents));
-        if (secInput && (isBlur || rawCents > targetCents)) {
+        let clampedSecCents = Math.max(0, Math.min(maxAllowedSecCents, rawCents));
+        if (isBlur && maxAllowedSecCents >= MIN_POINTS_CENTS && clampedSecCents < MIN_POINTS_CENTS) {
+            clampedSecCents = Math.min(maxAllowedSecCents, editedCards.length * MIN_POINTS_CENTS);
+        }
+        if (secInput && (isBlur || rawCents > maxAllowedSecCents)) {
             secInput.value = formatCents(clampedSecCents);
         }
 
-        const editedQAlloc = allocateCentsProportionally(editedCards.map(getCardPointsCents), clampedSecCents);
-        editedCards.forEach(function (c, idx) { setCardPointsCents(c, editedQAlloc[idx]); });
+        const editedQAlloc = allocateWithMinFloor(editedCards.map(getCardPointsCents), clampedSecCents);
+        editedCards.forEach(function (c, idx) {
+            setCardPointsCents(c, editedQAlloc[idx]);
+            if (editedQAlloc[idx] >= MIN_POINTS_CENTS) {
+                setCardPointsManual(c, true);
+            }
+        });
 
-        const otherSections = activeSections.filter(function (sec) { return sec !== editedSection; });
-        const otherSecWeights = otherSections.map(function (sec) {
-            return Array.prototype.slice.call(sec.querySelectorAll("[data-question]")).reduce(function (acc, c) {
-                return acc + getCardPointsCents(c);
-            }, 0);
-        });
-        const remainingCents = targetCents - clampedSecCents;
-        const otherSecAlloc = allocateCentsProportionally(otherSecWeights, remainingCents);
-        otherSections.forEach(function (sec, sIdx) {
-            const secCards = Array.prototype.slice.call(sec.querySelectorAll("[data-question]"));
-            const qAlloc = allocateCentsProportionally(secCards.map(getCardPointsCents), otherSecAlloc[sIdx]);
-            secCards.forEach(function (c, qIdx) {
-                setCardPointsCents(c, qAlloc[qIdx]);
+        if (otherAutoCards.length > 0) {
+            const remainingForAuto = Math.max(0, targetCents - otherManualTotal - clampedSecCents);
+            const autoAlloc = distributeEvenCents(otherAutoCards.length, remainingForAuto);
+            otherAutoCards.forEach(function (c, idx) {
+                setCardPointsCents(c, autoAlloc[idx]);
             });
-        });
+        }
 
         syncSectionPointsDisplays(isBlur ? null : secInput);
         updateTotals();
@@ -847,6 +1110,23 @@
                             draftToken: editExamData.draft_token || localEditSnap.draftToken || generateDraftToken(),
                         }));
                     } else {
+                        if (
+                            snapMatchesEdit &&
+                            localEditSnap.payload &&
+                            Array.isArray(localEditSnap.payload.sections) &&
+                            Array.isArray(editExamData.sections)
+                        ) {
+                            editExamData.sections.forEach(function (sec, sIdx) {
+                                const snapSec = localEditSnap.payload.sections[sIdx];
+                                if (!snapSec || !Array.isArray(snapSec.questions) || !Array.isArray(sec.questions)) return;
+                                sec.questions.forEach(function (q, qIdx) {
+                                    const snapQ = snapSec.questions[qIdx];
+                                    if (snapQ && snapQ.points_manual !== undefined) {
+                                        q.points_manual = Boolean(snapQ.points_manual);
+                                    }
+                                });
+                            });
+                        }
                         loadExamIntoCreator(editExamData);
                     }
                     loadedEditExam = true;
@@ -868,9 +1148,9 @@
         }
         updateTotals();
         syncStudentMeta();
+        purgeStaleCreatorCachesAndNotices();
         bindPersistenceLifecycle();
         bindLeaveConfirmationModal();
-        consumeCreatorBrowserReloadNotice();
         if (hasActiveExamCreationProgress()) {
             armCreatorHistoryGuard();
         }
@@ -892,6 +1172,11 @@
         window.creatorArmHistoryGuard = armCreatorHistoryGuard;
         window.creatorSetMaxScoreThreshold = setExamMaxScoreThreshold;
         window.creatorRebalancePoints = rebalanceAllToExamMax;
+        window.creatorRebalanceAfterDelete = rebalanceAfterQuestionDelete;
+        window.creatorFindFirstZeroPointQuestion = findFirstZeroPointQuestionCard;
+        window.creatorFocusZeroPointQuestion = focusZeroPointQuestionCard;
+        window.creatorIsCardPointsManual = isCardPointsManual;
+        window.creatorPurgeStaleCaches = purgeStaleCreatorCachesAndNotices;
         window.creatorGetEditingExamId = function () {
             return state.editingExamId || null;
         };
@@ -1105,77 +1390,35 @@
         }
     }
 
-    function recordCreatorBrowserReloadNotice(examId) {
+    function purgeStaleCreatorCachesAndNotices() {
         try {
-            const titleInfo = resolveCurrentDraftDisplayTitle();
-            window.sessionStorage.setItem(
-                BROWSER_RELOAD_NOTICE_KEY,
-                JSON.stringify({
-                    title: titleInfo.label,
-                    isUntitled: titleInfo.isUntitled,
-                    examId: examId || state.editingExamId || null,
-                    savedAt: Date.now(),
-                })
-            );
-        } catch (_) {
-            /* sessionStorage may be restricted */
-        }
-    }
-
-    function isBrowserReloadNavigation() {
+            window.sessionStorage.removeItem(LEGACY_BROWSER_RELOAD_NOTICE_KEY);
+        } catch (_) {}
         try {
-            if (window.performance && typeof window.performance.getEntriesByType === "function") {
-                const navEntries = window.performance.getEntriesByType("navigation");
-                if (navEntries && navEntries.length && navEntries[0].type) {
-                    return navEntries[0].type === "reload";
+            window.localStorage.removeItem(LEGACY_BROWSER_RELOAD_NOTICE_KEY);
+        } catch (_) {}
+        try {
+            const storedVersion = window.localStorage.getItem(CREATOR_ASSET_CACHE_KEY);
+            if (storedVersion !== CREATOR_ASSET_CACHE_VERSION) {
+                window.localStorage.setItem(CREATOR_ASSET_CACHE_KEY, CREATOR_ASSET_CACHE_VERSION);
+                if (typeof window.caches !== "undefined" && typeof window.caches.keys === "function") {
+                    window.caches.keys().then(function (keys) {
+                        keys.forEach(function (key) {
+                            window.caches.delete(key).catch(function () {});
+                        });
+                    }).catch(function () {});
+                }
+                if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === "function") {
+                    navigator.serviceWorker.getRegistrations().then(function (regs) {
+                        regs.forEach(function (reg) {
+                            reg.unregister().catch(function () {});
+                        });
+                    }).catch(function () {});
                 }
             }
-            if (window.performance && window.performance.navigation) {
-                return window.performance.navigation.type === 1;
-            }
         } catch (_) {
-            /* navigation timing may be restricted */
+            /* storage or cache API may be restricted */
         }
-        return true;
-    }
-
-    function consumeCreatorBrowserReloadNotice() {
-        let raw = null;
-        try {
-            raw = window.sessionStorage.getItem(BROWSER_RELOAD_NOTICE_KEY);
-            if (raw) {
-                window.sessionStorage.removeItem(BROWSER_RELOAD_NOTICE_KEY);
-            }
-        } catch (_) {
-            return false;
-        }
-        if (!raw || !isCreatorViewVisible() || !isBrowserReloadNavigation()) {
-            return false;
-        }
-        let parsed = null;
-        try {
-            parsed = JSON.parse(raw);
-        } catch (_) {
-            return false;
-        }
-        if (!parsed || (parsed.savedAt && Date.now() - Number(parsed.savedAt) > 120000)) {
-            return false;
-        }
-        try {
-            window.sessionStorage.removeItem(UNNAMED_DRAFT_NOTICE_KEY);
-        } catch (_) {}
-        const existingBanner = document.getElementById("unnamed-draft-saved-banner");
-        if (existingBanner && existingBanner.parentNode) {
-            existingBanner.parentNode.removeChild(existingBanner);
-        }
-        openCreatorLeaveModal({
-            mode: "reloaded",
-            titleInfo: {
-                isUntitled: Boolean(parsed.isUntitled),
-                label: parsed.title || UNNAMED_DRAFT_TITLE,
-            },
-        });
-        return true;
     }
 
     function writeRecoverySnapshot(options) {
@@ -1579,24 +1822,17 @@
 
         const titleInfo = opts.titleInfo || resolveCurrentDraftDisplayTitle();
         const isReload = mode === "reload";
-        const isReloadedNotice = mode === "reloaded";
 
         if (iconEl) {
             iconEl.className = isReload ? "fa-solid fa-rotate-right" : "fa-solid fa-floppy-disk";
         }
         if (titleEl) {
-            titleEl.textContent = isReloadedNotice
-                ? "Evaluación resguardada al recargar"
-                : isReload
-                    ? "¿Seguro que deseas recargar la página?"
-                    : "¿Seguro que deseas salir del creador?";
+            titleEl.textContent = isReload
+                ? "¿Seguro que deseas recargar la página?"
+                : "¿Seguro que deseas salir del creador?";
         }
         if (messageEl) {
-            if (isReloadedNotice) {
-                messageEl.textContent = titleInfo.isUntitled
-                    ? "La página se recargó desde el navegador. Tu evaluación sin título quedó guardada en borradores como «sin nombre» para no perder tu progreso."
-                    : "La página se recargó desde el navegador. Tu borrador «" + titleInfo.label + "» se conservó para que continúes editando.";
-            } else if (isReload) {
+            if (isReload) {
                 messageEl.textContent = titleInfo.isUntitled
                     ? "Si recargas ahora, esta evaluación sin título se guardará en borradores como «sin nombre» para no perder tu progreso."
                     : "Si recargas ahora, «" + titleInfo.label + "» se guardará en borradores para no perder tu progreso.";
@@ -1613,15 +1849,15 @@
         }
         if (saveBtn) {
             saveBtn.disabled = false;
-            saveBtn.classList.toggle("hidden", isReloadedNotice);
+            saveBtn.classList.remove("hidden");
         }
         if (stayBtn) {
             stayBtn.disabled = false;
-            stayBtn.textContent = (isReloadedNotice || state.loadedExistingExamId)
+            stayBtn.textContent = state.loadedExistingExamId
                 ? "Continuar editando"
                 : "Continuar creando";
-            stayBtn.classList.toggle("loyola-confirm-btn-cancel", !isReloadedNotice);
-            stayBtn.classList.toggle("loyola-confirm-btn-primary", isReloadedNotice);
+            stayBtn.classList.add("loyola-confirm-btn-cancel");
+            stayBtn.classList.remove("loyola-confirm-btn-primary", "loyola-confirm-btn-danger");
         }
         if (statusEl) {
             statusEl.textContent = "";
@@ -1631,7 +1867,7 @@
         if (typeof window.mountModalInCurrentContext === "function") {
             window.mountModalInCurrentContext(modal);
         }
-        state.pendingLeaveAction = isReloadedNotice ? null : { mode: mode, proceed: proceed };
+        state.pendingLeaveAction = { mode: mode, proceed: proceed };
         state.leaveModalOpen = true;
         modal.hidden = false;
         modal.style.display = "";
@@ -1922,14 +2158,13 @@
             if (state.allowLeaveBypass || state.savingExplicit) {
                 return;
             }
-            const guardReload = shouldGuardCreatorReload();
             try {
-                persistEmergencyDraftOnUnload({ recordNotice: true });
+                window.sessionStorage.removeItem(LEGACY_BROWSER_RELOAD_NOTICE_KEY);
+            } catch (_) {}
+            try {
+                persistEmergencyDraftOnUnload({ recordNotice: false });
             } catch (_) {
-                /* keep reload notice persistence resilient */
-            }
-            if (guardReload) {
-                recordCreatorBrowserReloadNotice(state.editingExamId || null);
+                /* keep emergency draft persistence resilient */
             }
         });
         window.addEventListener("beforeunload", function () {
@@ -1937,8 +2172,8 @@
                 return;
             }
             // Silently persist draft progress on hard unload without invoking the native
-            // browser leave dialog; in-app navigation, back, and reload shortcuts use the
-            // styled #creator-leave-confirm-modal instead.
+            // browser leave dialog; all interceptable reload triggers show
+            // #creator-leave-confirm-modal BEFORE reloading.
             try {
                 persistEmergencyDraftOnUnload({ recordNotice: false });
             } catch (_) {
@@ -1959,8 +2194,8 @@
                 ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "r" || code === "KeyR" || keyCode === 82))
             );
         }
-        window.addEventListener("keydown", function (event) {
-            if (!isReloadKeyEvent(event)) {
+        function handleReloadShortcutKeydown(event) {
+            if (!event || event.defaultPrevented || !isReloadKeyEvent(event)) {
                 return;
             }
             if (!shouldGuardCreatorReload()) {
@@ -1977,7 +2212,9 @@
                 return;
             }
             guardCreatorReload();
-        }, true);
+        }
+        window.addEventListener("keydown", handleReloadShortcutKeydown, true);
+        document.addEventListener("keydown", handleReloadShortcutKeydown, true);
         document.addEventListener("click", function (event) {
             if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
                 return;
@@ -2060,6 +2297,91 @@
         root.addEventListener("change", handleChange);
         root.addEventListener("input", handleInput);
         root.addEventListener("focusout", handleFocusOut);
+        root.addEventListener("keydown", function (event) {
+            if (!event.target || !event.target.matches || !event.target.matches("[data-points], [data-section-points]")) {
+                return;
+            }
+            if (event.key === "Enter") {
+                event.preventDefault();
+                event.target.blur();
+                return;
+            }
+            if (event.ctrlKey || event.metaKey || event.altKey) {
+                return;
+            }
+            const allowedKeys = ["Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Escape"];
+            if (allowedKeys.indexOf(event.key) >= 0) {
+                return;
+            }
+            if (!/^[0-9.,]$/.test(String(event.key || ""))) {
+                event.preventDefault();
+            }
+        });
+        root.addEventListener("beforeinput", function (event) {
+            if (!event.target || !event.target.matches || !event.target.matches("[data-points]")) {
+                return;
+            }
+            if (event.inputType && (event.inputType.indexOf("delete") === 0 || event.inputType === "historyUndo" || event.inputType === "historyRedo")) {
+                return;
+            }
+            const input = event.target;
+            const qCard = input.closest("[data-question]");
+            if (!qCard) return;
+            const incoming = typeof event.data === "string" ? event.data : "";
+            if (incoming && !/^[0-9.,]+$/.test(incoming)) {
+                event.preventDefault();
+                return;
+            }
+            const start = input.selectionStart != null ? input.selectionStart : input.value.length;
+            const end = input.selectionEnd != null ? input.selectionEnd : input.value.length;
+            const proposed = (input.value.slice(0, start) + incoming + input.value.slice(end)).replace(/\./g, ",");
+            const maxAllowedCents = getMaxAllowedCentsForCard(qCard);
+            if (maxAllowedCents < MIN_POINTS_CENTS) {
+                event.preventDefault();
+                input.value = formatCents(0);
+                setCardPointsManual(qCard, false);
+                updateTotals();
+                return;
+            }
+            if (/^0+,00$/.test(proposed.trim())) {
+                event.preventDefault();
+                const floorCents = Math.min(maxAllowedCents, MIN_POINTS_CENTS);
+                rebalanceAfterQuestionEdit(qCard, fromCents(floorCents), false);
+                return;
+            }
+            const parsedProposed = parsePointsValue(proposed);
+            if (!Number.isNaN(parsedProposed) && toCents(parsedProposed) > maxAllowedCents) {
+                event.preventDefault();
+                rebalanceAfterQuestionEdit(qCard, fromCents(maxAllowedCents), false);
+            }
+        });
+        root.addEventListener("paste", function (event) {
+            if (!event.target || !event.target.matches || !event.target.matches("[data-points]")) {
+                return;
+            }
+            event.preventDefault();
+            const input = event.target;
+            const qCard = input.closest("[data-question]");
+            if (!qCard) return;
+            const clip = (event.clipboardData || window.clipboardData);
+            const pasted = clip ? String(clip.getData("text") || "") : "";
+            const maxAllowedCents = getMaxAllowedCentsForCard(qCard);
+            if (maxAllowedCents < MIN_POINTS_CENTS) {
+                input.value = formatCents(0);
+                setCardPointsManual(qCard, false);
+                updateTotals();
+                return;
+            }
+            input.value = pasted;
+            const parsed = sanitizeDecimalPointsInput(input, fromCents(maxAllowedCents), true, { allowZero: false });
+            rebalanceAfterQuestionEdit(qCard, parsed, true);
+            markDirtyAndPersist();
+        });
+        root.addEventListener("drop", function (event) {
+            if (event.target && event.target.matches && event.target.matches("[data-points], [data-section-points]")) {
+                event.preventDefault();
+            }
+        }, true);
         root.addEventListener("dragenter", handleDragOver);
         root.addEventListener("dragover", handleDragOver);
         root.addEventListener("dragleave", handleDragLeave);
@@ -2807,10 +3129,19 @@
                     if (promptEl) promptEl.value = qData.prompt || "";
                     if (pointsEl && qData.points !== undefined && qData.points !== null) {
                         const loadedPts = parsePointsValue(qData.points_es || qData.points);
-                        pointsEl.value = formatNumber(
-                            !Number.isNaN(loadedPts) && loadedPts >= MIN_POINTS ? loadedPts : nextDefaultQuestionPoints()
-                        );
+                        if (!Number.isNaN(loadedPts) && loadedPts >= 0) {
+                            pointsEl.value = formatNumber(loadedPts);
+                            if (toCents(loadedPts) >= MIN_POINTS_CENTS) {
+                                card.dataset.lastValidPointsCents = String(toCents(loadedPts));
+                            }
+                        } else {
+                            pointsEl.value = formatNumber(nextDefaultQuestionPoints());
+                        }
                     }
+                    setCardPointsManual(
+                        card,
+                        qData.points_manual !== undefined ? Boolean(qData.points_manual) : false
+                    );
 
                     if (qType === "simple" || qType === "multiple" || qType === "fill") {
                         const optList = card.querySelector("[data-options]");
@@ -2853,7 +3184,15 @@
             .call(root.querySelectorAll("[data-question]"))
             .reduce(function (acc, c) { return acc + getCardPointsCents(c); }, 0);
         const expectedTargetCents = toCents(getTargetMaxScore());
-        if (root.querySelectorAll("[data-question]").length > 0 && loadedTotalCents !== expectedTargetCents) {
+        const hasAnyManualLoaded = Array.prototype.slice
+            .call(root.querySelectorAll("[data-question]"))
+            .some(isCardPointsManual);
+        if (
+            root.querySelectorAll("[data-question]").length > 0 &&
+            loadedTotalCents !== expectedTargetCents &&
+            !hasAnyManualLoaded &&
+            !examData._fromLocalSnapshot
+        ) {
             rebalanceAllToExamMax();
         } else {
             syncSectionPointsDisplays();
@@ -3940,7 +4279,7 @@
                     return;
                 }
                 section.remove();
-                rebalanceAllToExamMax();
+                rebalanceAfterQuestionDelete();
                 syncStudentMeta();
                 markDirtyAndPersist();
             });
@@ -3989,7 +4328,7 @@
                     return;
                 }
                 card.remove();
-                rebalanceAllToExamMax();
+                rebalanceAfterQuestionDelete();
                 markDirtyAndPersist();
             });
             return;
@@ -4129,9 +4468,9 @@
         }
 
         if (event.target.matches("[data-points]")) {
-            const targetMax = getTargetMaxScore();
-            const parsed = sanitizeDecimalPointsInput(event.target, targetMax, true, { allowZero: true });
             const qCard = event.target.closest("[data-question]");
+            const maxAllowed = qCard ? fromCents(getMaxAllowedCentsForCard(qCard)) : getTargetMaxScore();
+            const parsed = sanitizeDecimalPointsInput(event.target, maxAllowed, true, { allowZero: false });
             if (qCard) {
                 rebalanceAfterQuestionEdit(qCard, parsed, true);
             } else {
@@ -4168,13 +4507,17 @@
 
     function handleFocusOut(event) {
         if (event.target && event.target.matches && event.target.matches("[data-points]")) {
-            const targetMax = getTargetMaxScore();
-            const parsed = sanitizeDecimalPointsInput(event.target, targetMax, true, { allowZero: true });
             const qCard = event.target.closest("[data-question]");
+            const maxAllowed = qCard ? fromCents(getMaxAllowedCentsForCard(qCard)) : getTargetMaxScore();
+            const parsed = sanitizeDecimalPointsInput(event.target, maxAllowed, true, { allowZero: false });
             if (qCard) {
                 rebalanceAfterQuestionEdit(qCard, parsed, true);
             } else {
                 updateTotals();
+            }
+            if (!document.body.classList.contains("student-mode")) {
+                syncPublishButtonState();
+                markDirtyAndPersist();
             }
         } else if (event.target && event.target.matches && event.target.matches("[data-section-points]")) {
             const targetMax = getTargetMaxScore();
@@ -4185,14 +4528,21 @@
             } else {
                 updateTotals();
             }
+            if (!document.body.classList.contains("student-mode")) {
+                syncPublishButtonState();
+                markDirtyAndPersist();
+            }
         }
     }
 
     function handleInput(event) {
+        const isPointsField = Boolean(
+            event.target && event.target.matches && event.target.matches("[data-points], [data-section-points]")
+        );
         if (event.target.matches("[data-points]")) {
-            const targetMax = getTargetMaxScore();
-            const parsed = sanitizeDecimalPointsInput(event.target, targetMax, false, { allowZero: true });
             const qCard = event.target.closest("[data-question]");
+            const maxAllowed = qCard ? fromCents(getMaxAllowedCentsForCard(qCard)) : getTargetMaxScore();
+            const parsed = sanitizeDecimalPointsInput(event.target, maxAllowed, false, { allowZero: true });
             if (qCard) {
                 rebalanceAfterQuestionEdit(qCard, parsed, false);
             } else {
@@ -4243,7 +4593,14 @@
         }
         if (!document.body.classList.contains("student-mode")) {
             syncPublishButtonState();
-            markDirtyAndPersist();
+            if (isPointsField) {
+                // Client-only update while typing points — zero DB requests on keystrokes
+                state.dirty = true;
+                state.hasUserModifiedSinceLoad = true;
+                writeRecoverySnapshot({ assignTempTitle: false });
+            } else {
+                markDirtyAndPersist();
+            }
         }
     }
 
@@ -4491,7 +4848,7 @@
         const itemId = nextId("creator-item");
         const questionIndex = section.querySelectorAll("[data-question]").length;
         const card = elementFromHtml(
-            '<div class="creator-question-card bg-neutral-50/60 border border-neutral-200 rounded-xl p-4 space-y-3" data-question data-item-type="' +
+            '<div class="creator-question-card bg-neutral-50/60 border border-neutral-200 rounded-xl p-4 space-y-3" data-question data-points-manual="false" data-item-type="' +
                 type +
                 '" data-item-id="' +
                 itemId +
@@ -4764,12 +5121,27 @@
         if (!input) {
             return;
         }
-        const targetMax = getTargetMaxScore();
+        const maxAllowedCents = getMaxAllowedCentsForCard(card);
+        if (maxAllowedCents < MIN_POINTS_CENTS) {
+            input.value = formatCents(0);
+            setCardPointsManual(card, false);
+            updateTotals();
+            return;
+        }
         const parsed = parsePointsValue(input.value);
-        const current = Number.isNaN(parsed) ? 0 : parsed;
-        let next = roundHalfUp2(current + delta);
-        next = Math.max(0, Math.min(targetMax, next));
-        rebalanceAfterQuestionEdit(card, next, true);
+        const currentCents = Number.isNaN(parsed) ? 0 : toCents(parsed);
+        const deltaCents = Math.round(Number(delta || 0) * 100);
+        if (deltaCents < 0 && currentCents <= MIN_POINTS_CENTS) {
+            if (currentCents === 0) {
+                return;
+            }
+            rebalanceAfterQuestionEdit(card, fromCents(MIN_POINTS_CENTS), true);
+            markDirtyAndPersist();
+            return;
+        }
+        const rawNextCents = currentCents + deltaCents;
+        const nextCents = Math.max(MIN_POINTS_CENTS, Math.min(maxAllowedCents, rawNextCents));
+        rebalanceAfterQuestionEdit(card, fromCents(nextCents), true);
         markDirtyAndPersist();
     }
 
@@ -4894,10 +5266,11 @@
                 }
                 const ptsEl = card.querySelector("[data-points]");
                 const pts = ptsEl ? parsePointsValue(ptsEl.value) : NaN;
-                if (Number.isNaN(pts) || pts < MIN_POINTS) {
+                if (Number.isNaN(pts) || toCents(pts) < MIN_POINTS_CENTS) {
                     return {
                         ready: false,
-                        reason: "Cada pregunta debe tener una puntuación mínima de 0,10 puntos.",
+                        zeroPointCard: card,
+                        reason: "Asigna puntos a esta pregunta.",
                     };
                 }
                 if (pts > targetMax) {
@@ -4976,8 +5349,22 @@
         if (status.ready) {
             publishBtn.disabled = false;
             publishBtn.removeAttribute("aria-disabled");
+            publishBtn.removeAttribute("data-zero-point-blocked");
             publishBtn.classList.remove("creator-publish-disabled", "bg-neutral-300", "text-neutral-500", "cursor-not-allowed");
             publishBtn.classList.add("bg-loyola", "hover:bg-red-800", "text-white");
+            publishBtn.title = "";
+            if (publishHint) {
+                publishHint.textContent = "";
+                publishHint.classList.add("hidden");
+            }
+        } else if (status.zeroPointCard) {
+            // Keep clickable so clicking "Guardar y publicar" scrolls directly to & focuses the 0,00 question
+            publishBtn.disabled = false;
+            publishBtn.setAttribute("aria-disabled", "true");
+            publishBtn.setAttribute("data-zero-point-blocked", "true");
+            publishBtn.classList.remove("bg-loyola", "hover:bg-red-800", "text-white");
+            publishBtn.classList.add("creator-publish-disabled", "bg-neutral-300", "text-neutral-500");
+            publishBtn.classList.remove("cursor-not-allowed");
             publishBtn.title = "";
             if (publishHint) {
                 publishHint.textContent = "";
@@ -4986,6 +5373,7 @@
         } else {
             publishBtn.disabled = true;
             publishBtn.setAttribute("aria-disabled", "true");
+            publishBtn.removeAttribute("data-zero-point-blocked");
             publishBtn.classList.remove("bg-loyola", "hover:bg-red-800", "text-white");
             publishBtn.classList.add("creator-publish-disabled", "bg-neutral-300", "text-neutral-500", "cursor-not-allowed");
             publishBtn.title = status.reason;
@@ -5011,6 +5399,9 @@
             const invalid = Number.isNaN(value) || value < MIN_POINTS || toCents(value) > targetCents;
             if (pill) {
                 pill.classList.toggle("creator-points-invalid", invalid);
+            }
+            if (!invalid) {
+                card.classList.remove("creator-question-zero-alert");
             }
             if (!Number.isNaN(value) && value >= 0) {
                 pointsCents += toCents(value);
@@ -5170,6 +5561,7 @@
             type: type,
             prompt: promptField ? promptField.value.trim() : "",
             points: Number.isNaN(parsedPts) ? 0 : Number(parsedPts.toFixed(2)),
+            points_manual: isCardPointsManual(card),
         };
 
         if (type === "simple" || type === "multiple") {
@@ -5503,6 +5895,12 @@
             }
         }
         mergeDuplicateSectionsInDom({ announce: true });
+        const zeroPointCard = findFirstZeroPointQuestionCard();
+        if (zeroPointCard) {
+            clearFeedbackBanner();
+            focusZeroPointQuestionCard(zeroPointCard);
+            return;
+        }
         const payload = collectPayload();
         const errors = validatePayload(payload, publish);
         if (errors.length) {
