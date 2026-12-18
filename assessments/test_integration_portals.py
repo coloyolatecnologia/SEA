@@ -1352,7 +1352,8 @@ class PortalsIntegrationTestCase(TestCase):
         self.assertContains(edu_resp, "cal-modal-scroll")
         self.assertContains(edu_resp, "summary-filter-scroll")
         self.assertContains(edu_resp, 'id="view-home" class="view-section active w-full min-w-0 box-border')
-        self.assertContains(edu_resp, "height: 7.75rem;")
+        self.assertContains(edu_resp, "max-height: 22rem;")
+        self.assertNotContains(edu_resp, "height: 7.75rem;")
         self.assertNotContains(edu_resp, ">Vista general</p>")
         if now.day > 1:
             self.assertContains(edu_resp, "calendar-day-past text-neutral-400")

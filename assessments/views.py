@@ -2355,6 +2355,105 @@ def _educator_dashboard_context(request, *, edit_exam=None):
         scoped_student_count = sum(entry["student_count"] for entry in directory)
     educator_subject_summary = ", ".join(assigned_subjects)
     educator_grades_summary = _format_groups_summary(assigned_groups)
+    educator_subjects_heading = (
+        "Mi asignatura" if len(assigned_subjects) == 1 else "Mis asignaturas"
+    )
+
+    subject_card_names = assigned_subjects or ["Materias asignadas"]
+    educator_subject_cards = []
+    for idx, subj_name in enumerate(subject_card_names):
+        is_first_card = idx == 0
+        card_slug = slugify(subj_name) or f"materia-{idx + 1}"
+        subj_norm = subj_name.strip().lower()
+        if assigned_subjects:
+            if len(assigned_subjects) == 1:
+                subj_exams = [
+                    ex
+                    for ex in exams
+                    if not (ex.subject or "").strip()
+                    or (ex.subject or "").strip().lower() == subj_norm
+                ]
+            else:
+                subj_exams = [
+                    ex
+                    for ex in exams
+                    if (ex.subject or "").strip().lower() == subj_norm
+                ]
+        else:
+            subj_exams = list(exams)
+
+        if assigned_groups and assigned_subjects:
+            matching_groups = [
+                g
+                for g in assigned_groups
+                if subj_norm
+                in {
+                    token.strip().lower()
+                    for token in (g.subjects or "").split(",")
+                    if token.strip()
+                }
+            ]
+            card_groups = matching_groups or assigned_groups
+            card_pairs = {(g.grade, g.section) for g in card_groups}
+            card_directory = [
+                entry
+                for entry in directory
+                if (entry["grade"], entry["section"]) in card_pairs
+            ]
+            card_sections_by_year = _sections_by_year(groups=card_groups)
+        else:
+            card_directory = directory
+            card_sections_by_year = sections_by_year
+
+        card_programming = _programming_by_grade(
+            card_directory, card_sections_by_year, exams=subj_exams
+        )
+        for grade_group in card_programming:
+            grade_group["accordion_id"] = (
+                grade_group["element_id"]
+                if is_first_card
+                else f"{card_slug}-{grade_group['element_id']}"
+            )
+        educator_subject_cards.append(
+            {
+                "name": subj_name,
+                "slug": card_slug,
+                "panel_id": (
+                    "prog-main-panel"
+                    if is_first_card
+                    else f"prog-subject-{card_slug}-panel"
+                ),
+                "chevron_id": (
+                    "prog-main-chevron"
+                    if is_first_card
+                    else f"prog-subject-{card_slug}-chevron"
+                ),
+                "section_count": len(card_directory),
+                "student_count": sum(
+                    entry["student_count"] for entry in card_directory
+                ),
+                "exam_count": len(subj_exams),
+                "programming_by_grade": card_programming,
+            }
+        )
+
+    home_overview_exams = []
+    seen_overview_ids = set()
+    for candidate_list in (active_exams, draft_exams, grading_exams, exams):
+        for ex in candidate_list:
+            if ex.pk in seen_overview_ids:
+                continue
+            seen_overview_ids.add(ex.pk)
+            home_overview_exams.append(ex)
+
+    home_summary_panels = {
+        "all": home_overview_exams,
+        "active": list(active_exams),
+        "drafts": list(draft_exams),
+        "grading": list(grading_exams),
+    }
+    home_default_summary_filter = ""
+    home_default_summary_title = "Evaluaciones"
 
     if edit_exam is None:
         raw_edit_id = (request.GET.get("edit") or request.GET.get("exam") or "").strip()
@@ -2490,6 +2589,11 @@ def _educator_dashboard_context(request, *, edit_exam=None):
         "available_subjects": available_subjects,
         "educator_subjects": assigned_subjects,
         "educator_subject_summary": educator_subject_summary,
+        "educator_subjects_heading": educator_subjects_heading,
+        "educator_subject_cards": educator_subject_cards,
+        "home_summary_panels": home_summary_panels,
+        "home_default_summary_filter": home_default_summary_filter,
+        "home_default_summary_title": home_default_summary_title,
         "educator_grades_summary": educator_grades_summary,
         "educator_has_assigned_groups": bool(assigned_groups),
         "educator_assigned_groups": assigned_groups,
@@ -5140,16 +5244,42 @@ def exam_detail(request, pk):
         )
         for stu in unlinked_section_students:
             idx = len(roster_card_rows) + 1
+            stu_sub = submission_by_student_id.get(stu.pk)
+            stu_grade_url = (
+                f"{reverse('assessments:submission_grade', args=[exam.pk, stu_sub.pk])}?single=1"
+                if stu_sub is not None and stu_sub.status != SubmissionStatus.IN_PROGRESS
+                else ""
+            )
             roster_card_rows.append(
                 {
                     "index_str": f"{idx:02d}",
                     "entry": None,
                     "student": stu,
-                    "submission": submission_by_student_id.get(stu.pk),
-                    "grade_url": "",
+                    "submission": stu_sub,
+                    "grade_url": stu_grade_url,
                     "missing_id": not bool(stu.id_number),
                 }
             )
+    included_student_pks = {row["student"].pk for row in roster_card_rows if row.get("student")}
+    for sub in submissions:
+        if sub.student and sub.student.pk not in included_student_pks:
+            idx = len(roster_card_rows) + 1
+            sub_grade_url = (
+                f"{reverse('assessments:submission_grade', args=[exam.pk, sub.pk])}?single=1"
+                if sub.status != SubmissionStatus.IN_PROGRESS
+                else ""
+            )
+            roster_card_rows.append(
+                {
+                    "index_str": f"{idx:02d}",
+                    "entry": None,
+                    "student": sub.student,
+                    "submission": sub,
+                    "grade_url": sub_grade_url,
+                    "missing_id": not bool(sub.student.id_number),
+                }
+            )
+            included_student_pks.add(sub.student.pk)
 
     exam_sections_display = ", ".join(exam_section_list)
     exam_sections_label = (

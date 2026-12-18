@@ -47,7 +47,7 @@
         "creatorReloadNotice",
     ];
     const CREATOR_ASSET_CACHE_KEY = "loyolaCreatorAssetCacheVersion";
-    const CREATOR_ASSET_CACHE_VERSION = "20261217l";
+    const CREATOR_ASSET_CACHE_VERSION = "20261218c";
     const TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_";
     const EXAM_TITLE_ALLOWED_RE = /^[\p{L}\p{Nd} _.]+$/u;
     const EXAM_TITLE_DISALLOWED_RE = /[^\p{L}\p{Nd} _.]/gu;
@@ -2313,6 +2313,12 @@
         root.addEventListener("click", handleClick);
         root.addEventListener("change", handleChange);
         root.addEventListener("input", handleInput);
+        root.addEventListener("focusin", function (event) {
+            if (event.target && event.target.matches && event.target.matches("[data-points], [data-section-points]")) {
+                event.target.dataset.focusInitialValue = String(event.target.value || "");
+                event.target.dataset.userEditedPoints = "0";
+            }
+        });
         root.addEventListener("focusout", handleFocusOut);
         root.addEventListener("keydown", function (event) {
             if (!event.target || !event.target.matches || !event.target.matches("[data-points], [data-section-points]")) {
@@ -2362,6 +2368,7 @@
             }
             if (/^0+,00$/.test(proposed.trim())) {
                 event.preventDefault();
+                input.dataset.userEditedPoints = "1";
                 const floorCents = Math.min(maxAllowedCents, MIN_POINTS_CENTS);
                 rebalanceAfterQuestionEdit(qCard, fromCents(floorCents), false);
                 return;
@@ -2369,6 +2376,7 @@
             const parsedProposed = parsePointsValue(proposed);
             if (!Number.isNaN(parsedProposed) && toCents(parsedProposed) > maxAllowedCents) {
                 event.preventDefault();
+                input.dataset.userEditedPoints = "1";
                 rebalanceAfterQuestionEdit(qCard, fromCents(maxAllowedCents), false);
             }
         });
@@ -4524,6 +4532,13 @@
 
     function handleFocusOut(event) {
         if (event.target && event.target.matches && event.target.matches("[data-points]")) {
+            const wasEdited =
+                event.target.dataset.userEditedPoints === "1" ||
+                String(event.target.value || "") !== String(event.target.dataset.focusInitialValue || "");
+            event.target.dataset.userEditedPoints = "0";
+            if (!wasEdited) {
+                return;
+            }
             const qCard = event.target.closest("[data-question]");
             const maxAllowed = qCard ? fromCents(getMaxAllowedCentsForCard(qCard)) : getTargetMaxScore();
             const parsed = sanitizeDecimalPointsInput(event.target, maxAllowed, true, { allowZero: false });
@@ -4537,6 +4552,13 @@
                 markDirtyAndPersist();
             }
         } else if (event.target && event.target.matches && event.target.matches("[data-section-points]")) {
+            const wasEdited =
+                event.target.dataset.userEditedPoints === "1" ||
+                String(event.target.value || "") !== String(event.target.dataset.focusInitialValue || "");
+            event.target.dataset.userEditedPoints = "0";
+            if (!wasEdited) {
+                return;
+            }
             const targetMax = getTargetMaxScore();
             const parsed = sanitizeDecimalPointsInput(event.target, targetMax, true, { allowZero: true });
             const secNode = event.target.closest("[data-section]");
@@ -4556,6 +4578,9 @@
         const isPointsField = Boolean(
             event.target && event.target.matches && event.target.matches("[data-points], [data-section-points]")
         );
+        if (isPointsField) {
+            event.target.dataset.userEditedPoints = "1";
+        }
         if (event.target.matches("[data-points]")) {
             const qCard = event.target.closest("[data-question]");
             const maxAllowed = qCard ? fromCents(getMaxAllowedCentsForCard(qCard)) : getTargetMaxScore();
@@ -4693,7 +4718,7 @@
                 "</div>" +
                 "</div>" +
                 '<div class="flex items-center gap-1.5 shrink-0">' +
-                '<div class="teacher-only flex items-center bg-white border border-neutral-300 rounded-lg overflow-hidden text-neutral-800" data-section-points-pill title="Puntos totales de esta sección (ajusta automáticamente las demás secciones)">' +
+                '<div class="teacher-only flex items-center bg-white border border-neutral-300 rounded-lg overflow-hidden text-neutral-800" data-section-points-pill title="Puntos de la sección">' +
                 '<button type="button" data-action="section-points-down" class="w-6 h-7 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors" title="Restar puntos a la sección"><i class="fa-solid fa-minus text-[9px]"></i></button>' +
                 '<input data-section-points type="text" inputmode="decimal" autocomplete="off" maxlength="6" value="0,00" aria-label="Puntos de la sección" class="no-number-spinner w-12 text-[11px] font-bold text-center tabular-nums border-0 focus:outline-none focus:ring-0 p-0 bg-white text-neutral-900">' +
                 '<button type="button" data-action="section-points-up" class="w-6 h-7 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors" title="Sumar puntos a la sección"><i class="fa-solid fa-plus text-[9px]"></i></button>' +

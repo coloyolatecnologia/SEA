@@ -221,7 +221,8 @@ class EducatorCrudTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Copiar enlace")
         self.assertContains(response, 'data-readonly-preview="true"')
-        self.assertContains(response, "Nómina de estudiantes")
+        self.assertContains(response, ">Estudiantes</h3>")
+        self.assertNotContains(response, "Nómina de estudiantes")
         self.assertNotContains(response, "autorizados")
         self.assertContains(response, "Entrega tardía permitida")
 
@@ -887,19 +888,22 @@ class BuilderPopupAndHistoryIsolationTests(TestCase):
             reverse("assessments:exam_detail", args=[self.exam_4a.pk])
         )
         self.assertEqual(detail_resp.status_code, 200)
-        self.assertContains(detail_resp, "Actualización automática cada 30 s")
-        self.assertContains(detail_resp, 'data-monitor-count="in_progress"')
-        self.assertContains(detail_resp, 'data-monitor-count="submitted"')
-        self.assertContains(detail_resp, "data-monitor-history-body")
+        self.assertContains(detail_resp, 'data-merged-monitor-roster="true"')
+        self.assertNotContains(detail_resp, "data-monitor-updated")
+        self.assertContains(detail_resp, reverse("assessments:exam_monitor_api", args=[self.exam_4a.pk]))
+        self.assertNotContains(detail_resp, 'data-monitor-count="in_progress"')
+        self.assertNotContains(detail_resp, 'data-monitor-count="submitted"')
 
         dash_resp = self.client.get(
             f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=monitor"
         )
         self.assertEqual(dash_resp.status_code, 200)
         self.assertContains(dash_resp, reverse("assessments:educator_monitor_api"))
-        self.assertContains(dash_resp, "Actualización automática cada 30 s")
-        self.assertContains(dash_resp, 'data-dashboard-monitor-count="in_progress"')
-        self.assertContains(dash_resp, 'data-dashboard-monitor-count="submitted"')
+        self.assertContains(dash_resp, 'id="history-exams-tbody"')
+        self.assertNotContains(dash_resp, 'id="monitor-submissions-tbody"')
+        self.assertNotContains(dash_resp, "Actividad y entregas")
+        self.assertNotContains(dash_resp, 'data-dashboard-monitor-count="in_progress"')
+        self.assertNotContains(dash_resp, 'data-dashboard-monitor-count="submitted"')
 
         # Student starts attempt -> both monitor APIs immediately reflect newly started exam
         student = Student.objects.create(

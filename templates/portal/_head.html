@@ -24,7 +24,7 @@
     }
 </script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261217l">
+<link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261218c">
 <style>
     .view-section {
         display: none;
@@ -66,6 +66,15 @@
         scrollbar-width: auto;
         scrollbar-color: #52525b #e4e4e7;
     }
+    .loyola-evaluations-scroll {
+        min-height: min(56vh, 460px);
+        max-height: calc(100dvh - 15.5rem);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+        scrollbar-width: auto;
+        scrollbar-color: #52525b #e4e4e7;
+    }
     .cal-modal-scroll {
         max-height: min(50dvh, 320px);
         min-height: 0;
@@ -84,9 +93,7 @@
         width: 100%;
         min-width: 0;
         box-sizing: border-box;
-        height: 7.75rem;
-        min-height: 7.75rem;
-        max-height: 7.75rem;
+        max-height: 22rem;
         overflow-y: auto;
         overflow-x: hidden;
         overscroll-behavior: contain;
@@ -94,6 +101,7 @@
         scrollbar-color: #52525b #e4e4e7;
     }
     .loyola-roster-scroll::-webkit-scrollbar,
+    .loyola-evaluations-scroll::-webkit-scrollbar,
     .cal-modal-scroll::-webkit-scrollbar,
     .summary-filter-scroll::-webkit-scrollbar,
     .grading-scroll-box::-webkit-scrollbar {
@@ -101,6 +109,7 @@
         height: 10px;
     }
     .loyola-roster-scroll::-webkit-scrollbar-track,
+    .loyola-evaluations-scroll::-webkit-scrollbar-track,
     .cal-modal-scroll::-webkit-scrollbar-track,
     .summary-filter-scroll::-webkit-scrollbar-track,
     .grading-scroll-box::-webkit-scrollbar-track {
@@ -108,6 +117,7 @@
         border-radius: 9999px;
     }
     .loyola-roster-scroll::-webkit-scrollbar-thumb,
+    .loyola-evaluations-scroll::-webkit-scrollbar-thumb,
     .cal-modal-scroll::-webkit-scrollbar-thumb,
     .summary-filter-scroll::-webkit-scrollbar-thumb,
     .grading-scroll-box::-webkit-scrollbar-thumb {
@@ -116,6 +126,7 @@
         border-radius: 9999px;
     }
     .loyola-roster-scroll::-webkit-scrollbar-thumb:hover,
+    .loyola-evaluations-scroll::-webkit-scrollbar-thumb:hover,
     .cal-modal-scroll::-webkit-scrollbar-thumb:hover,
     .summary-filter-scroll::-webkit-scrollbar-thumb:hover,
     .grading-scroll-box::-webkit-scrollbar-thumb:hover {
@@ -135,16 +146,18 @@
     .loyola-en-curso-pill .loyola-en-curso-dot {
         background-color: #f2d7d7 !important;
     }
-    .eval-row-actions .eval-stats-link {
-        background-color: #fbf7f7 !important;
-        border: 1px solid #cba5a5 !important;
-        color: #6b1a1a !important;
+    .eval-row-actions .eval-stats-link,
+    .eval-stats-toolbar-btn {
+        background-color: #7f1d1d !important;
+        border: 1px solid #5c1212 !important;
+        color: #ffffff !important;
         text-decoration: none;
     }
-    .eval-row-actions .eval-stats-link:hover {
-        background-color: #f2e4e4 !important;
-        border-color: #8c3434 !important;
-        color: #4f1212 !important;
+    .eval-row-actions .eval-stats-link:hover,
+    .eval-stats-toolbar-btn:hover {
+        background-color: #641515 !important;
+        border-color: #450d0d !important;
+        color: #ffffff !important;
     }
     .portal-nav-arrow {
         background-color: #b42318 !important;

@@ -113,11 +113,22 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertNotIn("Se activa al publicar", html)
         self.assertNotIn('<code id="exam-link"', html)
 
-        # 2. Historial consolidated into Monitoreo (no separate Historial tab/panel)
+        # 2. Monitoreo merges Nómina (no separate Historial or Nómina tab/panel, no 4 KPI summary cards)
         self.assertNotIn('data-eval-tab="list"', html)
         self.assertNotIn('id="eval-subview-list"', html)
+        self.assertNotIn('data-eval-tab="roster"', html)
+        self.assertNotIn('id="eval-subview-roster"', html)
         self.assertIn('data-eval-tab="monitor"', html)
-        self.assertIn('data-monitor-history-body', html)
+        self.assertIn('data-merged-monitor-roster="true"', html)
+        self.assertIn(">Estudiantes</h3>", html)
+        self.assertNotIn("Nómina de estudiantes", html)
+        self.assertNotIn("estudiantes asignados", html)
+        self.assertNotIn("Actualizado:", html)
+        self.assertNotIn("data-roster-count-badge", html)
+        self.assertNotIn('data-monitor-count="roster"', html)
+        self.assertNotIn('data-monitor-count="in_progress"', html)
+        self.assertNotIn('data-monitor-count="submitted"', html)
+        self.assertNotIn('data-monitor-count="graded"', html)
         # Monitoreo panel is visible by default (not hidden)
         monitor_tag = re.search(r'<div[^>]+id="eval-subview-monitor"[^>]*>', html)
         self.assertIsNotNone(monitor_tag)
@@ -130,9 +141,9 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
 
         # 4. Contenido is strictly read-only even for draft exams (zero edit forms inside panel)
         content_start = html.index('id="eval-subview-content"')
-        roster_start = html.index('id="eval-subview-roster"')
-        content_block = html[content_start:roster_start]
+        content_block = html[content_start:]
         self.assertIn('data-readonly-preview="true"', content_block)
+        self.assertNotIn("Vista de consulta de la evaluación publicada (solo lectura).", content_block)
         self.assertIn("¿Cuál es la primera fase de un proyecto?", content_block)
         self.assertIn("Diagnóstico", content_block)
         self.assertNotIn("<form", content_block)
@@ -145,10 +156,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode("utf-8")
 
-        # 2. Dashboard Evaluaciones removes separate Historial tab and exposes Monitoreo + Papelera
+        # 2. Dashboard Evaluaciones removes Monitoreo button & summary cards, keeping Papelera next to Crear nueva evaluación
         self.assertNotIn('id="subtab-btn-list"', html)
         self.assertNotIn('id="eval-subview-list"', html)
-        self.assertIn('id="subtab-btn-monitor"', html)
+        self.assertNotIn('id="subtab-btn-monitor"', html)
         self.assertIn('id="subtab-btn-trash"', html)
         self.assertIn('id="eval-subview-trash"', html)
         # Both evaluations table and live submissions table live inside eval-subview-monitor
@@ -158,7 +169,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         trash_start = html.index('id="eval-subview-trash"')
         monitor_block = html[monitor_start:trash_start]
         self.assertIn('id="history-exams-tbody"', monitor_block)
-        self.assertIn('id="monitor-submissions-tbody"', monitor_block)
+        self.assertIn("loyola-evaluations-scroll", monitor_block)
+        self.assertNotIn('id="monitor-submissions-tbody"', monitor_block)
+        self.assertNotIn("Actividad y entregas", monitor_block)
+        self.assertNotIn("En Evaluación", monitor_block)
 
         # 7. Internal TOKEN field is completely hidden on main exam creation form
         self.assertNotIn('id="creator-token"', html)
@@ -1078,7 +1092,8 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         )
         self.assertEqual(detail_resp.status_code, 200)
         detail_html = detail_resp.content.decode("utf-8")
-        self.assertIn("Nómina de estudiantes", detail_html)
+        self.assertIn(">Estudiantes</h3>", detail_html)
+        self.assertNotIn("Nómina de estudiantes", detail_html)
         self.assertNotIn("Estudiantes autorizados", detail_html)
         self.assertNotIn("autorizados", detail_html.lower())
 
@@ -1108,25 +1123,18 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIsNotNone(top_actions_match)
         top_actions_html = top_actions_match.group(1)
         self.assertIn("Crear nueva evaluación", top_actions_html)
-        self.assertEqual(len(re.findall(r"<button\b", top_actions_html)), 1)
+        self.assertIn('id="subtab-btn-trash"', top_actions_html)
+        self.assertIn('data-animated-trash-bin="true"', top_actions_html)
+        self.assertIn("trash-bin-svg", top_actions_html)
+        self.assertIn("trash-bin-lid", top_actions_html)
+        self.assertEqual(len(re.findall(r"<button\b", top_actions_html)), 2)
         self.assertNotIn("Monitoreo", top_actions_html)
         self.assertNotIn("Calificar Exámenes", top_actions_html)
-        self.assertNotIn("Papelera", top_actions_html)
 
-        subnav_match = re.search(
-            r'<div id="eval-subnav-bar"[^>]*>(.*?)<div id="eval-subview-monitor"',
-            html,
-            re.S,
-        )
-        self.assertIsNotNone(subnav_match)
-        subnav_html = subnav_match.group(1)
-        self.assertIn('id="subtab-btn-monitor"', subnav_html)
-        self.assertNotIn('id="subtab-btn-grading"', subnav_html)
-        self.assertNotIn("Calificar Exámenes", subnav_html)
-        self.assertIn('id="subtab-btn-trash"', subnav_html)
-        self.assertIn('data-animated-trash-bin="true"', subnav_html)
-        self.assertIn("trash-bin-svg", subnav_html)
-        self.assertIn("trash-bin-lid", subnav_html)
+        self.assertNotIn('id="eval-subnav-bar"', html)
+        self.assertNotIn('id="subtab-btn-monitor"', html)
+        self.assertNotIn('id="subtab-btn-grading"', html)
+        self.assertNotIn("Calificar Exámenes", html)
 
         # Legacy subview=sections safely maps to monitor
         legacy_sec_resp = self.client.get(
@@ -2821,7 +2829,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertNotIn("Evaluación resguardada al recargar", builder_js)
         self.assertNotIn('mode: "reloaded"', builder_js)
         self.assertNotIn("recordCreatorBrowserReloadNotice", builder_js)
-        self.assertIn("creator_builder.js?v=20261217l", html)
+        self.assertIn("creator_builder.js?v=20261218c", html)
         self.assertIn("#creator-leave-confirm-modal.is-open", base_css)
         # Priority-based point-distribution engine & direct 0,00 scroll/focus validation
         for token in (
@@ -5098,11 +5106,11 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn("grid-template-columns: repeat(2, 6.5rem);", base_css)
         self.assertIn(".eval-row-actions .eval-action-span-2", base_css)
         self.assertIn(".eval-row-actions .eval-stats-link", base_css)
-        self.assertIn("color: #6b1a1a !important;", base_css)
-        self.assertIn("border: 1px solid #cba5a5 !important;", base_css)
-        self.assertIn("background-color: #261b1c !important;", base_css)
-        self.assertIn("color: #dfb2b2 !important;", base_css)
-        self.assertIn("html.dark-mode .eval-row-actions .eval-stats-link {", base_educator_tpl)
+        self.assertIn("background-color: #7f1d1d !important;", base_css)
+        self.assertIn("border: 1px solid #5c1212 !important;", base_css)
+        self.assertIn("background-color: #6b1a1a !important;", base_css)
+        self.assertIn("color: #faf5f5 !important;", base_css)
+        self.assertIn("html.dark-mode .eval-row-actions .eval-stats-link", base_educator_tpl)
         self.assertIn(".loyola-en-curso-pill", base_css)
         self.assertIn("background-color: #6b1a1a !important;", base_css)
         self.assertIn("border: 1px solid #4c1111 !important;", base_css)
@@ -5150,7 +5158,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn("padding: 0.25rem;", dropdown_menu_block.group(1))
         self.assertIn("gap: 0.1875rem;", dropdown_menu_block.group(1))
 
-        # 2) Exam Detail: no Calificar Exámenes, no Última actividad, deepened red En curso accent, unified list
+        # 2) Exam Detail: merged Monitoreo/Nómina, 2 tabs, no summary cards, deepened red En curso accent
         detail_url = reverse("assessments:exam_detail", args=[exam.pk])
         detail_resp = self.client.get(detail_url)
         self.assertEqual(detail_resp.status_code, 200)
@@ -5159,33 +5167,28 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertNotIn("Calificar Exámenes", detail_html)
         self.assertNotIn("Última actividad", detail_html)
         self.assertNotIn("data-monitor-last-activity", detail_html)
-        self.assertIn('data-en-curso-pill="true"', detail_html)
         self.assertIn("loyola-en-curso-pill", detail_html)
-        self.assertIn("loyola-deep-red-text", detail_html)
         self.assertIn('data-exam-detail-tabs="true"', detail_html)
-        self.assertIn("grid-cols-1 sm:grid-cols-3", detail_html)
-        self.assertIn('data-unified-monitor-table="true"', detail_html)
+        self.assertIn("grid-cols-1 sm:grid-cols-2", detail_html)
+        self.assertNotIn('data-eval-tab="roster"', detail_html)
+        self.assertIn('data-merged-monitor-roster="true"', detail_html)
         self.assertNotIn("data-monitor-active-body", detail_html)
         self.assertNotIn("Estudiantes en curso", detail_html)
         self.assertNotIn("Historial de entregas y resultados", detail_html)
 
-        # Deduplicated: each student appears ONCE in the unified table (in-progress student NOT repeated)
-        tbody_match = re.search(
-            r'<tbody[^>]+data-monitor-history-body[^>]*>(.*?)</tbody>',
-            detail_html,
-            re.S,
-        )
-        self.assertIsNotNone(tbody_match)
-        tbody_html = tbody_match.group(1)
-        self.assertEqual(tbody_html.count("Andrea Activa"), 1)
-        self.assertEqual(tbody_html.count("Javier Aguilar Torres"), 1)
-        self.assertEqual(tbody_html.count("Sofía Benítez"), 1)
-        self.assertIn("1 / 2", tbody_html)
+        # Deduplicated: each student appears ONCE in the merged Monitoreo roster grid
+        monitor_start = detail_html.index('id="eval-subview-monitor"')
+        content_start = detail_html.index('id="eval-subview-content"')
+        monitor_panel_html = detail_html[monitor_start:content_start]
+        self.assertEqual(monitor_panel_html.count("Andrea Activa"), 1)
+        self.assertEqual(monitor_panel_html.count("Javier Aguilar Torres"), 1)
+        self.assertEqual(monitor_panel_html.count("Sofía Benítez"), 1)
+        self.assertIn("1/2", monitor_panel_html)
 
         javier_single_url = (
             f"{reverse('assessments:submission_grade', args=[exam.pk, sub_javier.pk])}?single=1"
         )
-        self.assertIn(f'href="{javier_single_url}"', tbody_html)
+        self.assertIn(f'href="{javier_single_url}"', monitor_panel_html)
 
         # Monitor API also deduplicates and emits ?single=1 grade URLs
         api_resp = self.client.get(
@@ -5289,6 +5292,294 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn("is-occupied-shake", student_js)
         self.assertIn("@keyframes dragDropOccupiedShake", base_css)
         self.assertNotIn("scale(0.94)", student_js)
+
+    def test_20261218_ui_navigation_subjects_center_card_and_detail_refinements(self):
+        from assessments.models import ExamList, Student, Subject
+
+        now = timezone.now()
+        subj_itp, _ = Subject.objects.get_or_create(name="ITP", defaults={"slug": "itp"})
+        subj_math, _ = Subject.objects.get_or_create(
+            name="Matemáticas", defaults={"slug": "matematicas"}
+        )
+        g4a, _ = AcademicGroup.objects.get_or_create(
+            level="Educación Secundaria", grade="4to Año", section="A"
+        )
+        g4b, _ = AcademicGroup.objects.get_or_create(
+            level="Educación Secundaria", grade="4to Año", section="B"
+        )
+        g4c, _ = AcademicGroup.objects.get_or_create(
+            level="Educación Secundaria", grade="4to Año", section="C"
+        )
+        self.educator.first_name = "Germán"
+        self.educator.save(update_fields=["first_name"])
+        self.educator.subjects.set([subj_itp])
+        self.educator.academic_groups.set([g4a, g4b, g4c])
+
+        # Create 3 exams (1 closed multi-section, 1 draft, 1 deployed) so >= 3 evaluations exist
+        closed_exam = create_exam(
+            creator=self.educator,
+            title="Evaluación Cerrada ABC",
+            subject="ITP",
+            grade="4to Año",
+            section="A,B,C",
+            start_window=now - timedelta(hours=3),
+            end_window=now - timedelta(hours=1),
+            duration_minutes=45,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "¿Qué es un prototipo?",
+                    "max_points": Decimal("20.00"),
+                    "correct_answer_payload": {"answer": "Modelo inicial"},
+                }
+            ],
+        )
+        closed_exam.state = ExamState.CLOSED
+        closed_exam.save(update_fields=["state"])
+        Student.objects.create(
+            id_number="31000001", first_name="Ana", last_name="Uno", grade="4to Año", section="A"
+        )
+        Student.objects.create(
+            id_number="31000002", first_name="Luis", last_name="Dos", grade="4to Año", section="B"
+        )
+        Student.objects.create(
+            id_number="31000003", first_name="Sofía", last_name="Tres", grade="4to Año", section="C"
+        )
+
+        draft_exam = create_exam(
+            creator=self.educator,
+            title="Borrador ITP 1",
+            subject="ITP",
+            grade="4to Año",
+            section="A",
+            start_window=now + timedelta(days=1),
+            end_window=now + timedelta(days=1, hours=1),
+            duration_minutes=45,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "Pregunta borrador",
+                    "max_points": Decimal("20.00"),
+                    "correct_answer_payload": {"answer": "OK"},
+                }
+            ],
+        )
+        draft_exam.state = ExamState.DRAFT
+        draft_exam.save(update_fields=["state"])
+        active_exam = create_exam(
+            creator=self.educator,
+            title="Evaluación Adicional ITP",
+            subject="ITP",
+            grade="4to Año",
+            section="B",
+            start_window=now - timedelta(minutes=15),
+            end_window=now + timedelta(hours=1),
+            duration_minutes=45,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "Pregunta activa",
+                    "max_points": Decimal("20.00"),
+                    "correct_answer_payload": {"answer": "OK"},
+                }
+            ],
+        )
+        deploy_exam(exam=active_exam, educator=self.educator)
+        stu_a = Student.objects.get(id_number="31000001")
+        Submission.objects.create(
+            exam=closed_exam,
+            student=stu_a,
+            status=SubmissionStatus.SUBMITTED,
+            started_at=now - timedelta(hours=2),
+            submitted_at=now - timedelta(hours=1, minutes=30),
+        )
+
+        # 1 & 2) Exam Detail: merged Monitoreo/Estudiantes, single Cerrada badge, clean Contenido, no Actualizado/assigned-count pill
+        detail_resp = self.client.get(reverse("assessments:exam_detail", args=[closed_exam.pk]))
+        self.assertEqual(detail_resp.status_code, 200)
+        detail_html = detail_resp.content.decode("utf-8")
+        self.assertEqual(len(re.findall(r">\s*(?:<[^>]+>\s*)*Cerrada\s*</span>", detail_html)), 1)
+        self.assertIn('data-student-link-status="closed"', detail_html)
+        self.assertIn('data-published-edit-lock', detail_html)
+        self.assertNotIn('data-eval-tab="roster"', detail_html)
+        self.assertNotIn('id="eval-subview-roster"', detail_html)
+        self.assertIn(">Estudiantes</h3>", detail_html)
+        self.assertNotIn("Nómina de estudiantes", detail_html)
+        self.assertNotIn("Actualizado:", detail_html)
+        self.assertNotIn("estudiantes asignados", detail_html)
+        self.assertNotIn("data-roster-count-badge", detail_html)
+        self.assertIn("Todas (A, B, C)", detail_html)
+        self.assertIn("Sec. A", detail_html)
+        self.assertIn("Sec. B", detail_html)
+        self.assertIn("Sec. C", detail_html)
+        self.assertIn("data-roster-search", detail_html)
+        self.assertNotIn("Vista de consulta de la evaluación publicada (solo lectura).", detail_html)
+
+        # 3, 4, 5, 6 (1 subject), 7, 12, polish) Dashboard Inicio + Sidebar + Evaluaciones
+        dash_resp = self.client.get(reverse("assessments:educator_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        dash_html = dash_resp.content.decode("utf-8")
+
+        # Evaluaciones: Actividad y entregas removed, expanded full-view evaluations list
+        self.assertNotIn("Actividad y entregas", dash_html)
+        self.assertNotIn('id="monitor-submissions-tbody"', dash_html)
+        self.assertIn("loyola-evaluations-scroll", dash_html)
+
+        # Sidebar: no Nómina estudiantil, no Crear evaluación
+        self.assertNotIn('id="nav-roster"', dash_html)
+        self.assertNotIn('id="nav-creator"', dash_html)
+        self.assertNotIn("Nómina estudiantil", dash_html)
+
+        # Breadcrumb keeps Inicio; lower duplicate <h2>Inicio</h2> removed
+        self.assertIn('id="breadcrumb-current">Inicio</span>', dash_html)
+        self.assertNotIn('<h2 class="text-2xl font-black text-neutral-900 tracking-tight">Inicio</h2>', dash_html)
+
+        # Inicio greeting prominent at top; quotes relocated to footer sub-band below grid
+        self.assertIn("Hola, profesor Germán.", dash_html)
+        self.assertIn("En todo amar y servir", dash_html)
+        self.assertIn("«Dios está en los detalles»", dash_html)
+        self.assertNotIn("Prepara tus pruebas y organiza las próximas evaluaciones", dash_html)
+        self.assertNotIn("Ver nómina", dash_html)
+        self.assertIn('id="home-institutional-footer"', dash_html)
+        greeting_pos = dash_html.index('id="home-greeting-text"')
+        hero_card_pos = dash_html.index('id="home-design-card"')
+        footer_quotes_pos = dash_html.index('id="home-institutional-footer"')
+        ignatius_pos = dash_html.index("En todo amar y servir")
+        self.assertLess(greeting_pos, hero_card_pos)
+        self.assertLess(hero_card_pos, footer_quotes_pos)
+        self.assertGreater(ignatius_pos, footer_quotes_pos)
+
+        # Hero card: institutional crimson red (.home-hero-card), light non-bold typography, high-contrast CTA (.home-hero-cta)
+        hero_match = re.search(
+            r'<div id="home-design-card"[^>]*>(.*?)</div>\s*<div class="grid',
+            dash_html,
+            re.S,
+        )
+        self.assertIsNotNone(hero_match)
+        hero_block = hero_match.group(0)
+        self.assertIn("home-hero-card", hero_block)
+        self.assertIn("home-hero-kicker", hero_block)
+        self.assertIn("home-hero-title", hero_block)
+        self.assertIn("home-hero-subtitle", hero_block)
+        self.assertIn("home-hero-cta", hero_block)
+        self.assertIn("Diseño de pruebas", hero_block)
+        self.assertIn("Crea una nueva prueba", hero_block)
+        self.assertIn("Empieza un borrador y prepara la evaluación a tu ritmo", hero_block)
+        self.assertIn('home-hero-title text-xl sm:text-2xl font-normal tracking-tight">Crea una nueva prueba', hero_block)
+        self.assertIn('id="home-create-eval-btn"', hero_block)
+        self.assertIn('id="calendar-days-grid"', dash_html)
+        base_css = (Path(settings.BASE_DIR) / "static" / "css" / "base.css").read_text(encoding="utf-8")
+        self.assertIn("#9f1d17", base_css)
+        self.assertIn(".home-hero-card .home-hero-cta", base_css)
+
+        # 6 & 12) Single subject -> "Mi asignatura", 1 accordion card, and NO "N Evaluaciones" pill on accordion bar
+        self.assertIn(">Mi asignatura</h3>", dash_html)
+        self.assertEqual(dash_html.count('data-subject-accordion-card="'), 1)
+        subj_card_match = re.search(
+            r'data-subject-accordion-card="ITP".*?</button>', dash_html, re.S
+        )
+        self.assertIsNotNone(subj_card_match)
+        self.assertNotIn("Evaluaciones</span>", subj_card_match.group(0))
+
+        # 7, 12 & final polish) Summary pills start unselected; Evaluaciones card is COLLAPSED on initial load; expands on pill click & collapses on deselect
+        for badge_id in ("badge-active", "badge-drafts", "badge-grading"):
+            badge_tag = re.search(rf'<button[^>]+id="{badge_id}"[^>]*>', dash_html)
+            self.assertIsNotNone(badge_tag)
+            self.assertIn('aria-selected="false"', badge_tag.group(0))
+            self.assertNotIn("bg-charcoal", badge_tag.group(0))
+
+        self.assertNotIn("Borradores y Por Calificar · Vista General", dash_html)
+        self.assertNotIn("Información completa mostrada directamente en pantalla sin recortes ni ventanas emergentes", dash_html)
+        self.assertIn('id="home-inline-summary-panel" data-default-summary-filter="" data-summary-expanded="false"', dash_html)
+        summary_content_tag = re.search(r'<div[^>]+id="home-inline-summary-content"[^>]*>', dash_html)
+        self.assertIsNotNone(summary_content_tag)
+        self.assertIn("hidden", summary_content_tag.group(0))
+        self.assertNotIn('data-summary-filter="all"', dash_html)
+        for filter_key in ("active", "drafts", "grading"):
+            panel_tag = re.search(rf'<div[^>]+data-summary-filter="{filter_key}"[^>]*>', dash_html)
+            self.assertIsNotNone(panel_tag)
+            self.assertIn("hidden", panel_tag.group(0))
+        portal_edu_js = (Path(settings.BASE_DIR) / "static" / "js" / "educator_portal.js").read_text(encoding="utf-8")
+        self.assertIn('panel.setAttribute("data-summary-expanded", isExpanded ? "true" : "false")', portal_edu_js)
+        self.assertIn('content.classList.toggle("hidden", !isExpanded)', portal_edu_js)
+
+        self.assertEqual(
+            [e.title for e in dash_resp.context["home_summary_panels"]["active"]],
+            ["Evaluación Adicional ITP"],
+        )
+        self.assertIn(
+            "Borrador ITP 1",
+            [e.title for e in dash_resp.context["home_summary_panels"]["drafts"]],
+        )
+        self.assertTrue(
+            all(e.state == ExamState.DRAFT for e in dash_resp.context["home_summary_panels"]["drafts"])
+        )
+        self.assertEqual(
+            [e.title for e in dash_resp.context["home_summary_panels"]["grading"]],
+            ["Evaluación Cerrada ABC"],
+        )
+        # Strict DOM isolation across all 3 filter panels
+        active_panel_match = re.search(
+            r'data-summary-filter="active"[^>]*>(.*?)data-summary-filter="drafts"',
+            dash_html,
+            re.S,
+        )
+        drafts_panel_match = re.search(
+            r'data-summary-filter="drafts"[^>]*>(.*?)data-summary-filter="grading"',
+            dash_html,
+            re.S,
+        )
+        grading_panel_match = re.search(
+            r'data-summary-filter="grading"[^>]*>(.*?)data-home-en-curso-footer',
+            dash_html,
+            re.S,
+        )
+        self.assertIsNotNone(active_panel_match)
+        self.assertIsNotNone(drafts_panel_match)
+        self.assertIsNotNone(grading_panel_match)
+        self.assertIn("Evaluación Adicional ITP", active_panel_match.group(1))
+        self.assertNotIn("Borrador ITP 1", active_panel_match.group(1))
+        self.assertNotIn("Evaluación Cerrada ABC", active_panel_match.group(1))
+        self.assertIn("Borrador ITP 1", drafts_panel_match.group(1))
+        self.assertNotIn("Evaluación Adicional ITP", drafts_panel_match.group(1))
+        self.assertNotIn("Evaluación Cerrada ABC", drafts_panel_match.group(1))
+        self.assertIn("Evaluación Cerrada ABC", grading_panel_match.group(1))
+        self.assertNotIn("Borrador ITP 1", grading_panel_match.group(1))
+        self.assertNotIn("Evaluación Adicional ITP", grading_panel_match.group(1))
+
+        # Full-width hero card sits above subjects section, main evaluations card (with en curso footer), and calendar
+        hero_pos = dash_html.index('id="home-design-card"')
+        subjects_pos = dash_html.index("data-educator-subjects-section")
+        summary_pos = dash_html.index('id="home-inline-summary-panel"')
+        footer_pos = dash_html.index('data-home-en-curso-footer="true"')
+        cal_pos = dash_html.index('id="calendar-days-grid"')
+        self.assertLess(hero_pos, subjects_pos)
+        self.assertLess(hero_pos, summary_pos)
+        self.assertLess(summary_pos, footer_pos)
+        self.assertLess(hero_pos, cal_pos)
+
+        # 6) Multi-subject -> "Mis asignaturas" and separate collapsible accordion card per subject
+        self.educator.subjects.set([subj_itp, subj_math])
+        multi_resp = self.client.get(reverse("assessments:educator_dashboard"))
+        self.assertEqual(multi_resp.status_code, 200)
+        multi_html = multi_resp.content.decode("utf-8")
+        self.assertIn(">Mis asignaturas</h3>", multi_html)
+        self.assertEqual(multi_html.count('data-subject-accordion-card="'), 2)
+        self.assertIn('data-subject-accordion-card="ITP"', multi_html)
+        self.assertIn('data-subject-accordion-card="Matemáticas"', multi_html)
+        self.assertIn('id="prog-main-panel"', multi_html)
+        self.assertIn('id="prog-subject-matematicas-panel"', multi_html)
+
+        # 8, 9, 10) Creator point-engine focus/blur non-locking & bumped cache version
+        builder_js = (
+            Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn('CREATOR_ASSET_CACHE_VERSION = "20261218c"', builder_js)
+        self.assertIn("userEditedPoints", builder_js)
+        self.assertIn("focusInitialValue", builder_js)
 
 
 

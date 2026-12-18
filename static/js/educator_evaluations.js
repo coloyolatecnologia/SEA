@@ -407,11 +407,119 @@
         }
     }
 
+    function updateRosterCardsFromMonitor(submissions, payload) {
+        const cards = monitorPanel
+            ? Array.from(monitorPanel.querySelectorAll("[data-roster-card][data-student-id]"))
+            : [];
+        if (!cards.length) return;
+        const subByStudentId = new Map();
+        submissions.forEach((sub) => {
+            if (sub && sub.student_id != null) {
+                subByStudentId.set(String(sub.student_id), sub);
+            }
+        });
+        const totalQuestions = Number((payload && payload.total_questions) || 0);
+        const defaultMaxEs = (payload && payload.max_points_es) || "20,00";
+
+        cards.forEach((card) => {
+            const box = card.querySelector("[data-roster-status-box]");
+            if (!box) return;
+            const studentId = card.getAttribute("data-student-id");
+            const sub = studentId ? subByStudentId.get(studentId) : null;
+            const missingId = card.getAttribute("data-missing-id") === "true";
+            const entryUsed = card.getAttribute("data-entry-used") === "true";
+
+            let sig = "";
+            if (sub) {
+                sig = [
+                    sub.status || "",
+                    sub.final_score_es != null ? sub.final_score_es : (sub.final_score != null ? String(sub.final_score) : ""),
+                    sub.max_points_es || defaultMaxEs,
+                    sub.answered_count != null ? String(sub.answered_count) : "",
+                    totalQuestions ? String(totalQuestions) : "",
+                    sub.grade_url || "",
+                ].join("|");
+            } else {
+                sig = missingId ? "missing_id" : (entryUsed ? "used" : "pending");
+            }
+            if (box.dataset.statusSig === sig) return;
+            box.dataset.statusSig = sig;
+            box.innerHTML = "";
+
+            if (sub && sub.status === "graded") {
+                const maxEs = sub.max_points_es || defaultMaxEs;
+                const scoreEs = sub.final_score_es != null
+                    ? sub.final_score_es
+                    : (sub.final_score != null ? Number(sub.final_score).toFixed(2).replace(".", ",") : "0,00");
+                const pill = document.createElement("span");
+                pill.className = "loyola-success-pill rounded-full bg-[#14532d] text-white border border-[#0f3f22] px-2.5 py-0.5 text-[10px] font-bold tabular-nums";
+                pill.textContent = scoreEs + " / " + maxEs;
+                box.appendChild(pill);
+                if (sub.grade_url) {
+                    const link = document.createElement("a");
+                    link.href = sub.grade_url;
+                    link.className = "text-[11px] font-bold text-loyola hover:underline";
+                    link.textContent = "Revisar";
+                    box.appendChild(link);
+                }
+            } else if (sub && sub.status === "submitted") {
+                const pill = document.createElement("span");
+                pill.className = "rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold tabular-nums";
+                const scoreEs = sub.final_score_es != null
+                    ? sub.final_score_es
+                    : (sub.final_score != null ? Number(sub.final_score).toFixed(2).replace(".", ",") : null);
+                pill.textContent = scoreEs != null ? ("Entregado · " + scoreEs + " pts") : "Entregado";
+                box.appendChild(pill);
+                if (sub.grade_url) {
+                    const link = document.createElement("a");
+                    link.href = sub.grade_url;
+                    link.className = "text-[11px] font-bold text-loyola hover:underline";
+                    link.textContent = "Calificar";
+                    box.appendChild(link);
+                }
+            } else if (sub && sub.status === "in_progress") {
+                const pill = document.createElement("span");
+                pill.className = "loyola-en-curso-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold";
+                const dot = document.createElement("span");
+                dot.className = "loyola-en-curso-dot w-1.5 h-1.5 rounded-full";
+                dot.setAttribute("aria-hidden", "true");
+                const txt = document.createElement("span");
+                txt.textContent = "En curso";
+                pill.append(dot, txt);
+                const qTotal = Number(sub.total_questions || totalQuestions || 0);
+                if (qTotal > 0) {
+                    const prog = document.createElement("span");
+                    prog.className = "opacity-85 tabular-nums";
+                    prog.textContent = "· " + Number(sub.answered_count || 0) + "/" + qTotal;
+                    pill.appendChild(prog);
+                }
+                box.appendChild(pill);
+            } else if (missingId) {
+                const pill = document.createElement("span");
+                pill.className = "rounded-full bg-neutral-100 text-neutral-600 border border-neutral-300 px-2.5 py-0.5 text-[10px] font-bold";
+                pill.textContent = "Sin cédula";
+                box.appendChild(pill);
+            } else if (entryUsed) {
+                const pill = document.createElement("span");
+                pill.className = "rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold";
+                pill.textContent = "Entregado";
+                box.appendChild(pill);
+            } else {
+                const pill = document.createElement("span");
+                pill.className = "loyola-status-pill loyola-status-pill-pending rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold";
+                pill.textContent = "Pendiente";
+                box.appendChild(pill);
+            }
+        });
+    }
+
     function renderMonitor(payload) {
         if (!payload) return;
         const submissions = deduplicateSubmissions(payload.submissions);
+        const rosterScroll = monitorPanel && monitorPanel.querySelector("[data-roster-scroll-container]");
         const scrollTargets = [
             document.getElementById("main-content"),
+            rosterScroll,
             activeBody && activeBody.closest(".overflow-x-auto"),
             historyBody && historyBody.closest(".loyola-roster-scroll"),
             doneBody && doneBody.closest(".overflow-x-auto"),
@@ -429,6 +537,8 @@
             setText(updated, Number.isNaN(date.getTime()) ? payload.updated_at : date.toLocaleTimeString());
         }
 
+        updateRosterCardsFromMonitor(submissions, payload);
+
         if (activeBody) {
             const active = submissions.filter((s) => s.status === "in_progress");
             syncOrderedRows(activeBody, active, "data-monitor-row", updateActiveRow);
@@ -442,7 +552,7 @@
             const done = submissions.filter((s) => s.status !== "in_progress");
             syncOrderedRows(doneBody, done, "data-monitor-row", updateDoneRow);
             if (doneEmpty) doneEmpty.classList.toggle("hidden", done.length > 0);
-        } else if (!activeBody) {
+        } else if (!activeBody && legacyBody) {
             renderLegacy(payload);
         }
 
@@ -519,10 +629,10 @@
 
     function normalizeTab(rawTab) {
         const cleaned = String(rawTab || "").trim().toLowerCase();
-        if (cleaned === "list" || cleaned === "history" || cleaned === "grading" || !cleaned) {
+        if (cleaned === "list" || cleaned === "history" || cleaned === "grading" || cleaned === "roster" || !cleaned) {
             return "monitor";
         }
-        return ["monitor", "content", "roster"].includes(cleaned) ? cleaned : "monitor";
+        return ["monitor", "content"].includes(cleaned) ? cleaned : "monitor";
     }
 
     function switchTab(tab) {

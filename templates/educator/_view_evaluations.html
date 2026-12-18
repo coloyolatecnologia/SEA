@@ -6,68 +6,38 @@
             <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-1.5">«Dios está en los detalles»</blockquote>
         </div>
 
-        <div id="eval-top-actions" class="flex items-center shrink-0">
+        <div id="eval-top-actions" class="flex items-center gap-3 shrink-0">
             <button type="button" id="eval-create-btn" onclick="if(typeof openCreateFromEvaluationsView==='function'){openCreateFromEvaluationsView();}else if(typeof openEducatorModal==='function'){openEducatorModal('confirm-create-modal');}else{switchTopView('creator');}" class="inline-flex items-center gap-2 text-xs font-bold px-4 py-2.5 rounded-xl bg-loyola hover:bg-red-800 text-white shadow-xs transition-colors">
                 <i class="fa-solid fa-plus text-[11px]" aria-hidden="true"></i>
                 <span>Crear nueva evaluación</span>
             </button>
-        </div>
-    </div>
-
-    {# Navigation bar: Monitoreo + animated Papelera graphic #}
-    <div id="eval-subnav-bar" class="flex flex-wrap items-center justify-between gap-3">
-        <div class="inline-flex flex-wrap items-center gap-1.5 bg-neutral-100/90 border border-neutral-200 rounded-xl p-1" role="tablist" aria-label="Vistas de evaluaciones">
-            <button type="button" role="tab" onclick="switchEvalSubtab('monitor')" id="subtab-btn-monitor" class="inline-flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-lg bg-charcoal text-white transition-colors">
-                <i class="fa-solid fa-wave-square text-[11px]" aria-hidden="true"></i>
-                <span>Monitoreo</span>
+            <button type="button" onclick="switchEvalSubtab('trash')" id="subtab-btn-trash" data-animated-trash-bin="true" aria-label="Papelera ({{ trashed_exam_count|default:0 }})" aria-pressed="false" title="Papelera de evaluaciones y borradores ({{ trash_retention_days|default:14 }} días)" class="animated-trash-bin group">
+                <span class="animated-trash-bin-graphic" aria-hidden="true">
+                    <svg class="trash-bin-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <g class="trash-bin-lid">
+                            <rect x="13.5" y="4.5" width="9" height="3" rx="1.5" stroke="currentColor" stroke-width="2" />
+                            <path d="M7.5 9.5H28.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                        </g>
+                        <g class="trash-bin-body">
+                            <path d="M10 12.5L11.4 28.4C11.55 30.15 13 31.5 14.75 31.5H21.25C23 31.5 24.45 30.15 24.6 28.4L26 12.5H10Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" fill="currentColor" fill-opacity="0.08" />
+                            <path d="M15 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                            <path d="M18 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                            <path d="M21 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                        </g>
+                    </svg>
+                    {% if trashed_exam_count %}
+                        <span class="animated-trash-bin-badge">{{ trashed_exam_count }}</span>
+                    {% endif %}
+                </span>
+                <span class="animated-trash-bin-label">Papelera</span>
             </button>
         </div>
-
-        <button type="button" onclick="switchEvalSubtab('trash')" id="subtab-btn-trash" data-animated-trash-bin="true" aria-label="Papelera ({{ trashed_exam_count|default:0 }})" aria-pressed="false" title="Papelera de evaluaciones y borradores ({{ trash_retention_days|default:14 }} días)" class="animated-trash-bin group">
-            <span class="animated-trash-bin-graphic" aria-hidden="true">
-                <svg class="trash-bin-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <g class="trash-bin-lid">
-                        <rect x="13.5" y="4.5" width="9" height="3" rx="1.5" stroke="currentColor" stroke-width="2" />
-                        <path d="M7.5 9.5H28.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-                    </g>
-                    <g class="trash-bin-body">
-                        <path d="M10 12.5L11.4 28.4C11.55 30.15 13 31.5 14.75 31.5H21.25C23 31.5 24.45 30.15 24.6 28.4L26 12.5H10Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" fill="currentColor" fill-opacity="0.08" />
-                        <path d="M15 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-                        <path d="M18 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-                        <path d="M21 16.5V27" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-                    </g>
-                </svg>
-                {% if trashed_exam_count %}
-                    <span class="animated-trash-bin-badge">{{ trashed_exam_count }}</span>
-                {% endif %}
-            </span>
-            <span class="animated-trash-bin-label">Papelera</span>
-        </button>
     </div>
 
-    {# Consolidated Monitoreo view (replaces separate Historial tab — combines live KPIs, all evaluations table, and real-time submissions) #}
+    {# Evaluaciones table and live activity (summary cards and Monitoreo button removed) #}
     <div id="eval-subview-monitor" class="space-y-5" data-monitor-url="{% url 'assessments:educator_monitor_api' %}">
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div class="bg-white border border-neutral-200 rounded-xl p-4">
-                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En Evaluación</p>
-                <p class="text-2xl font-black text-neutral-900 mt-1" data-dashboard-monitor-count="in_progress">{{ in_progress_count|default:0 }} / {{ student_count|default:0 }}</p>
-            </div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4">
-                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregados</p>
-                <p class="text-2xl font-black text-neutral-900 mt-1" data-dashboard-monitor-count="submitted">{{ monitor_submitted_count|default:0 }}</p>
-            </div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4">
-                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Duración</p>
-                <p class="text-2xl font-black text-loyola mt-1" data-dashboard-monitor-count="duration">{{ active_exam.duration_minutes|default:0 }} min</p>
-            </div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4">
-                <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Actualizado</p>
-                <p class="text-xs font-bold text-neutral-800 mt-2" data-dashboard-monitor-updated>--</p>
-                <p class="text-[10px] text-neutral-500 mt-1">Actualización automática cada 30 s</p>
-            </div>
-        </div>
 
-        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden flex-1 min-h-0" data-evaluations-list-card="true">
             <div class="px-5 py-3.5 bg-neutral-50/70 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
                     <select id="history-year-filter" onchange="handleHistoryYearChange()" aria-label="Filtrar evaluaciones por año" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
@@ -92,7 +62,7 @@
                 </div>
                 <span id="history-volume-summary" class="text-[11px] font-bold text-neutral-600 bg-white border border-neutral-200 px-3 py-1.5 rounded-lg">{{ history_exams|length }} evaluaciones</span>
             </div>
-            <div class="loyola-roster-scroll overflow-x-auto">
+            <div class="loyola-evaluations-scroll overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
                         <tr>
@@ -169,37 +139,6 @@
                         {% if history_exams %}
                             <tr id="history-filtered-empty" class="hidden"><td colspan="5" id="history-filtered-empty-cell" class="px-5 py-8 text-center text-xs text-neutral-500">No hay evaluaciones registradas para este año y sección.</td></tr>
                         {% endif %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
-            <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h3 class="text-sm font-black text-neutral-900">Actividad y entregas</h3>
-                    <p class="text-[11px] text-neutral-500">Entregas recientes y progreso en vivo de tus evaluaciones.</p>
-                </div>
-            </div>
-            <div class="loyola-roster-scroll overflow-x-auto">
-                <table class="w-full text-left text-xs">
-                    <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
-                        <tr>
-                            <th class="px-5 py-3 font-bold">Estudiante</th>
-                            <th class="px-5 py-3 font-bold">Estado</th>
-                            <th class="px-5 py-3 font-bold">Calificación</th>
-                        </tr>
-                    </thead>
-                    <tbody id="monitor-submissions-tbody" class="divide-y divide-neutral-100">
-                        {% for submission in monitor_submissions %}
-                            <tr class="monitor-submission-row" data-monitor-sub-id="{{ submission.id }}" data-grade="{{ submission.grade }}" data-section="{{ submission.section }}">
-                                <td class="px-5 py-3 font-bold text-neutral-900">{{ submission.name }} <span class="text-[10px] font-normal text-neutral-500">· {{ submission.grade }} - Sec. {{ submission.section }} · {{ submission.exam_title }}</span></td>
-                                <td class="px-5 py-3 text-neutral-700 font-semibold">{{ submission.status_label }}{% if submission.is_late %} · Tardío{% endif %}</td>
-                                <td class="px-5 py-3 font-bold tabular-nums">{% if submission.score_es is not None %}{{ submission.score_es }} / {{ submission.max_points_es|default:"20,00" }}{% elif submission.status == "in_progress" %}<span class="text-neutral-400 font-semibold">En curso</span>{% else %}<span class="text-neutral-500 font-semibold">Pendiente</span>{% endif %}</td>
-                            </tr>
-                        {% endfor %}
-                        <tr id="monitor-server-empty" class="{% if monitor_submissions %}hidden{% endif %}"><td colspan="3" class="px-5 py-8 text-center text-neutral-500">No hay entregas registradas.</td></tr>
-                        <tr id="monitor-filtered-empty" class="hidden"><td colspan="3" class="px-5 py-8 text-center text-neutral-500">No hay entregas registradas para este año y sección.</td></tr>
                     </tbody>
                 </table>
             </div>

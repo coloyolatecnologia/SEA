@@ -267,7 +267,8 @@
         var chevron = byId("year-" + elementId + "-chevron");
         if (!panel || !chevron) return;
         var shouldOpen = panel.classList.contains("hidden");
-        document.querySelectorAll('[id^="year-"][id$="-panel"]').forEach(function (otherPanel) {
+        var scope = (panel.closest && panel.closest("[data-subject-accordion-card]")) || document;
+        scope.querySelectorAll('[id^="year-"][id$="-panel"]').forEach(function (otherPanel) {
             setAccordionOpenState(
                 otherPanel.id,
                 otherPanel.id.replace(/-panel$/, "-chevron"),
@@ -307,16 +308,48 @@
         closeEducatorModal(byId(id));
     }
 
+    var SUMMARY_FILTER_TITLES = {
+        active: "En curso",
+        drafts: "Borradores",
+        grading: "Por calificar"
+    };
+
     function setSummaryBadgeVisual(selected) {
         ["active", "drafts", "grading"].forEach(function (key) {
             var badge = byId("badge-" + key);
             if (!badge) return;
-            if (key === selected) {
+            var isSelected = Boolean(selected) && key === selected;
+            badge.setAttribute("aria-selected", isSelected ? "true" : "false");
+            if (isSelected) {
                 badge.className = "px-3 py-1.5 bg-charcoal text-white border border-charcoal rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap";
             } else {
                 badge.className = "px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-transparent rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap";
             }
         });
+    }
+
+    function applySummaryFilter(filterType) {
+        var resolved = filterType && SUMMARY_FILTER_TITLES[filterType] ? filterType : null;
+        var isExpanded = Boolean(resolved);
+        activeSummaryFilter = resolved;
+        var panel = byId("home-inline-summary-panel");
+        if (panel) {
+            panel.setAttribute("data-summary-expanded", isExpanded ? "true" : "false");
+            panel.classList.toggle("is-collapsed", !isExpanded);
+        }
+        var titleEl = byId("home-summary-panel-title");
+        if (titleEl) {
+            titleEl.textContent = resolved ? SUMMARY_FILTER_TITLES[resolved] : "Evaluaciones";
+        }
+        var content = byId("home-inline-summary-content");
+        if (content) {
+            content.scrollTop = 0;
+            content.classList.toggle("hidden", !isExpanded);
+            content.querySelectorAll("[data-summary-filter]").forEach(function (block) {
+                block.classList.toggle("hidden", !isExpanded || block.getAttribute("data-summary-filter") !== resolved);
+            });
+        }
+        setSummaryBadgeVisual(resolved);
     }
 
     function handleSummaryBadgeClick(filterType) {
@@ -326,18 +359,10 @@
             return;
         }
         closeModalById("summary-badge-modal");
-        if (activeSummaryFilter === filterType) activeSummaryFilter = null;
-        else activeSummaryFilter = filterType || null;
-        var content = byId("home-inline-summary-content");
-        if (content) {
-            content.scrollTop = 0;
-            content.querySelectorAll("[data-summary-filter]").forEach(function (block) {
-                block.classList.toggle("hidden", block.getAttribute("data-summary-filter") !== (activeSummaryFilter || "none"));
-            });
-        }
-        setSummaryBadgeVisual(activeSummaryFilter);
+        var nextFilter = activeSummaryFilter === filterType ? null : (filterType || null);
+        applySummaryFilter(nextFilter);
         var panel = byId("home-inline-summary-panel");
-        if (panel && activeSummaryFilter && !wasOnHome) {
+        if (panel && (!wasOnHome || nextFilter)) {
             panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
         }
     }
@@ -452,9 +477,9 @@
         if (!el) return;
         var rawName = (el.getAttribute("data-educator-first-name") || el.getAttribute("data-educator-name") || "").trim();
         var firstName = rawName.split(/\s+/)[0] || rawName;
-        var hour = new Date().getHours();
-        var prefix = hour >= 5 && hour < 12 ? "Buenos días" : hour >= 12 && hour < 19 ? "Buenas tardes" : "Buenas noches";
-        el.textContent = prefix + ", profesor " + firstName + ". ¿Cómo estás?";
+        if (firstName) {
+            el.textContent = "Hola, profesor " + firstName + ".";
+        }
     }
 
     function getDefaultEducatorSubject() {
@@ -752,7 +777,8 @@
     function isDashboardMonitorActive() {
         var evalSection = byId("view-evaluations");
         var monitorView = byId("eval-subview-monitor");
-        if (!evalSection || !monitorView || document.hidden) return false;
+        var tbody = byId("monitor-submissions-tbody");
+        if (!evalSection || !monitorView || !tbody || document.hidden) return false;
         return (
             currentTopView === "evaluations" &&
             currentEvalSubtab === "monitor" &&
@@ -2697,14 +2723,7 @@
         switchTopView(view);
         var rawSubview = params.get("subview") || (initEl && initEl.getAttribute("data-active-subview")) || "monitor";
         switchEvalSubtab(normalizeEvalSubtab(rawSubview), { skipHistoryPush: true });
-        activeSummaryFilter = null;
-        setSummaryBadgeVisual(null);
-        var content = byId("home-inline-summary-content");
-        if (content) {
-            content.querySelectorAll("[data-summary-filter]").forEach(function (block) {
-                block.classList.toggle("hidden", block.getAttribute("data-summary-filter") !== "none");
-            });
-        }
+        applySummaryFilter(null);
         try { updateStatsByExam(); } catch (err) { console.error(err); }
         try { initCreatorSelectors(); } catch (err) { console.error(err); }
         try { initCalendarInteractions(); } catch (err) { console.error(err); }

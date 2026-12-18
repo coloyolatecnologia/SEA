@@ -14,7 +14,6 @@
             {% if exam.state == "draft" %}
                 <span class="loyola-draft-pill bg-neutral-100 text-neutral-800 border border-neutral-300 px-2.5 py-0.5 rounded-full font-bold text-[10px]">Borrador</span>
             {% elif exam.state == "closed" or exam.is_time_expired %}
-                <span class="bg-neutral-200 text-neutral-800 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">Cerrada</span>
             {% elif exam.is_active %}
                 <span class="bg-loyola text-white px-2.5 py-0.5 rounded-full font-bold text-[10px] whitespace-nowrap">En Curso</span>
             {% elif exam.start_window > now %}
@@ -83,17 +82,14 @@
                         </span>
                     </div>
                 {% elif exam.state == "closed" or exam.is_time_expired %}
-                    <span data-published-edit-lock class="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-lg bg-neutral-100 border border-neutral-200 text-neutral-700">
-                        <i class="fa-solid fa-circle-check text-[10px] text-neutral-500" aria-hidden="true"></i> Cerrada
-                    </span>
                 {% else %}
                     <span data-published-edit-lock class="loyola-success-pill inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-lg bg-[#14532d] border border-[#0f3f22] text-white">
                         <i class="fa-solid fa-circle-check text-[10px] text-emerald-300" aria-hidden="true"></i> Publicada
                     </span>
                 {% endif %}
             {% endif %}
-            <a href="{{ stats_url }}" class="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 transition-colors">
-                <i class="fa-solid fa-chart-simple text-[11px] text-neutral-500" aria-hidden="true"></i> Estadísticas
+            <a href="{{ stats_url }}" class="eval-stats-toolbar-btn inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg transition-colors">
+                <i class="fa-solid fa-chart-simple text-[11px]" aria-hidden="true"></i> Estadísticas
             </a>
             {% if exam.can_launch_test_mode and question_count %}
                 <form method="post" action="{% url 'assessments:exam_test_start' exam.pk %}" class="inline-flex">
@@ -152,7 +148,7 @@
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span> Disponible
                             </span>
                         {% elif exam.state == "closed" or exam.state == "deployed" and exam.is_time_expired %}
-                            <span class="loyola-institutional-pill inline-flex items-center gap-1 rounded-full bg-loyola text-white px-2 py-0.5 text-[10px] font-bold" data-student-link-status="closed">
+                            <span data-published-edit-lock class="loyola-institutional-pill inline-flex items-center gap-1 rounded-full bg-loyola text-white px-2 py-0.5 text-[10px] font-bold" data-student-link-status="closed">
                                 <span class="w-1.5 h-1.5 rounded-full bg-red-300"></span> Cerrada
                             </span>
                         {% elif exam.state == "deployed" %}
@@ -173,117 +169,78 @@
         </div>
     </div>
 
-    {# Symmetrical 4-KPI summary strip + balanced 3-tab navigation bar #}
-    <div class="space-y-3">
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Nómina</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="roster">{{ roster_count }}</p></div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">En curso</p><p class="loyola-deep-red-text text-2xl font-black mt-1" data-monitor-count="in_progress">{{ in_progress_count }}</p></div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Por calificar</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="submitted">{{ submitted_count }}</p></div>
-            <div class="bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-center"><p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Calificados</p><p class="text-2xl font-black text-neutral-900 mt-1" data-monitor-count="graded">{{ graded_count }}</p></div>
-        </div>
-
-        <div class="bg-white border border-neutral-200 rounded-xl p-2" data-exam-detail-tabs="true">
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="tablist" aria-label="Secciones de la evaluación">
-                <button type="button" role="tab" data-eval-tab="monitor" class="text-xs font-bold px-4 py-2.5 rounded-lg bg-charcoal text-white flex items-center justify-center gap-2 transition-colors">
-                    <i class="fa-solid fa-wave-square text-[11px]" aria-hidden="true"></i> Monitoreo
-                </button>
-                <button type="button" role="tab" data-eval-tab="content" class="text-xs font-bold px-4 py-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 flex items-center justify-center gap-2 transition-colors">
-                    <i class="fa-regular fa-eye text-[11px]" aria-hidden="true"></i> Contenido
-                </button>
-                <button type="button" role="tab" data-eval-tab="roster" class="text-xs font-bold px-4 py-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 flex items-center justify-center gap-2 transition-colors">
-                    <i class="fa-solid fa-users text-[11px]" aria-hidden="true"></i> Nómina
-                </button>
-            </div>
+    {# 2-tab navigation bar (Monitoreo merges Nómina; Contenido is read-only) #}
+    <div class="bg-white border border-neutral-200 rounded-xl p-2" data-exam-detail-tabs="true">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" role="tablist" aria-label="Secciones de la evaluación">
+            <button type="button" role="tab" data-eval-tab="monitor" class="text-xs font-bold px-4 py-2.5 rounded-lg bg-charcoal text-white flex items-center justify-center gap-2 transition-colors">
+                <i class="fa-solid fa-wave-square text-[11px]" aria-hidden="true"></i> Monitoreo
+            </button>
+            <button type="button" role="tab" data-eval-tab="content" class="text-xs font-bold px-4 py-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 flex items-center justify-center gap-2 transition-colors">
+                <i class="fa-regular fa-eye text-[11px]" aria-hidden="true"></i> Contenido
+            </button>
         </div>
     </div>
 
-    {# Unified Monitoreo view (single deduplicated student list combining active + submitted + graded) #}
+    {# Merged Monitoreo & Estudiantes view #}
     <div id="eval-subview-monitor" data-eval-panel="monitor" class="space-y-4" data-monitor-url="{{ monitor_url }}">
-        <div class="bg-white border border-neutral-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2 text-neutral-700 font-semibold">
-                <span class="loyola-en-curso-dot w-2 h-2 rounded-full animate-pulse" aria-hidden="true"></span>
-                <span>Monitoreo en vivo</span>
-                <span class="text-neutral-400">·</span>
-                <span class="text-[11px] text-neutral-500">Actualización automática cada 30 s</span>
-            </div>
-            <div class="flex items-center gap-2 text-[11px] text-neutral-500">
-                <span>Actualizado:</span>
-                <strong class="text-neutral-800 font-bold tabular-nums" data-monitor-updated>--</strong>
-            </div>
-        </div>
-
-        <div class="bg-white border border-neutral-200 rounded-2xl overflow-hidden" data-unified-monitor-table="true">
-            <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h3 class="text-sm font-black text-neutral-900">Actividad y entregas</h3>
-                    <p class="text-[11px] text-neutral-500">Progreso en vivo, entregas y calificaciones por estudiante.</p>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                    <span class="loyola-en-curso-pill text-[10px] font-bold px-2.5 py-1 rounded-full whitespace-nowrap" data-en-curso-pill="true"><span data-monitor-count="in_progress">{{ in_progress_count }}</span> en curso</span>
-                    <span class="text-[10px] font-bold bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-1 rounded-full whitespace-nowrap"><span data-monitor-count="total">{{ submission_count }}</span> estudiantes</span>
+        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4" data-merged-monitor-roster="true">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 pb-3.5">
+                <h3 class="text-sm font-black text-neutral-900">Estudiantes</h3>
+                <div class="flex flex-wrap items-center gap-2">
+                    {% if exam_section_list|length > 1 %}
+                        <div class="inline-flex items-center gap-1 bg-neutral-100 border border-neutral-200 rounded-lg p-1" data-roster-section-filter role="group" aria-label="Filtrar nómina por sección">
+                            <button type="button" data-roster-sec-btn="ALL" class="text-[10px] font-bold px-2.5 py-1 rounded-md bg-charcoal text-white">Todas ({{ exam_sections_display }})</button>
+                            {% for sec in exam_section_list %}
+                                <button type="button" data-roster-sec-btn="{{ sec }}" class="text-[10px] font-bold px-2.5 py-1 rounded-md text-neutral-700 hover:bg-white">Sec. {{ sec }}</button>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                    {% if roster_card_rows %}
+                        <input type="search" data-roster-search placeholder="Buscar estudiante o cédula..." aria-label="Buscar estudiante" class="text-xs border border-neutral-300 rounded-lg px-3 py-1.5 bg-white w-56">
+                    {% endif %}
                 </div>
             </div>
-            <div class="loyola-roster-scroll overflow-x-auto">
-                <table class="w-full text-left text-xs">
-                    <thead class="sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-500">
-                        <tr>
-                            <th class="px-4 py-2.5 font-bold">Estudiante</th>
-                            <th class="px-3 py-2.5 font-bold">Estado</th>
-                            <th class="px-3 py-2.5 font-bold">Progreso / Horario</th>
-                            <th class="px-3 py-2.5 font-bold">Nota</th>
-                            <th class="px-4 py-2.5 font-bold text-right">Acción</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-neutral-100" data-monitor-history-body>
-                        {% for submission in submissions %}
-                            <tr class="hover:bg-neutral-50/70" data-monitor-history-row="sub-{{ submission.pk }}" data-student-id="{{ submission.student_id }}">
-                                <td class="px-4 py-2.5">
-                                    <strong class="text-neutral-900 block">{{ submission.student.full_name }}</strong>
-                                    <span class="block text-[10px] text-neutral-500">{{ submission.student.id_number_display }} · {{ submission.student.grade }}-{{ submission.student.section }}</span>
-                                </td>
-                                <td class="px-3 py-2.5 whitespace-nowrap">
-                                    {% if submission.status == "in_progress" %}
-                                        <span class="loyola-en-curso-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold text-[10px]">
-                                            <span class="loyola-en-curso-dot w-1.5 h-1.5 rounded-full" aria-hidden="true"></span> En curso
+            {% if roster_card_rows %}
+                <div class="loyola-roster-scroll pr-2" data-roster-scroll-container>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3" data-roster-cards-grid>
+                        {% for item in roster_card_rows %}
+                            <div data-roster-card data-student-id="{{ item.student.pk }}" data-roster-section="{{ item.student.section|default:'' }}" data-missing-id="{% if item.missing_id %}true{% else %}false{% endif %}" data-entry-used="{% if item.entry and item.entry.is_used %}true{% else %}false{% endif %}" data-search="{{ item.student.full_name|lower }} {{ item.student.id_number|default:'' }} {{ item.student.id_number_display|lower }}" class="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 hover:bg-white transition-colors px-3.5 py-3">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <span class="text-[10px] font-black text-neutral-400 tabular-nums shrink-0">#{{ item.index_str }}</span>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-bold text-neutral-900 truncate">{{ item.student.full_name }}</p>
+                                        <p class="text-[10px] text-neutral-500 truncate">{{ item.student.id_number_display }} · {{ item.student.grade }} - Sec. {{ item.student.section }}</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0" data-roster-status-box>
+                                    {% if item.submission and item.submission.status == "graded" %}
+                                        <span class="loyola-success-pill rounded-full bg-[#14532d] text-white border border-[#0f3f22] px-2.5 py-0.5 text-[10px] font-bold tabular-nums">{{ item.submission.final_score_es|default:item.submission.final_score }} / {{ item.submission.max_score_es|default:effective_max_points_es|default:"20,00" }}</span>
+                                        <a href="{{ item.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Revisar</a>
+                                    {% elif item.submission and item.submission.status == "submitted" %}
+                                        <span class="rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold tabular-nums">Entregado{% if item.submission.final_score is not None %} · {{ item.submission.final_score_es|default:item.submission.final_score }} pts{% endif %}</span>
+                                        <a href="{{ item.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Calificar</a>
+                                    {% elif item.submission and item.submission.status == "in_progress" %}
+                                        <span class="loyola-en-curso-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold">
+                                            <span class="loyola-en-curso-dot w-1.5 h-1.5 rounded-full" aria-hidden="true"></span>
+                                            <span>En curso</span>
+                                            {% if question_count %}<span class="opacity-85 tabular-nums">· {{ item.submission.answered_count|default:0 }}/{{ question_count }}</span>{% endif %}
                                         </span>
-                                    {% elif submission.status == "graded" %}
-                                        <span class="loyola-success-pill inline-flex items-center bg-[#14532d] text-white border border-[#0f3f22] px-2.5 py-0.5 rounded-full font-bold text-[10px]">{{ submission.get_status_display }}</span>
+                                    {% elif item.missing_id %}
+                                        <span class="rounded-full bg-neutral-100 text-neutral-600 border border-neutral-300 px-2.5 py-0.5 text-[10px] font-bold">Sin cédula</span>
+                                    {% elif item.entry and item.entry.is_used %}
+                                        <span class="rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold">Entregado</span>
                                     {% else %}
-                                        <span class="bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-0.5 rounded-full font-semibold text-[10px]">{{ submission.get_status_display }}</span>
+                                        <span class="loyola-status-pill loyola-status-pill-pending rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold">Pendiente</span>
                                     {% endif %}
-                                    {% if submission.is_late %}<span class="loyola-deep-red-text block mt-1 text-[10px] font-bold">Tardío</span>{% endif %}
-                                </td>
-                                <td class="px-3 py-2.5 text-neutral-600 whitespace-nowrap">
-                                    {% if submission.status == "in_progress" %}
-                                        <span class="font-bold text-neutral-800 tabular-nums" data-monitor-progress>{{ submission.answered_count|default:0 }} / {{ question_count }}</span>
-                                        <span class="block text-[10px] text-neutral-500 mt-0.5">Tiempo: <strong class="font-semibold text-neutral-700 tabular-nums" data-monitor-elapsed data-started-at="{{ submission.started_at|date:'c' }}">--</strong> · Inicio {{ submission.started_at|date:"d/m H:i" }}</span>
-                                    {% else %}
-                                        <span class="text-neutral-700">Inicio {{ submission.started_at|date:"d/m H:i" }}</span>
-                                        <span class="block text-[10px] text-neutral-500 mt-0.5">Entrega {% if submission.submitted_at %}{{ submission.submitted_at|date:"d/m H:i" }}{% else %}—{% endif %}</span>
-                                    {% endif %}
-                                </td>
-                                <td class="px-3 py-2.5 font-bold text-neutral-800 whitespace-nowrap tabular-nums">
-                                    {% if submission.final_score is not None %}
-                                        {{ submission.final_score_es|default:submission.final_score }} / {{ submission.max_score_es|default:effective_max_points_es|default:"20,00" }}
-                                    {% elif submission.status == "in_progress" %}
-                                        <span class="text-neutral-400 font-semibold">En curso</span>
-                                    {% else %}
-                                        <span class="loyola-status-pill loyola-status-pill-pending inline-flex items-center rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold">Pendiente</span>
-                                    {% endif %}
-                                </td>
-                                <td class="px-4 py-2.5 text-right whitespace-nowrap">
-                                    {% if submission.status == "in_progress" %}
-                                        <span class="text-neutral-400">En curso</span>
-                                    {% else %}
-                                        <a class="text-loyola font-bold underline" href="{% url 'assessments:submission_grade' exam.pk submission.pk %}?single=1">{% if submission.status == "graded" %}Revisar nota{% else %}Calificar{% endif %}</a>
-                                    {% endif %}
-                                </td>
-                            </tr>
+                                </div>
+                            </div>
                         {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <div class="px-5 py-8 text-center text-neutral-500 text-xs {% if submissions %}hidden{% endif %}" data-monitor-history-empty>Ningún estudiante ha iniciado esta evaluación todavía.</div>
+                    </div>
+                    <p data-roster-search-empty class="hidden py-6 text-center text-xs text-neutral-500">Ningún estudiante coincide con la búsqueda.</p>
+                </div>
+            {% else %}
+                <p class="py-6 text-center text-xs text-neutral-500">No hay estudiantes asignados.</p>
+            {% endif %}
         </div>
 
         {% if test_submissions %}
@@ -357,18 +314,13 @@
 
     {# Strictly Read-Only Contenido Inspection View (no inline question/section/media editing forms) #}
     <div id="eval-subview-content" data-eval-panel="content" data-readonly-preview="true" class="hidden space-y-5">
-        <div data-content-readonly-banner class="bg-neutral-100 border border-neutral-300 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-800">
-            <div class="flex items-center gap-3 font-semibold">
-                {% if exam.state != "draft" %}
-                    <i class="fa-regular fa-eye text-loyola shrink-0" aria-hidden="true"></i>
-                    <span>Vista de consulta de la evaluación publicada (solo lectura).</span>
-                {% else %}
-                    <i class="fa-regular fa-eye text-loyola shrink-0" aria-hidden="true"></i>
-                    <span>Vista de solo lectura para consultar preguntas, respuestas esperadas y recursos.</span>
-                {% endif %}
-            </div>
-            <span class="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider bg-white border border-neutral-300 text-neutral-700 px-2.5 py-1 rounded-full shrink-0">
-                <i class="fa-regular fa-eye text-[10px] text-loyola" aria-hidden="true"></i> Solo lectura · {{ question_count }} preguntas · {{ total_points_es|default:"0,00" }} pts · Escala {{ effective_max_points_es|default:"20,00" }}
+        <div data-content-readonly-banner class="bg-neutral-100 border border-neutral-200 rounded-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-800">
+            <span class="inline-flex items-center gap-2 font-bold text-neutral-800">
+                <i class="fa-regular fa-eye text-loyola shrink-0" aria-hidden="true"></i>
+                <span>Solo lectura</span>
+            </span>
+            <span class="text-[11px] font-bold text-neutral-600 tabular-nums">
+                {{ question_count }} preguntas · {{ total_points_es|default:"0,00" }} pts · Escala {{ effective_max_points_es|default:"20,00" }}
             </span>
         </div>
 
@@ -536,71 +488,9 @@
             </div>
         {% endif %}
     </div>
-
-    <div id="eval-subview-roster" data-eval-panel="roster" class="hidden space-y-4">
-        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 pb-3.5">
-                <div>
-                    <h3 class="text-sm font-black text-neutral-900">Nómina de estudiantes</h3>
-                    <p class="text-[11px] text-neutral-500">{{ roster_count }} estudiantes asignados ({{ exam.grade|default:"General" }} - {{ exam_sections_label|default:"Sección —" }}).</p>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    {% if exam_section_list|length > 1 %}
-                        <div class="inline-flex items-center gap-1 bg-neutral-100 border border-neutral-200 rounded-lg p-1" data-roster-section-filter role="group" aria-label="Filtrar nómina por sección">
-                            <button type="button" data-roster-sec-btn="ALL" class="text-[10px] font-bold px-2.5 py-1 rounded-md bg-charcoal text-white">Todas ({{ exam_sections_display }})</button>
-                            {% for sec in exam_section_list %}
-                                <button type="button" data-roster-sec-btn="{{ sec }}" class="text-[10px] font-bold px-2.5 py-1 rounded-md text-neutral-700 hover:bg-white">Sec. {{ sec }}</button>
-                            {% endfor %}
-                        </div>
-                    {% endif %}
-                    {% if roster_card_rows %}
-                        <input type="search" data-roster-search placeholder="Buscar estudiante o cédula..." aria-label="Buscar estudiante en la nómina" class="text-xs border border-neutral-300 rounded-lg px-3 py-1.5 bg-white w-56">
-                    {% endif %}
-                    <span data-roster-count-badge data-total="{{ roster_count }}" class="text-[10px] font-bold bg-neutral-100 text-neutral-700 border border-neutral-200 px-2.5 py-1 rounded-full">{{ roster_count }} estudiantes</span>
-                </div>
-            </div>
-            {% if roster_card_rows %}
-                <div class="loyola-roster-scroll pr-2" data-roster-scroll-container>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3" data-roster-cards-grid>
-                        {% for item in roster_card_rows %}
-                            <div data-roster-card data-roster-section="{{ item.student.section|default:'' }}" data-search="{{ item.student.full_name|lower }} {{ item.student.id_number|default:'' }} {{ item.student.id_number_display|lower }}" class="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 hover:bg-white transition-colors px-3.5 py-3">
-                                <div class="flex items-center gap-2.5 min-w-0">
-                                    <span class="text-[10px] font-black text-neutral-400 tabular-nums shrink-0">#{{ item.index_str }}</span>
-                                    <div class="min-w-0">
-                                        <p class="text-xs font-bold text-neutral-900 truncate">{{ item.student.full_name }}</p>
-                                        <p class="text-[10px] text-neutral-500 truncate">{{ item.student.id_number_display }} · {{ item.student.grade }} - Sec. {{ item.student.section }}</p>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-2 shrink-0">
-                                    {% if item.submission and item.submission.status == "graded" %}
-                                        <span class="loyola-success-pill rounded-full bg-[#14532d] text-white border border-[#0f3f22] px-2.5 py-0.5 text-[10px] font-bold tabular-nums">{{ item.submission.final_score_es|default:item.submission.final_score }} / {{ item.submission.max_score_es|default:effective_max_points_es|default:"20,00" }}</span>
-                                        <a href="{{ item.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Revisar</a>
-                                    {% elif item.submission and item.submission.status == "submitted" %}
-                                        <span class="rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold tabular-nums">Entregado{% if item.submission.final_score is not None %} · {{ item.submission.final_score_es|default:item.submission.final_score }} pts{% endif %}</span>
-                                        <a href="{{ item.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Calificar</a>
-                                    {% elif item.submission and item.submission.status == "in_progress" %}
-                                        <span class="rounded-full bg-neutral-900 text-white px-2.5 py-0.5 text-[10px] font-bold">En curso</span>
-                                    {% elif item.missing_id %}
-                                        <span class="rounded-full bg-neutral-100 text-neutral-600 border border-neutral-300 px-2.5 py-0.5 text-[10px] font-bold">Sin cédula</span>
-                                    {% elif item.entry and item.entry.is_used %}
-                                        <span class="rounded-full bg-neutral-200 text-neutral-800 px-2.5 py-0.5 text-[10px] font-bold">Entregado</span>
-                                    {% else %}
-                                        <span class="loyola-status-pill loyola-status-pill-pending rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold">Pendiente</span>
-                                    {% endif %}
-                                </div>
-                            </div>
-                        {% endfor %}
-                    </div>
-                    <p data-roster-search-empty class="hidden py-6 text-center text-xs text-neutral-500">Ningún estudiante coincide con la búsqueda.</p>
-                </div>
-            {% else %}
-                <p class="py-6 text-center text-xs text-neutral-500">No hay estudiantes asignados.</p>
-            {% endif %}
-        </div>
-    </div>
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/educator_evaluations.js' %}?v=20261217d" defer></script>
+<script src="{% static 'js/educator_evaluations.js' %}?v=20261218c" defer></script>
 {% endblock %}
