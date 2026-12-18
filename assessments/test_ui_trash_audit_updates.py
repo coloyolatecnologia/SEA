@@ -2452,7 +2452,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
 
         out1 = StringIO()
         call_command("restore_working_exams", "--refresh-windows", stdout=out1)
-        self.assertIn("12 creados, 0 ya presentes, 12 entregas restauradas", out1.getvalue())
+        self.assertIn("13 creados, 0 ya presentes, 12 entregas restauradas", out1.getvalue())
         self.assertTrue(
             Exam.objects.filter(title="Bases de la ITP en Venezuela").exists()
         )
@@ -2546,6 +2546,60 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             )
             self.assertEqual(extra_ex.media.count(), 2)
 
+        sample_exam_5 = Exam.objects.filter(
+            title="Evaluación de Prueba 5. Taller Multimedia Integral (120 min)"
+        ).first()
+        self.assertIsNotNone(sample_exam_5)
+        self.assertEqual(sample_exam_5.state, ExamState.DEPLOYED)
+        self.assertTrue(sample_exam_5.is_active)
+        self.assertEqual(sample_exam_5.duration_minutes, 120)
+        self.assertEqual(sample_exam_5.section, "A,B,C")
+        self.assertEqual(sample_exam_5.max_score, Decimal("20.00"))
+        qs5 = list(sample_exam_5.questions.order_by("order_index"))
+        self.assertEqual(len(qs5), 8)
+        self.assertEqual(
+            [(q.correct_answer_payload or {}).get("ui_type") for q in qs5],
+            expected_ui_types,
+        )
+        self.assertEqual(
+            sum((q.max_points for q in qs5), Decimal("0.00")),
+            Decimal("20.00"),
+        )
+        media5 = list(sample_exam_5.media.order_by("order_index"))
+        self.assertEqual(len(media5), 6)
+        self.assertEqual(
+            {m.media_type for m in media5},
+            {"audio", "video", "document", "image"},
+        )
+        self.assertTrue(any(m.render_mode == "audio" for m in media5))
+        self.assertTrue(any(m.render_mode == "image" for m in media5))
+        self.assertTrue(any(m.is_pdf and m.render_mode == "iframe" for m in media5))
+        self.assertTrue(any(m.media_type == "video" and m.render_mode == "iframe" for m in media5))
+        self.assertTrue(any(m.render_mode == "link" for m in media5))
+
+        # Verify Vercel read-only filesystem fallback serves bundled audio/PNG/PDF/JPEG via /media/
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as empty_media_dir:
+            with self.settings(MEDIA_ROOT=empty_media_dir):
+                wav_resp = self.client.get(
+                    "/media/exam-media/samples/audio-guia-itp.wav",
+                    HTTP_RANGE="bytes=0-1023",
+                )
+                self.assertEqual(wav_resp.status_code, 206)
+                self.assertEqual(wav_resp["Content-Type"], "audio/wav")
+                png_resp = self.client.get("/media/exam-media/samples/diagrama-ciclo-itp.png")
+                self.assertEqual(png_resp.status_code, 200)
+                self.assertEqual(png_resp["Content-Type"], "image/png")
+                pdf_resp = self.client.get("/media/exam-media/samples/guia-taller-multimedia-itp.pdf")
+                self.assertEqual(pdf_resp.status_code, 200)
+                self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+                jpg_resp = self.client.get(
+                    "/media/exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg"
+                )
+                self.assertEqual(jpg_resp.status_code, 200)
+                self.assertEqual(jpg_resp["Content-Type"], "image/jpeg")
+
         # End-to-end dry-run test attempt across all 8 question types on Sample Exam 1
         boss_client = self.client_class()
         boss_client.force_login(sample_exam_1.creator)
@@ -2601,13 +2655,13 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         # Second invocation is strictly idempotent (0 duplicates created)
         out2 = StringIO()
         call_command("restore_working_exams", stdout=out2)
-        self.assertIn("0 creados, 12 ya presentes, 0 entregas restauradas", out2.getvalue())
+        self.assertIn("0 creados, 13 ya presentes, 0 entregas restauradas", out2.getvalue())
 
-        # Schema guard detects unapplied 0018 on Vercel/prod startup and runs migrate assessments
+        # Schema guard detects unapplied 0021 on Vercel/prod startup and runs migrate assessments
         with connection.cursor() as cursor:
             cursor.execute(
                 "DELETE FROM django_migrations WHERE app = %s AND name = %s",
-                ["assessments", "0018_exam_fixed_max_score_thresholds"],
+                ["assessments", "0021_seed_120min_multimedia_test_exam"],
             )
         reset_schema_guard_cache()
         with patch("assessments.schema_guard.call_command") as mock_call_cmd:
@@ -2615,11 +2669,11 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             mock_call_cmd.assert_called_once_with(
                 "migrate", "assessments", interactive=False, verbosity=0
             )
-        # Re-record 0018 cleanly for test DB consistency
+        # Re-record 0021 cleanly for test DB consistency
         with connection.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO django_migrations (app, name, applied) VALUES (%s, %s, %s)",
-                ["assessments", "0018_exam_fixed_max_score_thresholds", timezone.now()],
+                ["assessments", "0021_seed_120min_multimedia_test_exam", timezone.now()],
             )
 
     def test_creator_config_cleanup_selectors_and_leave_reload_sin_nombre_guard(self):

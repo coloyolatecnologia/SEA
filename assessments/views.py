@@ -3721,6 +3721,16 @@ def serve_media_file(request, path):
         full_path = Path(safe_join(str(settings.MEDIA_ROOT), rel_path))
     except (SuspiciousFileOperation, ValueError):
         raise Http404("Ruta de archivo no válida.")
+    if not full_path.is_file() and rel_path.startswith("exam-media/"):
+        bundled_dir = Path(settings.BASE_DIR) / "assessments" / "fixtures" / "sample_assets"
+        candidate_name = Path(rel_path).name
+        if candidate_name and "/" not in candidate_name and "\\" not in candidate_name:
+            try:
+                bundled_candidate = Path(safe_join(str(bundled_dir), candidate_name))
+                if bundled_candidate.is_file():
+                    full_path = bundled_candidate
+            except (SuspiciousFileOperation, ValueError):
+                pass
     if not full_path.is_file():
         raise Http404("Archivo multimedia no encontrado.")
 

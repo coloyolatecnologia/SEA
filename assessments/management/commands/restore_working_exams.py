@@ -196,10 +196,19 @@ class Command(BaseCommand):
             )
             deployed_at = _parse_dt(exam_spec.get("deployed_at"))
 
-            if refresh_windows and state == ExamState.DEPLOYED and not is_locked:
-                start_window = now - timedelta(minutes=5)
-                end_window = now + timedelta(minutes=max(duration_minutes, 120))
-                deployed_at = now - timedelta(minutes=5)
+            if (
+                (refresh_windows or exam_spec.get("live_on_seed"))
+                and state == ExamState.DEPLOYED
+                and not is_locked
+            ):
+                if exam_spec.get("live_on_seed") and not refresh_windows:
+                    start_window = now
+                    end_window = now + timedelta(minutes=duration_minutes)
+                    deployed_at = now
+                else:
+                    start_window = now - timedelta(minutes=5)
+                    end_window = now + timedelta(minutes=max(duration_minutes, 120))
+                    deployed_at = now - timedelta(minutes=5)
 
             exam = Exam.objects.create(
                 creator=creator,

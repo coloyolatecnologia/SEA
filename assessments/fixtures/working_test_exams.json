@@ -4177,6 +4177,286 @@
         }
       ],
       "submissions": []
+    },
+    {
+      "creator_email": "germandamas@gmail.com",
+      "title": "Evaluación de Prueba 5. Taller Multimedia Integral (120 min)",
+      "subject": "ITP",
+      "grade": "4to Año",
+      "section": "A,B,C",
+      "state": "deployed",
+      "is_manually_locked": false,
+      "live_on_seed": true,
+      "allow_late_submissions": false,
+      "duration_minutes": 120,
+      "max_score": "20.00",
+      "start_window": null,
+      "end_window": null,
+      "deployed_at": null,
+      "sections": [
+        {
+          "title": "1. Análisis Audiovisual y Fundamentos de ITP",
+          "description": "Escucha el audio de referencia y revisa el video embebido antes de responder las preguntas de selección simple, selección múltiple y verdadero o falso.",
+          "order_index": 1
+        },
+        {
+          "title": "2. Lectura Técnica y Documentación PDF",
+          "description": "Consulta la guía en PDF y el recurso documental adjunto para responder las preguntas de respuesta corta y rellenar espacios.",
+          "order_index": 2
+        },
+        {
+          "title": "3. Flujo de Trabajo y Diagrama Visual",
+          "description": "Observa el diagrama del ciclo productivo (PNG) para completar las actividades de arrastrar y soltar y emparejamiento.",
+          "order_index": 3
+        },
+        {
+          "title": "4. Estudio de Caso con Imagen de Campo",
+          "description": "Analiza la fotografía de referencia (JPEG) y redacta tu propuesta argumentada de desarrollo.",
+          "order_index": 4
+        }
+      ],
+      "questions": [
+        {
+          "section_order": 1,
+          "order_index": 1,
+          "question_type": "multiple_choice",
+          "prompt_content": "Con base en los recursos audiovisuales de la sección, ¿cuál es el propósito principal de validar un prototipo antes de pasar a la producción final?",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "A",
+            "options": [
+              {
+                "key": "A",
+                "text": "Detectar fallas de diseño a bajo costo y confirmar que responde a la necesidad real del usuario"
+              },
+              {
+                "key": "B",
+                "text": "Evitar documentar los pasos técnicos del proyecto productivo"
+              },
+              {
+                "key": "C",
+                "text": "Reemplazar el diagnóstico inicial por suposiciones sin pruebas"
+              },
+              {
+                "key": "D",
+                "text": "Aumentar el presupuesto sin medir la utilidad de la solución"
+              }
+            ],
+            "ui_type": "simple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 2,
+          "question_type": "multiple_choice",
+          "prompt_content": "Selecciona las tres buenas prácticas multimedia que fortalecen la presentación técnica de un proyecto de ITP:",
+          "max_points": "2.50",
+          "correct_answer_payload": {
+            "answer": "A",
+            "correct_keys": [
+              "A",
+              "B",
+              "D"
+            ],
+            "options": [
+              {
+                "key": "A",
+                "text": "Incluir diagramas visuales claros para explicar la arquitectura del sistema"
+              },
+              {
+                "key": "B",
+                "text": "Adjuntar demostraciones en audio o video breves y enfocadas en el funcionamiento"
+              },
+              {
+                "key": "C",
+                "text": "Omitir toda fuente o ficha técnica para reducir el contenido"
+              },
+              {
+                "key": "D",
+                "text": "Entregar una guía PDF con especificaciones, cronograma y criterios de prueba"
+              }
+            ],
+            "ui_type": "multiple"
+          }
+        },
+        {
+          "section_order": 1,
+          "order_index": 3,
+          "question_type": "true_false",
+          "prompt_content": "Integrar distintos formatos multimedia (audio, video, imagen y PDF) facilita la comprensión de instrucciones técnicas y evidencia los avances de un proyecto escolar.",
+          "max_points": "1.50",
+          "correct_answer_payload": {
+            "answer": "true",
+            "ui_type": "truefalse"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 4,
+          "question_type": "short_answer",
+          "prompt_content": "Según la guía técnica en PDF adjunta, menciona dos indicadores que permiten evaluar la sostenibilidad y calidad de una solución tecnológica escolar.",
+          "max_points": "2.50",
+          "correct_answer_payload": {
+            "answer": "Eficiencia energética, reutilización de materiales, seguridad operativa o registro de evidencias en bitácora técnica.",
+            "ui_type": "short"
+          }
+        },
+        {
+          "section_order": 2,
+          "order_index": 5,
+          "question_type": "short_answer",
+          "prompt_content": "De acuerdo con el documento de apoyo, la versión funcional preliminar creada para validar hipótesis antes de la entrega definitiva se denomina ____.",
+          "max_points": "2.00",
+          "correct_answer_payload": {
+            "answer": "prototipo",
+            "options": [
+              {
+                "text": "prototipo",
+                "correct": true
+              },
+              {
+                "text": "inventario",
+                "correct": false
+              },
+              {
+                "text": "recibo",
+                "correct": false
+              },
+              {
+                "text": "anuncio",
+                "correct": false
+              }
+            ],
+            "ui_type": "fill"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 6,
+          "question_type": "essay",
+          "prompt_content": "Observando el diagrama del ciclo productivo (PNG), arrastra cada fase del proyecto hacia su descripción correspondiente.",
+          "max_points": "2.50",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Diagnóstico",
+                "right": "Identificar necesidades reales del entorno escolar o comunitario"
+              },
+              {
+                "left": "Diseño",
+                "right": "Planificar arquitectura, materiales accesibles, cronograma y presupuesto"
+              },
+              {
+                "left": "Prototipado",
+                "right": "Construir una versión funcional inicial para validar hipótesis"
+              },
+              {
+                "left": "Pruebas y mejora",
+                "right": "Medir resultados, corregir fallas y documentar aprendizajes"
+              }
+            ],
+            "answer": "",
+            "ui_type": "dragdrop"
+          }
+        },
+        {
+          "section_order": 3,
+          "order_index": 7,
+          "question_type": "essay",
+          "prompt_content": "Empareja cada tipo de recurso multimedia trabajado en esta evaluación con su función pedagógica o técnica principal.",
+          "max_points": "2.50",
+          "correct_answer_payload": {
+            "pairs": [
+              {
+                "left": "Imagen o diagrama (PNG / JPEG)",
+                "right": "Visualizar esquemas técnicos, evidencias fotográficas y flujos"
+              },
+              {
+                "left": "Audio instructivo (WAV)",
+                "right": "Reforzar explicaciones orales y guías de escucha activa"
+              },
+              {
+                "left": "Video demostrativo",
+                "right": "Mostrar procedimientos en movimiento paso a paso"
+              },
+              {
+                "left": "Documento PDF",
+                "right": "Concentrar especificaciones, guías de estudio y rúbricas"
+              }
+            ],
+            "answer": "",
+            "ui_type": "matching"
+          }
+        },
+        {
+          "section_order": 4,
+          "order_index": 8,
+          "question_type": "essay",
+          "prompt_content": "A partir de la imagen de referencia adjunta y de los recursos multimedia de toda la evaluación, redacta una propuesta completa de taller tecnológico productivo para 4to Año (objetivo, materiales, recursos audiovisuales de documentación y plan de validación en 120 minutos).",
+          "max_points": "4.50",
+          "correct_answer_payload": {
+            "answer": "Rúbrica: objetivo claro y viable, lista coherente de materiales y evidencias multimedia, y plan estructurado de pruebas y mejora.",
+            "ui_type": "essay"
+          }
+        }
+      ],
+      "media": [
+        {
+          "media_type": "audio",
+          "title": "Audio guía de introducción al taller (WAV)",
+          "url": "",
+          "file_name": "exam-media/samples/audio-guia-itp.wav",
+          "order_index": 1,
+          "section_order": 1,
+          "question_order": null
+        },
+        {
+          "media_type": "video",
+          "title": "Video demostrativo embebido (YouTube)",
+          "url": "https://www.youtube.com/watch?v=M7lc1UVf-VE",
+          "file_name": "",
+          "order_index": 2,
+          "section_order": 1,
+          "question_order": null
+        },
+        {
+          "media_type": "document",
+          "title": "Guía de estudio del Taller Multimedia ITP (PDF)",
+          "url": "",
+          "file_name": "exam-media/samples/guia-taller-multimedia-itp.pdf",
+          "order_index": 3,
+          "section_order": 2,
+          "question_order": null
+        },
+        {
+          "media_type": "document",
+          "title": "Referencia complementaria — Educación Digital (UNESCO)",
+          "url": "https://www.unesco.org/es/digital-education",
+          "file_name": "",
+          "order_index": 4,
+          "section_order": 2,
+          "question_order": null
+        },
+        {
+          "media_type": "image",
+          "title": "Diagrama del ciclo de innovación productiva (PNG)",
+          "url": "",
+          "file_name": "exam-media/samples/diagrama-ciclo-itp.png",
+          "order_index": 5,
+          "section_order": 3,
+          "question_order": null
+        },
+        {
+          "media_type": "image",
+          "title": "Fotografía de referencia del estudio de caso (JPEG)",
+          "url": "",
+          "file_name": "exam-media/2026/12/whatsapp-image-2026-12-04-at-102105-am-e19f7720.jpeg",
+          "order_index": 6,
+          "section_order": 4,
+          "question_order": null
+        }
+      ],
+      "submissions": []
     }
   ]
 }

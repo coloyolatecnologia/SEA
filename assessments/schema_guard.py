@@ -120,6 +120,7 @@ def ensure_runtime_schema(*, force=False):
                         "0018_exam_fixed_max_score_thresholds",
                         "0019_exam_draft_token",
                         "0020_seed_two_new_test_exams",
+                        "0021_seed_120min_multimedia_test_exam",
                     ):
                         cursor.execute(
                             "SELECT 1 FROM django_migrations "
