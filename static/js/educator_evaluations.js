@@ -756,12 +756,24 @@
 
     const rosterSearch = document.querySelector("[data-roster-search]");
     const rosterSecButtons = Array.from(document.querySelectorAll("[data-roster-sec-btn]"));
-    if (rosterSearch || rosterSecButtons.length) {
+    const rosterExportBtn = document.querySelector("[data-roster-export-csv]");
+    if (rosterSearch || rosterSecButtons.length || rosterExportBtn) {
         const cards = Array.from(document.querySelectorAll("[data-roster-card]"));
         const emptyMsg = document.querySelector("[data-roster-search-empty]");
         const badge = document.querySelector("[data-roster-count-badge]");
         const total = Number((badge && badge.dataset.total) || cards.length);
         let activeRosterSec = "ALL";
+
+        const syncExportCsvHref = () => {
+            if (!rosterExportBtn) return;
+            const baseUrl = (rosterExportBtn.dataset.baseUrl || rosterExportBtn.getAttribute("href") || "").split("?")[0];
+            if (!baseUrl) return;
+            const nextHref = activeRosterSec && activeRosterSec !== "ALL"
+                ? (baseUrl + "?section=" + encodeURIComponent(activeRosterSec))
+                : baseUrl;
+            rosterExportBtn.setAttribute("href", nextHref);
+            rosterExportBtn.dataset.activeSection = activeRosterSec || "ALL";
+        };
 
         const applyRosterFilters = () => {
             const q = rosterSearch ? (rosterSearch.value || "").trim().toLowerCase() : "";
@@ -781,6 +793,7 @@
                     ? (shown + " / " + total + " estudiantes")
                     : (total + " estudiantes");
             }
+            syncExportCsvHref();
         };
 
         if (rosterSearch) {
@@ -798,5 +811,6 @@
                 applyRosterFilters();
             });
         });
+        syncExportCsvHref();
     }
 })();

@@ -1,4 +1,5 @@
 import calendar
+import csv
 import json
 import logging
 import mimetypes
@@ -4944,25 +4945,31 @@ def _resolve_question_ui_type(question):
     return "short"
 
 
-@role_required(UserRole.EDUCATOR)
-def exam_detail(request, pk):
-    exam = get_object_or_404(
-        Exam.objects.active().select_related("creator"),
-        pk=pk,
-        creator=request.user,
-    )
-    sync_exam_roster(exam)
-    closed_count = close_expired_submissions(exam=exam)
-    if closed_count:
-        messages.info(
-            request,
-            f"{closed_count} intento"
-            f"{'s' if closed_count != 1 else ''} vencido"
-            f"{'s' if closed_count != 1 else ''} enviado"
-            f"{'s' if closed_count != 1 else ''} automáticamente.",
-        )
-    questions = list(exam.questions.all())
-    section_choices = _section_choices(exam)
+def _csv_safe_cell(value):
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
+def _roster_row_status_label(row):
+    sub = row.get("submission")
+    entry = row.get("entry")
+    if sub is not None:
+        if sub.status == SubmissionStatus.GRADED:
+            return "Calificado (Tardío)" if sub.is_late else "Calificado"
+        if sub.status == SubmissionStatus.SUBMITTED:
+            return "Entregado (Tardío)" if sub.is_late else "Entregado"
+        if sub.status == SubmissionStatus.IN_PROGRESS:
+            return "En curso"
+    if row.get("missing_id"):
+        return "Sin cédula"
+    if entry is not None and entry.is_used:
+        return "Entregado"
+    return "Pendiente"
+
+
+def _build_exam_roster_snapshot(exam):
     raw_submissions = list(
         exam.submissions.filter(is_test=False)
         .select_related("student")
@@ -4991,10 +4998,223 @@ def exam_detail(request, pk):
             continue
         seen_student_ids.add(stu_key)
         submissions.append(sub)
+
+    effective_max_points = Decimal(
+        str(exam.max_score if exam.max_score is not None else DEFAULT_MAX_SCORE)
+    ).quantize(Decimal("0.01"))
+    effective_max_points_es = format_spanish_score(effective_max_points)
+
     for sub in submissions:
         if sub.status in (SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED):
             sub.exam = exam
             compute_submission_breakdown(sub, backfill=True)
+        sub.final_score_es = (
+            format_spanish_score(sub.final_score)
+            if sub.final_score is not None
+            else None
+        )
+        sub.max_score_es = format_spanish_score(
+            sub.target_max_score
+            if sub.target_max_score is not None
+            else effective_max_points
+        )
+
+    roster_entries = list(
+        exam.roster_entries.select_related("cedula").order_by(
+            "cedula__section", "cedula__last_name", "cedula__first_name"
+        )
+    )
+    submission_by_student_id = {sub.student_id: sub for sub in submissions}
+    rostered_student_pks = {entry.cedula.pk for entry in roster_entries if entry.cedula}
+    roster_card_rows = []
+    for idx, entry in enumerate(roster_entries, start=1):
+        sub = submission_by_student_id.get(entry.cedula.pk)
+        grade_url = (
+            f"{reverse('assessments:submission_grade', args=[exam.pk, sub.pk])}?single=1"
+            if sub is not None and sub.status != SubmissionStatus.IN_PROGRESS
+            else ""
+        )
+        roster_card_rows.append(
+            {
+                "index_str": f"{idx:02d}",
+                "entry": entry,
+                "student": entry.cedula,
+                "submission": sub,
+                "grade_url": grade_url,
+                "missing_id": False,
+            }
+        )
+    exam_section_list = expand_exam_sections(exam.section)
+    if exam.grade and exam_section_list:
+        unlinked_section_students = list(
+            Student.objects.filter(
+                grade=exam.grade.strip(),
+                section__in=exam_section_list,
+                is_archived=False,
+            )
+            .exclude(pk__in=rostered_student_pks)
+            .order_by("section", "last_name", "first_name", "pk")
+        )
+        for stu in unlinked_section_students:
+            idx = len(roster_card_rows) + 1
+            stu_sub = submission_by_student_id.get(stu.pk)
+            stu_grade_url = (
+                f"{reverse('assessments:submission_grade', args=[exam.pk, stu_sub.pk])}?single=1"
+                if stu_sub is not None and stu_sub.status != SubmissionStatus.IN_PROGRESS
+                else ""
+            )
+            roster_card_rows.append(
+                {
+                    "index_str": f"{idx:02d}",
+                    "entry": None,
+                    "student": stu,
+                    "submission": stu_sub,
+                    "grade_url": stu_grade_url,
+                    "missing_id": not bool(stu.id_number),
+                }
+            )
+    included_student_pks = {
+        row["student"].pk for row in roster_card_rows if row.get("student")
+    }
+    for sub in submissions:
+        if sub.student and sub.student.pk not in included_student_pks:
+            idx = len(roster_card_rows) + 1
+            sub_grade_url = (
+                f"{reverse('assessments:submission_grade', args=[exam.pk, sub.pk])}?single=1"
+                if sub.status != SubmissionStatus.IN_PROGRESS
+                else ""
+            )
+            roster_card_rows.append(
+                {
+                    "index_str": f"{idx:02d}",
+                    "entry": None,
+                    "student": sub.student,
+                    "submission": sub,
+                    "grade_url": sub_grade_url,
+                    "missing_id": not bool(sub.student.id_number),
+                }
+            )
+            included_student_pks.add(sub.student.pk)
+
+    return {
+        "submissions": submissions,
+        "effective_max_points": effective_max_points,
+        "effective_max_points_es": effective_max_points_es,
+        "roster_entries": roster_entries,
+        "exam_section_list": exam_section_list,
+        "roster_card_rows": roster_card_rows,
+    }
+
+
+@role_required(UserRole.EDUCATOR)
+@require_GET
+@never_cache
+def exam_export_csv(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.active().select_related("creator"),
+        pk=pk,
+        creator=request.user,
+    )
+    sync_exam_roster(exam)
+    close_expired_submissions(exam=exam)
+    snapshot = _build_exam_roster_snapshot(exam)
+    rows = snapshot["roster_card_rows"]
+    effective_max_points_es = snapshot["effective_max_points_es"]
+
+    raw_section = (request.GET.get("section") or "").strip()
+    selected_section = (
+        ""
+        if (not raw_section or raw_section.upper() == "ALL")
+        else raw_section.upper()
+    )
+    if selected_section:
+        rows = [
+            row
+            for row in rows
+            if ((row["student"].section or "").strip().upper() == selected_section)
+        ]
+
+    title_slug = slugify(exam.title) or f"evaluacion-{exam.pk}"
+    section_slug = f"-sec-{slugify(selected_section)}" if selected_section else ""
+    filename = f"{title_slug}{section_slug}.csv"
+
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Cache-Control"] = "no-store"
+
+    # UTF-8 BOM ensures Excel renders Spanish accents properly.
+    response.write("\ufeff")
+    writer = csv.writer(response)
+    writer.writerow(
+        [
+            "N°",
+            "Estudiante",
+            "Cédula",
+            "Año",
+            "Sección",
+            "Estado",
+            "Nota",
+            "Escala",
+            "Fecha de entrega",
+        ]
+    )
+    for export_idx, row in enumerate(rows, start=1):
+        student = row["student"]
+        sub = row.get("submission")
+        score_text = ""
+        max_score_text = effective_max_points_es
+        submitted_text = ""
+        if sub is not None:
+            if sub.final_score_es is not None:
+                score_text = sub.final_score_es
+            if sub.max_score_es:
+                max_score_text = sub.max_score_es
+            if sub.submitted_at:
+                submitted_text = timezone.localtime(sub.submitted_at).strftime(
+                    "%d/%m/%Y %H:%M"
+                )
+        writer.writerow(
+            [
+                f"{export_idx:02d}",
+                _csv_safe_cell(student.full_name),
+                _csv_safe_cell(student.id_number_display),
+                _csv_safe_cell(student.grade or exam.grade or ""),
+                _csv_safe_cell(student.section or ""),
+                _roster_row_status_label(row),
+                score_text,
+                max_score_text,
+                submitted_text,
+            ]
+        )
+    return response
+
+
+@role_required(UserRole.EDUCATOR)
+def exam_detail(request, pk):
+    exam = get_object_or_404(
+        Exam.objects.active().select_related("creator"),
+        pk=pk,
+        creator=request.user,
+    )
+    sync_exam_roster(exam)
+    closed_count = close_expired_submissions(exam=exam)
+    if closed_count:
+        messages.info(
+            request,
+            f"{closed_count} intento"
+            f"{'s' if closed_count != 1 else ''} vencido"
+            f"{'s' if closed_count != 1 else ''} enviado"
+            f"{'s' if closed_count != 1 else ''} automáticamente.",
+        )
+    questions = list(exam.questions.all())
+    section_choices = _section_choices(exam)
+    roster_snapshot = _build_exam_roster_snapshot(exam)
+    submissions = roster_snapshot["submissions"]
+    effective_max_points = roster_snapshot["effective_max_points"]
+    effective_max_points_es = roster_snapshot["effective_max_points_es"]
+    roster_entries = roster_snapshot["roster_entries"]
+    exam_section_list = roster_snapshot["exam_section_list"]
+    roster_card_rows = roster_snapshot["roster_card_rows"]
     test_submissions = list(
         exam.submissions.filter(is_test=True)
         .select_related("tested_by")
@@ -5083,21 +5303,6 @@ def exam_detail(request, pk):
         or Decimal("0.00")
     )
     total_points_es = format_spanish_score(total_points)
-    effective_max_points = Decimal(
-        str(exam.max_score if exam.max_score is not None else DEFAULT_MAX_SCORE)
-    ).quantize(Decimal("0.01"))
-    effective_max_points_es = format_spanish_score(effective_max_points)
-    for sub in submissions:
-        sub.final_score_es = (
-            format_spanish_score(sub.final_score)
-            if sub.final_score is not None
-            else None
-        )
-        sub.max_score_es = format_spanish_score(
-            sub.target_max_score
-            if sub.target_max_score is not None
-            else effective_max_points
-        )
     for sub in test_submissions:
         sub.final_score_es = (
             format_spanish_score(sub.final_score)
@@ -5204,82 +5409,6 @@ def exam_detail(request, pk):
         for student in Student.objects.filter(is_archived=False).exclude(id_number__isnull=True)
         if student.id_number not in rostered_ids
     ]
-    roster_entries = list(
-        exam.roster_entries.select_related("cedula").order_by(
-            "cedula__section", "cedula__last_name", "cedula__first_name"
-        )
-    )
-    submission_by_student_id = {
-        sub.student_id: sub for sub in submissions
-    }
-    rostered_student_pks = {entry.cedula.pk for entry in roster_entries if entry.cedula}
-    roster_card_rows = []
-    for idx, entry in enumerate(roster_entries, start=1):
-        sub = submission_by_student_id.get(entry.cedula.pk)
-        grade_url = (
-            f"{reverse('assessments:submission_grade', args=[exam.pk, sub.pk])}?single=1"
-            if sub is not None and sub.status != SubmissionStatus.IN_PROGRESS
-            else ""
-        )
-        roster_card_rows.append(
-            {
-                "index_str": f"{idx:02d}",
-                "entry": entry,
-                "student": entry.cedula,
-                "submission": sub,
-                "grade_url": grade_url,
-                "missing_id": False,
-            }
-        )
-    exam_section_list = expand_exam_sections(exam.section)
-    if exam.grade and exam_section_list:
-        unlinked_section_students = list(
-            Student.objects.filter(
-                grade=exam.grade.strip(),
-                section__in=exam_section_list,
-                is_archived=False,
-            )
-            .exclude(pk__in=rostered_student_pks)
-            .order_by("section", "last_name", "first_name", "pk")
-        )
-        for stu in unlinked_section_students:
-            idx = len(roster_card_rows) + 1
-            stu_sub = submission_by_student_id.get(stu.pk)
-            stu_grade_url = (
-                f"{reverse('assessments:submission_grade', args=[exam.pk, stu_sub.pk])}?single=1"
-                if stu_sub is not None and stu_sub.status != SubmissionStatus.IN_PROGRESS
-                else ""
-            )
-            roster_card_rows.append(
-                {
-                    "index_str": f"{idx:02d}",
-                    "entry": None,
-                    "student": stu,
-                    "submission": stu_sub,
-                    "grade_url": stu_grade_url,
-                    "missing_id": not bool(stu.id_number),
-                }
-            )
-    included_student_pks = {row["student"].pk for row in roster_card_rows if row.get("student")}
-    for sub in submissions:
-        if sub.student and sub.student.pk not in included_student_pks:
-            idx = len(roster_card_rows) + 1
-            sub_grade_url = (
-                f"{reverse('assessments:submission_grade', args=[exam.pk, sub.pk])}?single=1"
-                if sub.status != SubmissionStatus.IN_PROGRESS
-                else ""
-            )
-            roster_card_rows.append(
-                {
-                    "index_str": f"{idx:02d}",
-                    "entry": None,
-                    "student": sub.student,
-                    "submission": sub,
-                    "grade_url": sub_grade_url,
-                    "missing_id": not bool(sub.student.id_number),
-                }
-            )
-            included_student_pks.add(sub.student.pk)
 
     exam_sections_display = ", ".join(exam_section_list)
     exam_sections_label = (
@@ -5368,6 +5497,7 @@ def exam_detail(request, pk):
         "roster_entries": roster_entries,
         "roster_card_rows": roster_card_rows,
         "monitor_url": reverse("assessments:exam_monitor_api", args=[exam.pk]),
+        "export_csv_url": reverse("assessments:exam_export_csv", args=[exam.pk]),
         "stats_url": (
             f"{reverse('assessments:educator_stats')}?classic=1&exam={exam.pk}"
         ),

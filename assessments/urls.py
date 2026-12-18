@@ -90,6 +90,11 @@ urlpatterns = [
         name="exam_detail",
     ),
     path(
+        "educator/exams/<int:pk>/export/csv/",
+        views.exam_export_csv,
+        name="exam_export_csv",
+    ),
+    path(
         "educator/exams/<int:pk>/edit/",
         views.exam_edit,
         name="exam_edit",

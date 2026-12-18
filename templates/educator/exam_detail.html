@@ -198,6 +198,10 @@
                     {% if roster_card_rows %}
                         <input type="search" data-roster-search placeholder="Buscar estudiante o cédula..." aria-label="Buscar estudiante" class="text-xs border border-neutral-300 rounded-lg px-3 py-1.5 bg-white w-56">
                     {% endif %}
+                    <a id="exam-export-csv-btn" href="{{ export_csv_url }}" data-roster-export-csv data-base-url="{{ export_csv_url }}" download class="eval-csv-export-btn inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg shadow-2xs transition-colors whitespace-nowrap">
+                        <i class="fa-solid fa-download text-[11px]" aria-hidden="true"></i>
+                        <span>Exportar CSV</span>
+                    </a>
                 </div>
             </div>
             {% if roster_card_rows %}
@@ -314,16 +318,6 @@
 
     {# Strictly Read-Only Contenido Inspection View (no inline question/section/media editing forms) #}
     <div id="eval-subview-content" data-eval-panel="content" data-readonly-preview="true" class="hidden space-y-5">
-        <div data-content-readonly-banner class="bg-neutral-100 border border-neutral-200 rounded-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-800">
-            <span class="inline-flex items-center gap-2 font-bold text-neutral-800">
-                <i class="fa-regular fa-eye text-loyola shrink-0" aria-hidden="true"></i>
-                <span>Solo lectura</span>
-            </span>
-            <span class="text-[11px] font-bold text-neutral-600 tabular-nums">
-                {{ question_count }} preguntas · {{ total_points_es|default:"0,00" }} pts · Escala {{ effective_max_points_es|default:"20,00" }}
-            </span>
-        </div>
-
         {% if general_media %}
             <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-3">
                 <div class="border-b border-neutral-100 pb-2.5">
@@ -492,5 +486,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/educator_evaluations.js' %}?v=20261218c" defer></script>
+<script src="{% static 'js/educator_evaluations.js' %}?v=20261218d" defer></script>
 {% endblock %}

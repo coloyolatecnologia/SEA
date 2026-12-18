@@ -5417,6 +5417,8 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn("Sec. C", detail_html)
         self.assertIn("data-roster-search", detail_html)
         self.assertNotIn("Vista de consulta de la evaluación publicada (solo lectura).", detail_html)
+        self.assertNotIn("Solo lectura", detail_html)
+        self.assertNotIn("data-content-readonly-banner", detail_html)
 
         # 3, 4, 5, 6 (1 subject), 7, 12, polish) Dashboard Inicio + Sidebar + Evaluaciones
         dash_resp = self.client.get(reverse("assessments:educator_dashboard"))
@@ -5580,6 +5582,167 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertIn('CREATOR_ASSET_CACHE_VERSION = "20261218c"', builder_js)
         self.assertIn("userEditedPoints", builder_js)
         self.assertIn("focusInitialValue", builder_js)
+
+    def test_exam_detail_csv_export_button_and_section_filtered_download(self):
+        import csv as csv_mod
+        import io
+        from assessments.models import ExamList, Student
+
+        self.client.force_login(self.educator)
+        now = timezone.now()
+
+        stu_a = Student.objects.create(
+            first_name="Ana María",
+            last_name="Pérez",
+            id_number="39811001",
+            grade="3er Año",
+            section="A",
+        )
+        stu_b = Student.objects.create(
+            first_name="Carlos",
+            last_name="Rodríguez",
+            id_number="39811002",
+            grade="3er Año",
+            section="B",
+        )
+        stu_c = Student.objects.create(
+            first_name="Sofía",
+            last_name="Martínez",
+            id_number="39811003",
+            grade="3er Año",
+            section="C",
+        )
+
+        exam = create_exam(
+            creator=self.educator,
+            title="Parcial Física 1",
+            subject="Física",
+            grade="3er Año",
+            section="A, B, C",
+            duration_minutes=45,
+            start_window=now - timedelta(hours=1),
+            end_window=now + timedelta(hours=2),
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.SHORT_ANSWER,
+                    "prompt_content": "¿Unidad de fuerza?",
+                    "max_points": Decimal("20.00"),
+                    "correct_answer_payload": {"answer": "Newton"},
+                }
+            ],
+        )
+        deploy_exam(exam=exam, educator=self.educator)
+        for stu in (stu_a, stu_b, stu_c):
+            ExamList.objects.get_or_create(exam=exam, cedula=stu)
+
+        submitted_ts = now - timedelta(minutes=15)
+        graded_sub = Submission.objects.create(
+            exam=exam,
+            student=stu_a,
+            status=SubmissionStatus.GRADED,
+            submitted_at=submitted_ts,
+            final_score=Decimal("18.50"),
+            raw_earned_points=Decimal("18.50"),
+            raw_max_points=Decimal("20.00"),
+            target_max_score=Decimal("20.00"),
+        )
+        StudentAnswer.objects.create(
+            submission=graded_sub,
+            question=exam.questions.first(),
+            student_response_payload={"answer": "Newton", "awarded_points": "18.50"},
+        )
+        Submission.objects.create(
+            exam=exam,
+            student=stu_b,
+            status=SubmissionStatus.IN_PROGRESS,
+        )
+        # Isolated educator test attempt must NOT appear in student CSV export
+        Submission.objects.create(
+            exam=exam,
+            student=None,
+            is_test=True,
+            tested_by=self.educator,
+            status=SubmissionStatus.GRADED,
+            submitted_at=submitted_ts,
+            final_score=Decimal("20.00"),
+        )
+
+        export_url = reverse("assessments:exam_export_csv", args=[exam.pk])
+
+        # 1) Exam detail renders institutional crimson Exportar CSV button inside Estudiantes toolbar
+        detail_resp = self.client.get(reverse("assessments:exam_detail", args=[exam.pk]))
+        self.assertEqual(detail_resp.status_code, 200)
+        detail_html = detail_resp.content.decode("utf-8")
+        self.assertIn('id="exam-export-csv-btn"', detail_html)
+        self.assertIn("eval-csv-export-btn", detail_html)
+        self.assertIn("Exportar CSV", detail_html)
+        self.assertIn("fa-download", detail_html)
+        self.assertIn(f'href="{export_url}"', detail_html)
+        self.assertIn(f'data-base-url="{export_url}"', detail_html)
+        self.assertIn("data-roster-export-csv", detail_html)
+        self.assertNotIn("Solo lectura", detail_html)
+        self.assertNotIn("data-content-readonly-banner", detail_html)
+
+        base_css = (Path(settings.BASE_DIR) / "static" / "css" / "base.css").read_text(encoding="utf-8")
+        self.assertIn(".eval-csv-export-btn", base_css)
+        eval_js = (Path(settings.BASE_DIR) / "static" / "js" / "educator_evaluations.js").read_text(encoding="utf-8")
+        self.assertIn("syncExportCsvHref", eval_js)
+        self.assertIn("[data-roster-export-csv]", eval_js)
+
+        # 2) Full CSV export (Todas) includes UTF-8 BOM, headers, and all 3 real students
+        csv_resp = self.client.get(export_url)
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn("text/csv", csv_resp["Content-Type"])
+        self.assertIn("charset=utf-8", csv_resp["Content-Type"].lower())
+        self.assertIn("attachment;", csv_resp["Content-Disposition"])
+        self.assertIn('filename="parcial-fisica-1.csv"', csv_resp["Content-Disposition"])
+        self.assertTrue(csv_resp.content.startswith(b"\xef\xbb\xbf"))
+
+        parsed_rows = list(csv_mod.DictReader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
+        self.assertEqual(len(parsed_rows), 3)
+        by_name = {row["Estudiante"]: row for row in parsed_rows}
+        self.assertIn("Ana María Pérez", by_name)
+        self.assertEqual(by_name["Ana María Pérez"]["Sección"], "A")
+        self.assertEqual(by_name["Ana María Pérez"]["Estado"], "Calificado")
+        self.assertEqual(by_name["Ana María Pérez"]["Nota"], "18,50")
+        self.assertEqual(by_name["Ana María Pérez"]["Escala"], "20,00")
+        self.assertTrue(bool(by_name["Ana María Pérez"]["Fecha de entrega"]))
+
+        self.assertEqual(by_name["Carlos Rodríguez"]["Sección"], "B")
+        self.assertEqual(by_name["Carlos Rodríguez"]["Estado"], "En curso")
+        self.assertEqual(by_name["Carlos Rodríguez"]["Nota"], "")
+        self.assertEqual(by_name["Carlos Rodríguez"]["Fecha de entrega"], "")
+
+        self.assertEqual(by_name["Sofía Martínez"]["Sección"], "C")
+        self.assertEqual(by_name["Sofía Martínez"]["Estado"], "Pendiente")
+
+        # 3) Section filter (?section=A and ?section=B) filters rows and suffixes filename
+        sec_a_resp = self.client.get(f"{export_url}?section=A")
+        self.assertEqual(sec_a_resp.status_code, 200)
+        self.assertIn('filename="parcial-fisica-1-sec-a.csv"', sec_a_resp["Content-Disposition"])
+        sec_a_rows = list(csv_mod.DictReader(io.StringIO(sec_a_resp.content.decode("utf-8-sig"))))
+        self.assertEqual([r["Estudiante"] for r in sec_a_rows], ["Ana María Pérez"])
+
+        sec_b_resp = self.client.get(f"{export_url}?section=B")
+        self.assertEqual(sec_b_resp.status_code, 200)
+        self.assertIn('filename="parcial-fisica-1-sec-b.csv"', sec_b_resp["Content-Disposition"])
+        sec_b_rows = list(csv_mod.DictReader(io.StringIO(sec_b_resp.content.decode("utf-8-sig"))))
+        self.assertEqual([r["Estudiante"] for r in sec_b_rows], ["Carlos Rodríguez"])
+
+        all_resp = self.client.get(f"{export_url}?section=ALL")
+        self.assertEqual(all_resp.status_code, 200)
+        all_rows = list(csv_mod.DictReader(io.StringIO(all_resp.content.decode("utf-8-sig"))))
+        self.assertEqual(len(all_rows), 3)
+
+        # 4) Ownership & soft-delete protection
+        self.client.force_login(self.other_educator)
+        self.assertEqual(self.client.get(export_url).status_code, 404)
+
+        self.client.force_login(self.educator)
+        self.client.post(reverse("assessments:exam_delete", args=[exam.pk]))
+        self.assertEqual(self.client.get(export_url).status_code, 404)
+
 
 
 

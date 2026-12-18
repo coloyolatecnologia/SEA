@@ -2748,14 +2748,16 @@ html.dark-mode .loyola-en-curso-pill .loyola-en-curso-dot {
     box-sizing: border-box;
 }
 .eval-row-actions .eval-stats-link,
-.eval-stats-toolbar-btn {
+.eval-stats-toolbar-btn,
+.eval-csv-export-btn {
     background-color: #7f1d1d !important;
     border: 1px solid #5c1212 !important;
     color: #ffffff !important;
     text-decoration: none;
 }
 .eval-row-actions .eval-stats-link:hover,
-.eval-stats-toolbar-btn:hover {
+.eval-stats-toolbar-btn:hover,
+.eval-csv-export-btn:hover {
     background-color: #641515 !important;
     border-color: #450d0d !important;
     color: #ffffff !important;
@@ -2771,13 +2773,15 @@ html.dark-mode .eval-row-actions .eval-action-probe:hover {
     color: #f4f4f5 !important;
 }
 html.dark-mode .eval-row-actions .eval-stats-link,
-html.dark-mode .eval-stats-toolbar-btn {
+html.dark-mode .eval-stats-toolbar-btn,
+html.dark-mode .eval-csv-export-btn {
     background-color: #6b1a1a !important;
     border-color: #8c2626 !important;
     color: #faf5f5 !important;
 }
 html.dark-mode .eval-row-actions .eval-stats-link:hover,
-html.dark-mode .eval-stats-toolbar-btn:hover {
+html.dark-mode .eval-stats-toolbar-btn:hover,
+html.dark-mode .eval-csv-export-btn:hover {
     background-color: #822020 !important;
     border-color: #a63232 !important;
     color: #ffffff !important;
