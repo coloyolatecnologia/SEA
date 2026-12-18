@@ -1632,6 +1632,15 @@ def _build_exam_stats_snapshot(
         if minutes_list
         else None
     )
+    active_sections = expand_exam_sections(exam.section)
+    if not active_sections:
+        active_sections = sorted(
+            {
+                (sub.student.section or "").strip().upper()
+                for sub in deduped_submissions
+                if sub.student is not None and (sub.student.section or "").strip()
+            }
+        )
     exam_meta = " · ".join(
         part
         for part in (
@@ -1639,10 +1648,10 @@ def _build_exam_stats_snapshot(
             exam.grade or "Todos los años",
             (
                 f"Secciones {display_exam_sections(exam.section)}"
-                if len(expand_exam_sections(exam.section)) > 1
+                if len(active_sections) > 1
                 else (
                     f"Sección {display_exam_sections(exam.section)}"
-                    if expand_exam_sections(exam.section)
+                    if active_sections
                     else ""
                 )
             ),
@@ -1655,6 +1664,7 @@ def _build_exam_stats_snapshot(
         "exam_id": exam.pk,
         "exam_title": exam.title,
         "exam_meta": exam_meta,
+        "section_list": active_sections,
         "total_points": total_points,
         "total_points_es": format_spanish_score(total_points),
         "effective_max_points": effective_max,
@@ -1731,6 +1741,7 @@ def _stats_rows(exams):
                 "exam_id": snap["exam_id"],
                 "exam_title": snap["exam_title"],
                 "exam_meta": snap["exam_meta"],
+                "section_list": snap["section_list"],
                 "avg": snap["avg"],
                 "avg_es": snap["avg_es"],
                 "max_points": snap["max_points"],

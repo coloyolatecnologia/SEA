@@ -2413,35 +2413,64 @@
         window.location.assign(getDirectGradingHref("ALL", "ALL"));
     }
 
-    function buildStatsStudentOutcomeList(items, toneClass) {
-        if (!Array.isArray(items) || !items.length) {
-            return textNode("p", "text-xs text-neutral-500", "Ninguno");
-        }
+    function buildStatsOutcomeColumn(colType, labelText, items, toneClass) {
+        var col = document.createElement("div");
+        col.setAttribute("data-stats-outcome-col", colType);
+        col.className = "min-w-0";
+
+        var header = document.createElement("div");
+        header.className = "px-4 py-2 border-b border-neutral-200 flex items-center justify-between gap-2";
+        var safeItems = Array.isArray(items) ? items : [];
+        var labelSpan = textNode("span", "text-[10px] font-bold uppercase tracking-wider " + toneClass, labelText + " (" + safeItems.length + ")");
+        labelSpan.setAttribute("data-stats-outcome-label", labelText);
+        header.appendChild(labelSpan);
+        col.appendChild(header);
+
+        var colHead = document.createElement("div");
+        colHead.className = "stats-drilldown-grid px-4 py-1.5 border-b border-neutral-200/80 text-[10px] font-bold uppercase tracking-wider text-neutral-400";
+        colHead.appendChild(textNode("span", "", "Nombre"));
+        colHead.appendChild(textNode("span", "", "Cédula"));
+        colHead.appendChild(textNode("span", "", "Sección"));
+        colHead.appendChild(textNode("span", "text-right", "Puntaje"));
+        col.appendChild(colHead);
+
         var list = document.createElement("ul");
-        list.className = "divide-y divide-neutral-200/70 border border-neutral-200 rounded-lg bg-white";
-        items.forEach(function (stu) {
+        list.setAttribute("data-stats-scroll-list", "");
+        list.className = "stats-drilldown-scroll divide-y divide-neutral-200/70";
+        safeItems.forEach(function (stu) {
             var li = document.createElement("li");
-            li.className = "px-3 py-2 flex items-center justify-between gap-2 text-xs";
-            var left = document.createElement("div");
-            left.className = "min-w-0";
-            left.appendChild(textNode("p", "font-semibold text-neutral-900 truncate", stu.name || ""));
-            var metaParts = [];
-            if (stu.id_number) metaParts.push(stu.id_number);
-            if (stu.section) metaParts.push("Sec. " + stu.section);
-            left.appendChild(textNode("p", "text-[10px] text-neutral-500", metaParts.join(" · ")));
-            var right = document.createElement("div");
-            right.className = "flex items-center gap-2 shrink-0 tabular-nums";
-            right.appendChild(textNode("span", "text-[11px] font-bold " + toneClass, (stu.score_es || "0,00") + " / " + (stu.max_es || "0,00")));
+            li.setAttribute("data-stats-student-row", "");
+            li.setAttribute("data-student-name", String(stu.name || "").toLowerCase());
+            li.setAttribute("data-student-id", String(stu.id_number || "").toLowerCase());
+            li.setAttribute("data-student-section", String(stu.section || "").toUpperCase());
+            li.className = "stats-drilldown-grid px-4 py-2 text-xs hover:bg-neutral-100/60 transition-colors";
+
+            var nameEl;
             if (stu.grade_url) {
-                var link = textNode("a", "text-[11px] font-bold text-loyola hover:underline", "Ver");
-                link.href = stu.grade_url;
-                right.appendChild(link);
+                nameEl = textNode("a", "font-semibold text-neutral-900 hover:text-loyola hover:underline truncate", stu.name || "");
+                nameEl.href = stu.grade_url;
+            } else {
+                nameEl = textNode("span", "font-semibold text-neutral-900 truncate", stu.name || "");
             }
-            li.appendChild(left);
-            li.appendChild(right);
+            nameEl.title = stu.name || "";
+
+            var idSpan = textNode("span", "text-[11px] text-neutral-500 tabular-nums whitespace-nowrap", stu.id_number || "—");
+            var secSpan = textNode("span", "text-[11px] font-medium text-neutral-600 whitespace-nowrap", stu.section ? ("Sec. " + stu.section) : "—");
+            var scoreSpan = textNode("span", "text-[11px] font-bold " + toneClass + " tabular-nums text-right whitespace-nowrap", (stu.score_es || "0,00") + " / " + (stu.max_es || "0,00"));
+
+            li.appendChild(nameEl);
+            li.appendChild(idSpan);
+            li.appendChild(secSpan);
+            li.appendChild(scoreSpan);
             list.appendChild(li);
         });
-        return list;
+
+        var emptyLi = textNode("li", (safeItems.length ? "hidden " : "") + "px-4 py-4 text-xs text-neutral-500 text-center", "Ninguno");
+        emptyLi.setAttribute("data-stats-empty-row", "");
+        list.appendChild(emptyLi);
+
+        col.appendChild(list);
+        return col;
     }
 
     function updateStatsByExam() {
@@ -2495,20 +2524,22 @@
 
         var qList = byId("stats-questions-list");
         var qRows = Array.isArray(row.question_rows) ? row.question_rows : [];
+        var activeSections = Array.isArray(row.section_list) ? row.section_list : [];
         var qCountEl = byId("stats-question-count");
         if (qCountEl) qCountEl.textContent = qRows.length + (qRows.length === 1 ? " pregunta" : " preguntas");
         if (qList) {
             qList.innerHTML = "";
             if (!qRows.length) {
-                qList.appendChild(textNode("p", "px-5 py-6 text-xs text-neutral-500 text-center", "No hay preguntas registradas para esta evaluación."));
+                qList.appendChild(textNode("p", "px-4 py-6 text-xs text-neutral-500 text-center", "No hay preguntas registradas para esta evaluación."));
             } else {
                 qRows.forEach(function (q) {
                     var details = document.createElement("details");
-                    details.className = "group";
+                    details.className = "group stats-question-item";
+                    details.setAttribute("name", "stats-question-drilldown");
                     details.setAttribute("data-stats-question-item", String(q.question_id || q.number || ""));
 
                     var summary = document.createElement("summary");
-                    summary.className = "list-none cursor-pointer px-5 py-3.5 hover:bg-neutral-50/80 transition-colors flex flex-wrap items-center justify-between gap-3";
+                    summary.className = "list-none cursor-pointer px-4 py-3 hover:bg-neutral-50/70 transition-colors flex flex-wrap items-center justify-between gap-3";
 
                     var leftWrap = document.createElement("div");
                     leftWrap.className = "min-w-0 flex-1 flex items-start gap-3";
@@ -2546,21 +2577,54 @@
 
                     var drawer = document.createElement("div");
                     drawer.setAttribute("data-stats-question-students", "");
-                    drawer.className = "px-5 py-4 bg-neutral-50/60 border-t border-neutral-100 grid grid-cols-1 md:grid-cols-2 gap-4";
+                    drawer.className = "stats-drilldown-panel border-t border-neutral-200 bg-neutral-50/40";
 
-                    var okCol = document.createElement("div");
-                    okCol.appendChild(textNode("p", "text-[10px] font-bold uppercase tracking-wider text-[#14532d] mb-2", "Aprobaron (" + (q.approved_count || 0) + ")"));
-                    okCol.appendChild(buildStatsStudentOutcomeList(q.approved_students, "text-[#14532d]"));
+                    // Single-line filter bar: active exam sections only + name/cédula input
+                    var filterBar = document.createElement("div");
+                    filterBar.setAttribute("data-stats-drilldown-filter-bar", "");
+                    filterBar.className = "flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-4 py-2 border-b border-neutral-200";
 
-                    var failCol = document.createElement("div");
-                    failCol.appendChild(textNode("p", "text-[10px] font-bold uppercase tracking-wider text-[#7f1d1d] mb-2", "Reprobaron (" + (q.failed_count || 0) + ")"));
-                    failCol.appendChild(buildStatsStudentOutcomeList(q.failed_students, "text-[#7f1d1d]"));
+                    var secWrap = document.createElement("div");
+                    secWrap.setAttribute("data-stats-section-filters", "");
+                    secWrap.className = "flex flex-wrap items-center gap-1.5 shrink-0";
+                    activeSections.forEach(function (sec) {
+                        var btn = textNode("button", "stats-sec-pill text-[11px] font-bold px-2.5 py-1 border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 transition-colors whitespace-nowrap", "Sección " + sec);
+                        btn.type = "button";
+                        btn.setAttribute("data-stats-sec-btn", String(sec));
+                        btn.setAttribute("aria-pressed", "false");
+                        secWrap.appendChild(btn);
+                    });
 
-                    drawer.appendChild(okCol);
-                    drawer.appendChild(failCol);
+                    var searchWrap = document.createElement("div");
+                    searchWrap.className = "relative w-full sm:w-64 sm:ml-auto";
+                    var searchIcon = document.createElement("i");
+                    searchIcon.className = "fa-solid fa-magnifying-glass text-[10px] text-neutral-400 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2";
+                    searchIcon.setAttribute("aria-hidden", "true");
+                    var searchInput = document.createElement("input");
+                    searchInput.type = "search";
+                    searchInput.setAttribute("data-stats-student-search", "");
+                    searchInput.placeholder = "Filtrar por nombre o cédula...";
+                    searchInput.setAttribute("aria-label", "Filtrar por nombre o cédula");
+                    searchInput.className = "w-full text-xs border border-neutral-300 bg-white pl-7 pr-2.5 py-1 text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-loyola";
+                    searchWrap.appendChild(searchIcon);
+                    searchWrap.appendChild(searchInput);
+
+                    filterBar.appendChild(secWrap);
+                    filterBar.appendChild(searchWrap);
+                    drawer.appendChild(filterBar);
+
+                    var colsGrid = document.createElement("div");
+                    colsGrid.className = "grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-neutral-200";
+                    colsGrid.appendChild(buildStatsOutcomeColumn("approved", "Aprobaron", q.approved_students, "text-[#14532d]"));
+                    colsGrid.appendChild(buildStatsOutcomeColumn("failed", "Reprobaron", q.failed_students, "text-[#7f1d1d]"));
+                    drawer.appendChild(colsGrid);
+
                     details.appendChild(drawer);
                     qList.appendChild(details);
                 });
+            }
+            if (typeof window.initStatsQuestionDrilldown === "function") {
+                window.initStatsQuestionDrilldown(qList.closest("[data-stats-question-breakdown]") || document);
             }
         }
     }

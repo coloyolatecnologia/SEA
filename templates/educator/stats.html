@@ -63,88 +63,20 @@
             </div>
         </dl>
 
-        {# Question-by-question analytical breakdown with expandable student lists #}
-        <div data-stats-question-breakdown class="bg-white border border-neutral-200 rounded-xl overflow-hidden">
-            <div class="px-5 py-3 border-b border-neutral-200 bg-neutral-50/70 flex flex-wrap items-center justify-between gap-2">
+        {# Flat hairline-bordered question-by-question drill-down (single open at a time) #}
+        <div data-stats-question-breakdown class="border-y border-neutral-200">
+            <div class="px-4 py-2.5 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
                 <h3 class="text-xs font-black text-neutral-900 uppercase tracking-wider">Resultados por pregunta</h3>
                 <span class="text-[11px] font-semibold text-neutral-500 tabular-nums">{{ stats.question_rows|length }} preguntas</span>
             </div>
             {% if stats.question_rows %}
                 <div class="divide-y divide-neutral-200">
                     {% for q in stats.question_rows %}
-                        <details class="group" data-stats-question-item="{{ q.question_id }}">
-                            <summary class="list-none cursor-pointer px-5 py-3.5 hover:bg-neutral-50/80 transition-colors flex flex-wrap items-center justify-between gap-3">
-                                <div class="min-w-0 flex-1 flex items-start gap-3">
-                                    <span class="text-[11px] font-black text-loyola tabular-nums shrink-0 mt-0.5">P{{ q.number }}</span>
-                                    <div class="min-w-0">
-                                        <p class="text-xs font-bold text-neutral-900 leading-snug">{{ q.prompt|default:"Sin enunciado" }}</p>
-                                        <p class="text-[10px] text-neutral-500 mt-0.5">{{ q.type_label }} · {{ q.max_points_es }} pts</p>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-4 shrink-0 text-xs tabular-nums">
-                                    <span class="inline-flex items-center gap-1.5 font-bold text-[#14532d]">
-                                        <span>{{ q.approved_count }}</span>
-                                        <span class="text-[10px] font-semibold text-neutral-500">aprob.</span>
-                                    </span>
-                                    <span class="inline-flex items-center gap-1.5 font-bold text-[#7f1d1d]">
-                                        <span>{{ q.failed_count }}</span>
-                                        <span class="text-[10px] font-semibold text-neutral-500">reprob.</span>
-                                    </span>
-                                    <span class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-600 group-open:text-loyola">
-                                        <span>Estudiantes</span>
-                                        <i class="fa-solid fa-chevron-down text-[9px] transition-transform duration-150 group-open:rotate-180" aria-hidden="true"></i>
-                                    </span>
-                                </div>
-                            </summary>
-                            <div data-stats-question-students class="px-5 py-4 bg-neutral-50/60 border-t border-neutral-100 grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div>
-                                    <p class="text-[10px] font-bold uppercase tracking-wider text-[#14532d] mb-2">Aprobaron ({{ q.approved_count }})</p>
-                                    {% if q.approved_students %}
-                                        <ul class="divide-y divide-neutral-200/70 border border-neutral-200 rounded-lg bg-white">
-                                            {% for stu in q.approved_students %}
-                                                <li class="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                                                    <div class="min-w-0">
-                                                        <p class="font-semibold text-neutral-900 truncate">{{ stu.name }}</p>
-                                                        <p class="text-[10px] text-neutral-500">{{ stu.id_number }}{% if stu.section %} · Sec. {{ stu.section }}{% endif %}</p>
-                                                    </div>
-                                                    <div class="flex items-center gap-2 shrink-0 tabular-nums">
-                                                        <span class="text-[11px] font-bold text-[#14532d]">{{ stu.score_es }} / {{ stu.max_es }}</span>
-                                                        <a href="{{ stu.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Ver</a>
-                                                    </div>
-                                                </li>
-                                            {% endfor %}
-                                        </ul>
-                                    {% else %}
-                                        <p class="text-xs text-neutral-500">Ninguno</p>
-                                    {% endif %}
-                                </div>
-                                <div>
-                                    <p class="text-[10px] font-bold uppercase tracking-wider text-[#7f1d1d] mb-2">Reprobaron ({{ q.failed_count }})</p>
-                                    {% if q.failed_students %}
-                                        <ul class="divide-y divide-neutral-200/70 border border-neutral-200 rounded-lg bg-white">
-                                            {% for stu in q.failed_students %}
-                                                <li class="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                                                    <div class="min-w-0">
-                                                        <p class="font-semibold text-neutral-900 truncate">{{ stu.name }}</p>
-                                                        <p class="text-[10px] text-neutral-500">{{ stu.id_number }}{% if stu.section %} · Sec. {{ stu.section }}{% endif %}</p>
-                                                    </div>
-                                                    <div class="flex items-center gap-2 shrink-0 tabular-nums">
-                                                        <span class="text-[11px] font-bold text-[#7f1d1d]">{{ stu.score_es }} / {{ stu.max_es }}</span>
-                                                        <a href="{{ stu.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Ver</a>
-                                                    </div>
-                                                </li>
-                                            {% endfor %}
-                                        </ul>
-                                    {% else %}
-                                        <p class="text-xs text-neutral-500">Ninguno</p>
-                                    {% endif %}
-                                </div>
-                            </div>
-                        </details>
+                        {% include "educator/_stats_question_row.html" with q=q section_list=stats.section_list %}
                     {% endfor %}
                 </div>
             {% else %}
-                <p class="px-5 py-6 text-xs text-neutral-500 text-center">Esta evaluación no tiene preguntas registradas.</p>
+                <p class="px-4 py-6 text-xs text-neutral-500 text-center">Esta evaluación no tiene preguntas registradas.</p>
             {% endif %}
         </div>
     {% else %}

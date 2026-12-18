@@ -39,6 +39,35 @@
         overflow-y: auto;
     }
 
+    /* Estadísticas: flat hairline question drill-down (single-open, 280px scroll list, single-line rows) */
+    .stats-question-item > summary::-webkit-details-marker {
+        display: none;
+    }
+    .stats-drilldown-scroll {
+        max-height: 280px;
+        min-height: 0;
+        overflow-y: auto;
+    }
+    .stats-drilldown-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 92px 62px 84px;
+        align-items: center;
+        gap: 0.75rem;
+    }
+    .stats-sec-pill[aria-pressed="true"] {
+        background-color: #18181b;
+        border-color: #18181b;
+        color: #ffffff;
+    }
+    html.dark-mode .stats-drilldown-panel {
+        background-color: #1a1a1f !important;
+    }
+    html.dark-mode .stats-sec-pill[aria-pressed="true"] {
+        background-color: #991b1b !important;
+        border-color: #b91c1c !important;
+        color: #ffffff !important;
+    }
+
     /* Calibrated Softened Charcoal & Pearl Night Mode (4-step elevation ladder) */
     html.dark-mode body,
     html.dark-mode #main-content,
@@ -86,10 +115,12 @@
         color: #d4d4dc !important;
     }
     html.dark-mode .border-neutral-200,
+    html.dark-mode .border-neutral-200\/80,
     html.dark-mode .border-neutral-100,
     html.dark-mode .border-neutral-300,
     html.dark-mode .divide-neutral-100 > :not([hidden]) ~ :not([hidden]),
-    html.dark-mode .divide-neutral-200 > :not([hidden]) ~ :not([hidden]) {
+    html.dark-mode .divide-neutral-200 > :not([hidden]) ~ :not([hidden]),
+    html.dark-mode .divide-neutral-200\/70 > :not([hidden]) ~ :not([hidden]) {
         border-color: #303038 !important;
     }
     html.dark-mode .border-neutral-300 {

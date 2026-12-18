@@ -1,0 +1,87 @@
+<details class="group stats-question-item" name="stats-question-drilldown" data-stats-question-item="{{ q.question_id }}">
+    <summary class="list-none cursor-pointer px-4 py-3 hover:bg-neutral-50/70 transition-colors flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0 flex-1 flex items-start gap-3">
+            <span class="text-[11px] font-black text-loyola tabular-nums shrink-0 mt-0.5">P{{ q.number }}</span>
+            <div class="min-w-0">
+                <p class="text-xs font-bold text-neutral-900 leading-snug">{{ q.prompt|default:"Sin enunciado" }}</p>
+                <p class="text-[10px] text-neutral-500 mt-0.5">{{ q.type_label }} · {{ q.max_points_es }} pts</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-4 shrink-0 text-xs tabular-nums">
+            <span class="inline-flex items-center gap-1.5 font-bold text-[#14532d]">
+                <span>{{ q.approved_count }}</span>
+                <span class="text-[10px] font-semibold text-neutral-500">aprob.</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 font-bold text-[#7f1d1d]">
+                <span>{{ q.failed_count }}</span>
+                <span class="text-[10px] font-semibold text-neutral-500">reprob.</span>
+            </span>
+            <span class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-600 group-open:text-loyola">
+                <span>Estudiantes</span>
+                <i class="fa-solid fa-chevron-down text-[9px] transition-transform duration-150 group-open:rotate-180" aria-hidden="true"></i>
+            </span>
+        </div>
+    </summary>
+    <div data-stats-question-students class="stats-drilldown-panel border-t border-neutral-200 bg-neutral-50/40">
+        {# Single-line filter bar: active exam sections only + name/cédula filter #}
+        <div data-stats-drilldown-filter-bar class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-4 py-2 border-b border-neutral-200">
+            <div data-stats-section-filters class="flex flex-wrap items-center gap-1.5 shrink-0">
+                {% for sec in section_list %}
+                    <button type="button" data-stats-sec-btn="{{ sec }}" aria-pressed="false" class="stats-sec-pill text-[11px] font-bold px-2.5 py-1 border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 transition-colors whitespace-nowrap">Sección {{ sec }}</button>
+                {% endfor %}
+            </div>
+            <div class="relative w-full sm:w-64 sm:ml-auto">
+                <i class="fa-solid fa-magnifying-glass text-[10px] text-neutral-400 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true"></i>
+                <input type="search" data-stats-student-search placeholder="Filtrar por nombre o cédula..." aria-label="Filtrar por nombre o cédula" class="w-full text-xs border border-neutral-300 bg-white pl-7 pr-2.5 py-1 text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-loyola">
+            </div>
+        </div>
+
+        {# Flat hairline-separated Aprobaron / Reprobaron columns #}
+        <div class="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-neutral-200">
+            <div data-stats-outcome-col="approved" class="min-w-0">
+                <div class="px-4 py-2 border-b border-neutral-200 flex items-center justify-between gap-2">
+                    <span data-stats-outcome-label="Aprobaron" class="text-[10px] font-bold uppercase tracking-wider text-[#14532d]">Aprobaron ({{ q.approved_count }})</span>
+                </div>
+                <div class="stats-drilldown-grid px-4 py-1.5 border-b border-neutral-200/80 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                    <span>Nombre</span>
+                    <span>Cédula</span>
+                    <span>Sección</span>
+                    <span class="text-right">Puntaje</span>
+                </div>
+                <ul data-stats-scroll-list class="stats-drilldown-scroll divide-y divide-neutral-200/70">
+                    {% for stu in q.approved_students %}
+                        <li data-stats-student-row data-student-name="{{ stu.name|lower }}" data-student-id="{{ stu.id_number|lower }}" data-student-section="{{ stu.section|upper }}" class="stats-drilldown-grid px-4 py-2 text-xs hover:bg-neutral-100/60 transition-colors">
+                            <a href="{{ stu.grade_url }}" class="font-semibold text-neutral-900 hover:text-loyola hover:underline truncate" title="{{ stu.name }}">{{ stu.name }}</a>
+                            <span class="text-[11px] text-neutral-500 tabular-nums whitespace-nowrap">{{ stu.id_number|default:"—" }}</span>
+                            <span class="text-[11px] font-medium text-neutral-600 whitespace-nowrap">{% if stu.section %}Sec. {{ stu.section }}{% else %}—{% endif %}</span>
+                            <span class="text-[11px] font-bold text-[#14532d] tabular-nums text-right whitespace-nowrap">{{ stu.score_es }} / {{ stu.max_es }}</span>
+                        </li>
+                    {% endfor %}
+                    <li data-stats-empty-row class="{% if q.approved_students %}hidden {% endif %}px-4 py-4 text-xs text-neutral-500 text-center">Ninguno</li>
+                </ul>
+            </div>
+            <div data-stats-outcome-col="failed" class="min-w-0">
+                <div class="px-4 py-2 border-b border-neutral-200 flex items-center justify-between gap-2">
+                    <span data-stats-outcome-label="Reprobaron" class="text-[10px] font-bold uppercase tracking-wider text-[#7f1d1d]">Reprobaron ({{ q.failed_count }})</span>
+                </div>
+                <div class="stats-drilldown-grid px-4 py-1.5 border-b border-neutral-200/80 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                    <span>Nombre</span>
+                    <span>Cédula</span>
+                    <span>Sección</span>
+                    <span class="text-right">Puntaje</span>
+                </div>
+                <ul data-stats-scroll-list class="stats-drilldown-scroll divide-y divide-neutral-200/70">
+                    {% for stu in q.failed_students %}
+                        <li data-stats-student-row data-student-name="{{ stu.name|lower }}" data-student-id="{{ stu.id_number|lower }}" data-student-section="{{ stu.section|upper }}" class="stats-drilldown-grid px-4 py-2 text-xs hover:bg-neutral-100/60 transition-colors">
+                            <a href="{{ stu.grade_url }}" class="font-semibold text-neutral-900 hover:text-loyola hover:underline truncate" title="{{ stu.name }}">{{ stu.name }}</a>
+                            <span class="text-[11px] text-neutral-500 tabular-nums whitespace-nowrap">{{ stu.id_number|default:"—" }}</span>
+                            <span class="text-[11px] font-medium text-neutral-600 whitespace-nowrap">{% if stu.section %}Sec. {{ stu.section }}{% else %}—{% endif %}</span>
+                            <span class="text-[11px] font-bold text-[#7f1d1d] tabular-nums text-right whitespace-nowrap">{{ stu.score_es }} / {{ stu.max_es }}</span>
+                        </li>
+                    {% endfor %}
+                    <li data-stats-empty-row class="{% if q.failed_students %}hidden {% endif %}px-4 py-4 text-xs text-neutral-500 text-center">Ninguno</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</details>

@@ -645,6 +645,107 @@
 
     initPortalNavHistory();
 
+    function normalizeSearchToken(raw) {
+        return String(raw || "")
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .trim();
+    }
+
+    function normalizeCedulaDigits(raw) {
+        return String(raw || "").replace(/[^0-9a-z]/gi, "").toLowerCase();
+    }
+
+    function applyStatsDrilldownFilters(detailsEl) {
+        if (!detailsEl) return;
+        const activeBtn = detailsEl.querySelector('[data-stats-sec-btn][aria-pressed="true"]');
+        const activeSection = activeBtn ? String(activeBtn.getAttribute("data-stats-sec-btn") || "").trim().toUpperCase() : "";
+        const searchInput = detailsEl.querySelector("[data-stats-student-search]");
+        const rawQuery = searchInput ? String(searchInput.value || "") : "";
+        const normQuery = normalizeSearchToken(rawQuery);
+        const digitQuery = normalizeCedulaDigits(rawQuery);
+
+        detailsEl.querySelectorAll("[data-stats-outcome-col]").forEach(function (col) {
+            const rows = Array.prototype.slice.call(col.querySelectorAll("[data-stats-student-row]"));
+            let visibleCount = 0;
+            rows.forEach(function (row) {
+                const rowSec = String(row.getAttribute("data-student-section") || "").trim().toUpperCase();
+                const rowName = normalizeSearchToken(row.getAttribute("data-student-name") || "");
+                const rowIdRaw = normalizeSearchToken(row.getAttribute("data-student-id") || "");
+                const rowIdCompact = normalizeCedulaDigits(row.getAttribute("data-student-id") || "");
+                const secMatch = !activeSection || rowSec === activeSection;
+                const textMatch = !normQuery ||
+                    rowName.indexOf(normQuery) >= 0 ||
+                    rowIdRaw.indexOf(normQuery) >= 0 ||
+                    (digitQuery && rowIdCompact.indexOf(digitQuery) >= 0);
+                const visible = secMatch && textMatch;
+                row.classList.toggle("hidden", !visible);
+                if (visible) visibleCount += 1;
+            });
+            const labelEl = col.querySelector("[data-stats-outcome-label]");
+            if (labelEl) {
+                const prefix = labelEl.getAttribute("data-stats-outcome-label") || "";
+                labelEl.textContent = prefix + " (" + visibleCount + ")";
+            }
+            const emptyRow = col.querySelector("[data-stats-empty-row]");
+            if (emptyRow) {
+                emptyRow.classList.toggle("hidden", visibleCount > 0);
+                emptyRow.textContent = rows.length > 0 && (activeSection || normQuery)
+                    ? "Sin coincidencias"
+                    : "Ninguno";
+            }
+        });
+    }
+
+    function initStatsQuestionDrilldown(scopeRoot) {
+        const root = scopeRoot || document;
+        const containers = root.matches && root.matches("[data-stats-question-breakdown]")
+            ? [root]
+            : Array.prototype.slice.call(root.querySelectorAll("[data-stats-question-breakdown]"));
+        containers.forEach(function (container) {
+            if (container.dataset.drilldownBound === "1") return;
+            container.dataset.drilldownBound = "1";
+
+            // Enforce single open drill-down at a time across all browsers
+            container.addEventListener("toggle", function (event) {
+                const target = event.target;
+                if (!target || !target.matches || !target.matches("details[data-stats-question-item]")) return;
+                if (!target.open) return;
+                container.querySelectorAll("details[data-stats-question-item][open]").forEach(function (other) {
+                    if (other !== target) {
+                        other.open = false;
+                    }
+                });
+            }, true);
+
+            // Section filter pills (active exam sections only, toggleable)
+            container.addEventListener("click", function (event) {
+                const btn = event.target && event.target.closest ? event.target.closest("[data-stats-sec-btn]") : null;
+                if (!btn || !container.contains(btn)) return;
+                const detailsEl = btn.closest("details[data-stats-question-item]");
+                if (!detailsEl) return;
+                const wasActive = btn.getAttribute("aria-pressed") === "true";
+                detailsEl.querySelectorAll("[data-stats-sec-btn]").forEach(function (pill) {
+                    pill.setAttribute("aria-pressed", (!wasActive && pill === btn) ? "true" : "false");
+                });
+                applyStatsDrilldownFilters(detailsEl);
+            });
+
+            // Live name / cédula filter input
+            container.addEventListener("input", function (event) {
+                const input = event.target && event.target.closest ? event.target.closest("[data-stats-student-search]") : null;
+                if (!input || !container.contains(input)) return;
+                const detailsEl = input.closest("details[data-stats-question-item]");
+                if (!detailsEl) return;
+                applyStatsDrilldownFilters(detailsEl);
+            });
+        });
+    }
+
+    window.initStatsQuestionDrilldown = initStatsQuestionDrilldown;
+    initStatsQuestionDrilldown(document);
+
     document.addEventListener("keydown", function (event) {
         if (event.key !== "Escape") {
             return;
