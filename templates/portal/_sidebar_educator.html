@@ -1,5 +1,5 @@
 {% load static %}
-{% with current=request.resolver_match.url_name %}
+{% with current=request.resolver_match.url_name qvista=request.GET.vista qview=request.GET.view %}
 <aside id="portal-sidebar" class="portal-sidebar w-64 bg-charcoal text-neutral-400 flex flex-col h-full shrink-0 z-30 border-r border-neutral-800">
     <div class="h-16 flex items-center px-6 border-b border-neutral-800">
         <div class="bg-white w-9 h-9 rounded-lg p-0.5 flex items-center justify-center mr-3 shrink-0 shadow-sm">
@@ -13,15 +13,37 @@
 
     <nav class="flex-1 overflow-y-auto py-6 space-y-1">
         <p class="px-6 text-[10px] font-bold text-neutral-500 uppercase tracking-widest mb-3">Navegación</p>
-        <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('home')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=home'}" id="nav-home" class="w-full flex items-center px-6 py-3 bg-neutral-800 text-white transition-colors text-sm border-l-2 border-loyola font-medium text-left">
-            <i class="fa-solid fa-house w-6 text-center text-loyola mr-2"></i> Inicio
-        </button>
-        <button type="button" onclick="if(typeof openAllEvaluations === 'function'){openAllEvaluations()}else if(typeof switchTopView === 'function'){switchTopView('evaluations')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=evaluations'}" id="nav-evaluations" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
-            <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500 mr-2"></i> Evaluaciones
-        </button>
-        <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('stats')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=stats'}" id="nav-stats" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
-            <i class="fa-solid fa-chart-simple w-6 text-center text-neutral-500 mr-2"></i> Estadísticas
-        </button>
+        {% if current == 'educator_stats' or qvista == 'stats' or qvista == 'estadisticas' or qview == 'stats' or qview == 'estadisticas' %}
+            <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('inicio')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=inicio'}" id="nav-home" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+                <i class="fa-solid fa-house w-6 text-center text-neutral-500 mr-2"></i> Inicio
+            </button>
+            <button type="button" onclick="if(typeof openAllEvaluations === 'function'){openAllEvaluations()}else if(typeof switchTopView === 'function'){switchTopView('evaluaciones')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=evaluaciones'}" id="nav-evaluations" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+                <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500 mr-2"></i> Evaluaciones
+            </button>
+            <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('estadisticas')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=estadisticas'}" id="nav-stats" class="w-full flex items-center px-6 py-3 bg-neutral-800 text-white transition-colors text-sm border-l-2 border-loyola font-medium text-left" aria-current="page">
+                <i class="fa-solid fa-chart-simple w-6 text-center text-loyola mr-2"></i> Estadísticas
+            </button>
+        {% elif current == 'educator_evaluations' or current == 'exam_detail' or current == 'exam_create' or current == 'exam_edit' or current == 'submission_grade' or current == 'exam_grade_direct' or current == 'exam_submissions_direct' or current == 'educator_grade_direct' or qvista == 'evaluations' or qvista == 'evaluaciones' or qvista == 'creator' or qvista == 'creador' or qview == 'evaluations' or qview == 'evaluaciones' or qview == 'creator' or qview == 'creador' %}
+            <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('inicio')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=inicio'}" id="nav-home" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+                <i class="fa-solid fa-house w-6 text-center text-neutral-500 mr-2"></i> Inicio
+            </button>
+            <button type="button" onclick="if(typeof openAllEvaluations === 'function'){openAllEvaluations()}else if(typeof switchTopView === 'function'){switchTopView('evaluaciones')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=evaluaciones'}" id="nav-evaluations" class="w-full flex items-center px-6 py-3 bg-neutral-800 text-white transition-colors text-sm border-l-2 border-loyola font-medium text-left" aria-current="page">
+                <i class="fa-regular fa-file-lines w-6 text-center text-loyola mr-2"></i> Evaluaciones
+            </button>
+            <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('estadisticas')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=estadisticas'}" id="nav-stats" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+                <i class="fa-solid fa-chart-simple w-6 text-center text-neutral-500 mr-2"></i> Estadísticas
+            </button>
+        {% else %}
+            <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('inicio')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=inicio'}" id="nav-home" class="w-full flex items-center px-6 py-3 bg-neutral-800 text-white transition-colors text-sm border-l-2 border-loyola font-medium text-left" aria-current="page">
+                <i class="fa-solid fa-house w-6 text-center text-loyola mr-2"></i> Inicio
+            </button>
+            <button type="button" onclick="if(typeof openAllEvaluations === 'function'){openAllEvaluations()}else if(typeof switchTopView === 'function'){switchTopView('evaluaciones')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=evaluaciones'}" id="nav-evaluations" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+                <i class="fa-regular fa-file-lines w-6 text-center text-neutral-500 mr-2"></i> Evaluaciones
+            </button>
+            <button type="button" onclick="if(typeof switchTopView === 'function'){switchTopView('estadisticas')}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=estadisticas'}" id="nav-stats" class="w-full flex items-center px-6 py-3 hover:bg-neutral-800/60 hover:text-white transition-colors text-sm border-l-2 border-transparent font-medium text-left">
+                <i class="fa-solid fa-chart-simple w-6 text-center text-neutral-500 mr-2"></i> Estadísticas
+            </button>
+        {% endif %}
     </nav>
 
     <div class="p-4 border-t border-neutral-800">

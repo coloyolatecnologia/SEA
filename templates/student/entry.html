@@ -4,6 +4,28 @@
 {% block title %}{{ exam.title }} | Loyola Gumilla{% endblock %}
 
 {% block content %}
+<script>
+(() => {
+    const examToken = "{{ exam.link_token|escapejs }}";
+    if (!examToken) return;
+    const redirectIfSubmittedInTab = () => {
+        try {
+            // Remove any legacy unscoped exam-wide lock so subsequent students on the same PC are never blocked
+            window.sessionStorage.removeItem("examSubmitted:" + examToken);
+            const completedUrl = window.sessionStorage.getItem("examCompletedTab:" + examToken);
+            if (completedUrl) {
+                window.location.replace(completedUrl);
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    };
+    if (redirectIfSubmittedInTab()) return;
+    window.addEventListener("pageshow", () => {
+        redirectIfSubmittedInTab();
+    });
+})();
+</script>
 <div class="student-shell student-entry-shell">
     <section class="card exam-intro">
         <div class="exam-intro-header">
@@ -11,45 +33,48 @@
             <h1>{{ exam.title }}</h1>
             <p class="lead exam-intro-lead">Lee atentamente los detalles. Tu intento comienza cuando ingreses tu cédula.</p>
         </div>
+
         <div class="exam-meta-grid exam-meta-single">
             <div>
                 <span class="stat-label">Duración</span>
                 <strong>{{ exam.duration_minutes }} minutos</strong>
             </div>
         </div>
-    </section>
 
-    <div class="student-entry-backdrop" style="position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.25rem;padding:1.5rem;border-radius:1rem;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background-color:#f4f4f5;">
-        <div aria-hidden="true" style="position:absolute;inset:0;background-image:url('{% static 'img/san_ignacio_loyola.jpg' %}');background-size:cover;background-position:center;opacity:1;"></div>
-        <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:0.25rem;text-align:center;background:rgba(24,24,27,0.72);backdrop-filter:blur(6px);padding:0.75rem 1.5rem;border-radius:1rem;">
-            <p style="font-size:clamp(1.5rem,2.5vw,2.15rem);font-weight:800;line-height:1.15;letter-spacing:-0.02em;color:#ffffff;margin:0;">En todo amar y servir</p>
-            <p style="font-size:0.875rem;font-weight:600;color:#e4e4e7;margin:0;">— San Ignacio de Loyola</p>
-        </div>
-        <section class="card student-entry-card" style="position:relative;z-index:1;width:100%;">
+        <section class="card student-entry-card">
             <div class="card-heading">
                 <h2>Iniciar intento</h2>
             </div>
-        <form method="post" class="stack" novalidate>
-            {% csrf_token %}
-            {% if form.non_field_errors %}
-                <div class="form-errors">
-                    {% for error in form.non_field_errors %}
-                        <p>{{ error }}</p>
-                    {% endfor %}
-                </div>
-            {% endif %}
-            {% include "includes/form_field.html" with field=form.cedula %}
-            <button type="submit" class="button button-wide">Comenzar evaluación</button>
-        </form>
-        <div class="notice">
-            <strong>Antes de comenzar</strong>
-            <p>El cronómetro no se puede pausar. Tus respuestas se guardan automáticamente y el intento finaliza cuando llega a cero.</p>
-        </div>
+            <form method="post" class="stack" novalidate>
+                {% csrf_token %}
+                {% if form.non_field_errors %}
+                    <div class="form-errors">
+                        {% for error in form.non_field_errors %}
+                            <p>{{ error }}</p>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+                {% include "includes/form_field.html" with field=form.cedula %}
+                <button type="submit" class="button button-wide">Comenzar evaluación</button>
+            </form>
+            <div class="notice">
+                <strong>Antes de comenzar</strong>
+                <p>El cronómetro no se puede pausar. Tus respuestas se guardan automáticamente y el intento finaliza cuando llega a cero.</p>
+            </div>
+        </section>
     </section>
+
+    <div class="student-entry-backdrop">
+        <div class="student-entry-backdrop-photo" aria-hidden="true" style="background-image:url('{% static 'img/san_ignacio_loyola.jpg' %}');"></div>
+        <div class="student-entry-backdrop-scrim" aria-hidden="true"></div>
+        <div class="student-entry-quote-card">
+            <p class="student-entry-quote-main">En todo amar y servir</p>
+            <p class="student-entry-quote-author">— San Ignacio de Loyola</p>
+        </div>
+        <footer class="student-bottom-quote-bar student-entry-overlay-footer">
+            <blockquote class="loyola-detail-quote student-footer-quote">«Dios está en los detalles»</blockquote>
+        </footer>
     </div>
-    <footer class="student-bottom-quote-bar">
-        <blockquote class="loyola-detail-quote student-footer-quote">«Dios está en los detalles»</blockquote>
-    </footer>
 </div>
 <script>
 (() => {

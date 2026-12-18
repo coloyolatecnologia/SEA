@@ -395,7 +395,9 @@
                 let deletedId = "";
                 try {
                     const actionPath = new URL(form.action || "", window.location.origin).pathname;
-                    const match = actionPath.match(/^\/educator\/exams\/(\d+)\/(?:delete|purge)\/?$/);
+                    const match =
+                        actionPath.match(/^\/docente\/evaluaciones\/(\d+)\/(?:eliminar|depurar)\/?$/) ||
+                        actionPath.match(/^\/educator\/exams\/(\d+)\/(?:delete|purge)\/?$/);
                     if (match) deletedId = match[1];
                 } catch (_) { /* ignore */ }
                 window.creatorCancelPendingSavesForExam(deletedId || null);

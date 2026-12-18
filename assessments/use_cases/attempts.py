@@ -31,6 +31,7 @@ from assessments.use_cases.exceptions import (
 )
 
 SESSION_PREFIX = "assessment_attempt_"
+COMPLETED_SESSION_PREFIX = "assessment_completed_"
 TEST_SESSION_PREFIX = "assessment_test_attempt_"
 MAX_ANSWERS = 1000
 MAX_SHORT_ANSWER_LENGTH = 2000
@@ -143,12 +144,18 @@ def attempt_session_key(exam_id):
     return f"{SESSION_PREFIX}{exam_id}"
 
 
+def completed_attempt_session_key(exam_id):
+    return f"{COMPLETED_SESSION_PREFIX}{exam_id}"
+
+
 def test_attempt_session_key(exam_id):
     return f"{TEST_SESSION_PREFIX}{exam_id}"
 
 
-def get_session_submission(session, exam):
+def get_session_submission(session, exam, *, include_completed=False):
     submission_id = session.get(attempt_session_key(exam.pk))
+    if not submission_id and include_completed:
+        submission_id = session.get(completed_attempt_session_key(exam.pk))
     if not submission_id:
         return None
 
@@ -159,6 +166,8 @@ def get_session_submission(session, exam):
     )
     if submission is None:
         session.pop(attempt_session_key(exam.pk), None)
+        if include_completed:
+            session.pop(completed_attempt_session_key(exam.pk), None)
     return submission
 
 
@@ -307,10 +316,12 @@ def start_attempt(*, exam, cedula, session):
         submission = Submission.objects.create(
             exam=locked_exam,
             student=roster_entry.cedula,
+            last_activity_at=now,
         )
         roster_entry.is_used = True
         roster_entry.save(update_fields=["is_used"])
 
+    session.pop(completed_attempt_session_key(locked_exam.pk), None)
     session[attempt_session_key(locked_exam.pk)] = submission.pk
     return submission
 

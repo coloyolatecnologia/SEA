@@ -22,15 +22,15 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/educator_portal.js' %}?v=20261218c"></script>
-<script src="{% static 'js/creator_builder.js' %}?v=20261218c"></script>
+<script src="{% static 'js/educator_portal.js' %}?v=20261218e"></script>
+<script src="{% static 'js/creator_builder.js' %}?v=20261218e"></script>
 <script>
     document.addEventListener("DOMContentLoaded", function () {
         const initEl = document.getElementById("portal-init-data");
         const activeView = (initEl && initEl.dataset.activeView) || "home";
         const urlParams = new URLSearchParams(window.location.search);
         if (typeof switchTopView === "function") {
-            switchTopView(urlParams.get("view") || activeView, true, true);
+            switchTopView(urlParams.get("vista") || urlParams.get("view") || activeView, true, true);
         }
     });
 </script>

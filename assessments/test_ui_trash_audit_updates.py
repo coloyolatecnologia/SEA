@@ -315,7 +315,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         )
         self.assertRedirects(
             restore_resp,
-            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash",
+            f"{reverse('assessments:educator_dashboard')}?vista=evaluaciones&subvista=papelera",
         )
         exam.refresh_from_db()
         self.assertIsNone(exam.deleted_at)
@@ -1178,8 +1178,8 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertTrue(draft_data["ok"])
         self.assertFalse(draft_data["published"])
         self.assertTrue(draft_data["saved_as_draft"])
-        self.assertIn("view=evaluations", draft_data["redirect_url"])
-        self.assertIn(f"draft={draft_data['exam_id']}", draft_data["redirect_url"])
+        self.assertIn("vista=evaluaciones", draft_data["redirect_url"])
+        self.assertIn(f"borrador={draft_data['exam_id']}", draft_data["redirect_url"])
 
         # Create a newer published exam so an edited older draft must still appear at top via ?draft=<id>
         pub_resp = self.client.post(
@@ -1240,7 +1240,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         )
         self.assertEqual(edit_draft_resp.status_code, 200)
         edit_data = edit_draft_resp.json()
-        self.assertIn("view=evaluations", edit_data["redirect_url"])
+        self.assertIn("vista=evaluaciones", edit_data["redirect_url"])
 
         list_resp = self.client.get(edit_data["redirect_url"])
         self.assertEqual(list_resp.status_code, 200)
@@ -1316,20 +1316,20 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             Decimal("14.75"),
         )
 
-        # Scalable 50-question balanced exam at 0,40 pts each (50 * 0,40 = 20,00 exact threshold)
+        # Scalable 40-question balanced exam at 0,50 pts each (40 * 0,50 = 20,00 exact threshold)
         now = timezone.now()
-        questions_50 = [
+        questions_40 = [
             {
                 "question_type": QuestionType.TRUE_FALSE,
                 "prompt_content": f"Pregunta multimedia {idx}",
-                "max_points": Decimal("0.40"),
+                "max_points": Decimal("0.50"),
                 "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
             }
-            for idx in range(1, 51)
+            for idx in range(1, 41)
         ]
         exam_300 = create_exam(
             creator=self.educator,
-            title="Examen_50_Preguntas.1",
+            title="Examen_40_Preguntas.1",
             subject="ITP",
             grade="4to Año",
             section="A",
@@ -1337,7 +1337,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             end_window=now + timedelta(hours=2),
             duration_minutes=60,
             max_score=Decimal("20.00"),
-            questions=questions_50,
+            questions=questions_40,
         )
         self.assertEqual(exam_300.max_score, Decimal("20.00"))
         exam_300 = deploy_exam(exam=exam_300, educator=self.educator)
@@ -1349,13 +1349,13 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             started_at=now - timedelta(minutes=5),
         )
         ordered_qs = list(exam_300.questions.order_by("order_index", "pk"))
-        # Answer 40 of 50 correctly -> 16,00 / 20,00 exact
+        # Answer 32 of 40 correctly -> 16,00 / 20,00 exact
         StudentAnswer.objects.bulk_create(
             [
                 StudentAnswer(
                     submission=sub_300,
                     question=q,
-                    student_response_payload={"value": "true" if i < 40 else "false"},
+                    student_response_payload={"value": "true" if i < 32 else "false"},
                 )
                 for i, q in enumerate(ordered_qs)
             ]
@@ -1563,7 +1563,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             Decimal("20.00"),
         )
         self.assertEqual(sum(three_on_20, Decimal("0.00")), Decimal("20.00"))
-        self.assertEqual(three_on_20, [Decimal("6.67"), Decimal("6.67"), Decimal("6.66")])
+        self.assertEqual(three_on_20, [Decimal("6.50"), Decimal("6.50"), Decimal("7.00")])
 
         # Increase item 0 to 12,00 on 20,00 -> remaining 2 equal items drop to 4,00 + 4,00
         inc_rebalanced = rebalance_points_to_threshold(
@@ -1886,11 +1886,13 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         sub = Submission.objects.get(exam=exam, student=self.student)
         close_attempt(sub, moment=now)
 
-        # Revisiting entry or take after submission redirects immediately to complete
-        revisit_entry = student_client.get(entry_url)
-        self.assertRedirects(revisit_entry, complete_url, fetch_redirect_response=False)
+        # Revisiting take after submission redirects immediately to complete;
+        # entry allows fresh tabs on shared PCs while enforcing per-tab examCompletedTab return guard.
         revisit_take = student_client.get(take_url)
         self.assertRedirects(revisit_take, complete_url, fetch_redirect_response=False)
+        revisit_entry = student_client.get(entry_url)
+        self.assertEqual(revisit_entry.status_code, 200)
+        self.assertContains(revisit_entry, "examCompletedTab:")
 
         complete_resp = student_client.get(complete_url)
         self.assertEqual(complete_resp.status_code, 200)
@@ -2829,7 +2831,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertNotIn("Evaluación resguardada al recargar", builder_js)
         self.assertNotIn('mode: "reloaded"', builder_js)
         self.assertNotIn("recordCreatorBrowserReloadNotice", builder_js)
-        self.assertIn("creator_builder.js?v=20261218c", html)
+        self.assertIn("creator_builder.js?v=20261218e", html)
         self.assertIn("#creator-leave-confirm-modal.is-open", base_css)
         # Priority-based point-distribution engine & direct 0,00 scroll/focus validation
         for token in (
@@ -3309,7 +3311,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         resp_default = self.client.post(reverse("assessments:exam_delete", args=[exam_a.pk]))
         self.assertRedirects(
             resp_default,
-            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=monitor",
+            f"{reverse('assessments:educator_dashboard')}?vista=evaluaciones&subvista=monitoreo",
         )
         self.assertTrue(Exam.objects.in_trash().filter(pk=exam_a.pk).exists())
 
@@ -3322,10 +3324,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         )
         expected_qs = urlencode(
             {
-                "view": "evaluations",
-                "subview": "monitor",
-                "grade": "4to Año",
-                "section": "A",
+                "vista": "evaluaciones",
+                "subvista": "monitoreo",
+                "grado": "4to Año",
+                "seccion": "A",
             }
         )
         self.assertRedirects(
@@ -3543,7 +3545,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
 
         # Moving an exam to trash makes stale grading/edit links redirect gracefully to Papelera
         self.client.post(reverse("assessments:exam_delete", args=[exam_b.pk]))
-        trash_url = f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=trash"
+        trash_url = f"{reverse('assessments:educator_dashboard')}?vista=evaluaciones&subvista=papelera"
         self.assertRedirects(
             self.client.get(reverse("assessments:exam_grade_direct", args=[exam_b.pk])),
             trash_url,
@@ -3841,10 +3843,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         )
         expected_qs = urlencode(
             {
-                "view": "evaluations",
-                "subview": "trash",
-                "grade": "4to Año",
-                "section": "A",
+                "vista": "evaluaciones",
+                "subvista": "papelera",
+                "grado": "4to Año",
+                "seccion": "A",
             }
         )
         self.assertRedirects(
@@ -3987,8 +3989,8 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         edit_resp = self.client.get(reverse("assessments:exam_edit", args=[draft_pk]))
         self.assertEqual(edit_resp.status_code, 200)
         edit_html = edit_resp.content.decode("utf-8")
-        self.assertIn('data-dashboard-url="/educator/"', edit_html)
-        self.assertIn("switchTopView(urlParams.get(\"view\") || activeView, true, true)", edit_html)
+        self.assertIn('data-dashboard-url="/docente/"', edit_html)
+        self.assertIn("switchTopView(urlParams.get(\"vista\") || urlParams.get(\"view\") || activeView, true, true)", edit_html)
         edit_json_match = re.search(
             r'<script id="creator-edit-exam-data"[^>]*>(.*?)</script>',
             edit_html,
@@ -4256,7 +4258,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         # 1) First POST soft-deletes cleanly and stays on Evaluaciones
         resp_1 = self.client.post(delete_url, {"grade": "4to Año", "section": "A"})
         self.assertEqual(resp_1.status_code, 302)
-        self.assertIn("view=evaluations", resp_1["Location"])
+        self.assertIn("vista=evaluaciones", resp_1["Location"])
         target_exam.refresh_from_db()
         self.assertIsNotNone(target_exam.deleted_at)
         self.assertEqual(
@@ -4445,10 +4447,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         )
         expected_single_qs = urlencode(
             {
-                "view": "evaluations",
-                "subview": "trash",
-                "grade": "4to Año",
-                "section": "A",
+                "vista": "evaluaciones",
+                "subvista": "papelera",
+                "grado": "4to Año",
+                "seccion": "A",
             }
         )
         self.assertRedirects(
@@ -4825,7 +4827,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             {"grade": "4to Año", "section": "A"},
         )
         self.assertEqual(active_purge_resp.status_code, 302)
-        self.assertIn("subview=trash", active_purge_resp["Location"])
+        self.assertIn("subvista=papelera", active_purge_resp["Location"])
         active_exam.refresh_from_db()
         self.assertIsNone(active_exam.purged_at)
         self.assertTrue(Exam.objects.active().filter(pk=active_exam.pk).exists())
@@ -4836,9 +4838,9 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
             {"grade": "4to Año", "section": "A"},
         )
         self.assertEqual(purge_resp.status_code, 302)
-        self.assertIn("view=evaluations", purge_resp["Location"])
-        self.assertIn("subview=trash", purge_resp["Location"])
-        self.assertIn("section=A", purge_resp["Location"])
+        self.assertIn("vista=evaluaciones", purge_resp["Location"])
+        self.assertIn("subvista=papelera", purge_resp["Location"])
+        self.assertIn("seccion=A", purge_resp["Location"])
 
         trashed_a.refresh_from_db()
         self.assertIsNotNone(trashed_a.deleted_at)
@@ -5411,10 +5413,10 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.assertNotIn("Actualizado:", detail_html)
         self.assertNotIn("estudiantes asignados", detail_html)
         self.assertNotIn("data-roster-count-badge", detail_html)
-        self.assertIn("Todas (A, B, C)", detail_html)
-        self.assertIn("Sec. A", detail_html)
-        self.assertIn("Sec. B", detail_html)
-        self.assertIn("Sec. C", detail_html)
+        self.assertNotIn("Todas (A, B, C)", detail_html)
+        self.assertIn("Sección A", detail_html)
+        self.assertIn("Sección B", detail_html)
+        self.assertIn("Sección C", detail_html)
         self.assertIn("data-roster-search", detail_html)
         self.assertNotIn("Vista de consulta de la evaluación publicada (solo lectura).", detail_html)
         self.assertNotIn("Solo lectura", detail_html)
@@ -5579,7 +5581,7 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         builder_js = (
             Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js"
         ).read_text(encoding="utf-8")
-        self.assertIn('CREATOR_ASSET_CACHE_VERSION = "20261218c"', builder_js)
+        self.assertIn('CREATOR_ASSET_CACHE_VERSION = "20261218e"', builder_js)
         self.assertIn("userEditedPoints", builder_js)
         self.assertIn("focusInitialValue", builder_js)
 
@@ -5742,6 +5744,239 @@ class EducatorUIRefinementsAndTrashAuditTests(TestCase):
         self.client.force_login(self.educator)
         self.client.post(reverse("assessments:exam_delete", args=[exam.pk]))
         self.assertEqual(self.client.get(export_url).status_code, 404)
+
+    def test_20261218_post_review_seven_refinements(self):
+        from assessments.models import ExamList, Student
+        from assessments.use_cases.authoring import is_valid_half_point, snap_to_half_point
+
+        self.client.force_login(self.educator)
+        now = timezone.now()
+
+        stu_a = Student.objects.create(
+            first_name="Lucía",
+            last_name="Gómez",
+            id_number="39910001",
+            grade="2do Año",
+            section="A",
+        )
+        stu_c = Student.objects.create(
+            first_name="Mateo",
+            last_name="Silva",
+            id_number="39910003",
+            grade="2do Año",
+            section="C",
+        )
+        stu_b = Student.objects.create(
+            first_name="Valeria",
+            last_name="Díaz",
+            id_number="39910002",
+            grade="2do Año",
+            section="B",
+        )
+
+        # Subset exam configured ONLY for sections A and C (not B)
+        exam = create_exam(
+            creator=self.educator,
+            title="Evaluación Revisión 2026",
+            subject="ITP",
+            grade="2do Año",
+            section="A, C",
+            start_window=now - timedelta(minutes=15),
+            end_window=now + timedelta(hours=2),
+            duration_minutes=45,
+            max_score=Decimal("20.00"),
+            questions=[
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "¿El agua hierve a 100 grados?",
+                    "max_points": Decimal("10.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "true"},
+                },
+                {
+                    "question_type": QuestionType.TRUE_FALSE,
+                    "prompt_content": "¿La Tierra es plana?",
+                    "max_points": Decimal("10.00"),
+                    "correct_answer_payload": {"ui_type": "truefalse", "answer": "false"},
+                },
+            ],
+        )
+        exam = deploy_exam(exam=exam, educator=self.educator)
+        ExamList.objects.get_or_create(exam=exam, cedula=stu_a)
+        ExamList.objects.get_or_create(exam=exam, cedula=stu_c)
+
+        # 1) Spanish canonical routes + Sidebar highlights Evaluaciones on Ver (never Inicio)
+        detail_url = reverse("assessments:exam_detail", args=[exam.pk])
+        stats_url = reverse("assessments:educator_stats")
+        dash_url = reverse("assessments:educator_dashboard")
+        entry_url = reverse("assessments:student_entry", args=[exam.link_token])
+        self.assertTrue(dash_url.startswith("/docente/"))
+        self.assertTrue(detail_url.startswith("/docente/evaluaciones/"))
+        self.assertTrue(stats_url.startswith("/docente/estadisticas/"))
+        self.assertTrue(entry_url.startswith("/evaluacion/"))
+
+        detail_resp = self.client.get(detail_url)
+        self.assertEqual(detail_resp.status_code, 200)
+        detail_html = detail_resp.content.decode("utf-8")
+        nav_eval_match = re.search(r'<button[^>]*id="nav-evaluations"[^>]*>', detail_html)
+        nav_home_match = re.search(r'<button[^>]*id="nav-home"[^>]*>', detail_html)
+        self.assertIsNotNone(nav_eval_match)
+        self.assertIsNotNone(nav_home_match)
+        self.assertIn("bg-neutral-800 text-white", nav_eval_match.group(0))
+        self.assertIn('aria-current="page"', nav_eval_match.group(0))
+        self.assertNotIn("bg-neutral-800 text-white", nav_home_match.group(0))
+        self.assertNotIn('aria-current="page"', nav_home_match.group(0))
+
+        # 3) Dynamic section pills in Ver: NO "Todas (...)", ONLY configured Sección A & Sección C (not B)
+        self.assertNotIn("Todas (", detail_html)
+        self.assertIn("Sección A", detail_html)
+        self.assertIn("Sección C", detail_html)
+        self.assertNotIn("Sección B", detail_html)
+
+        # 5) Student exam entry layout: Iniciar intento & form directly beneath lead inside .exam-intro
+        shared_client = self.client_class()
+        entry_resp = shared_client.get(entry_url)
+        self.assertEqual(entry_resp.status_code, 200)
+        entry_html = entry_resp.content.decode("utf-8")
+        intro_section = entry_html[
+            entry_html.index('<section class="card exam-intro">'):entry_html.index('<div class="student-entry-backdrop">')
+        ]
+        self.assertIn("Lee atentamente los detalles. Tu intento comienza cuando ingreses tu cédula.", intro_section)
+        self.assertIn("Iniciar intento", intro_section)
+        self.assertIn("Comenzar evaluación", intro_section)
+        self.assertIn("Antes de comenzar", intro_section)
+
+        # 4 & 6) Live status transitions (Pendiente -> En curso -> Calificado) & Shared-PC Section C after Section A
+        take_url = reverse("assessments:student_take", args=[exam.link_token])
+        submit_url = reverse("assessments:student_submit", args=[exam.link_token])
+        monitor_url = reverse("assessments:exam_monitor_api", args=[exam.pk])
+        q1, q2 = list(exam.questions.order_by("order_index", "pk"))
+
+        # Student A starts -> immediately En curso with last_activity_at in monitor API
+        start_a = shared_client.post(entry_url, {"cedula": stu_a.id_number})
+        self.assertRedirects(start_a, take_url, fetch_redirect_response=False)
+        take_a = shared_client.get(take_url)
+        self.assertContains(take_a, f'data-student-cedula="{stu_a.id_number}"')
+        mon_in_prog = self.client.get(monitor_url).json()
+        self.assertEqual(mon_in_prog["counts"]["in_progress"], 1)
+        self.assertEqual(mon_in_prog["submissions"][0]["status"], SubmissionStatus.IN_PROGRESS)
+        self.assertIsNotNone(mon_in_prog["submissions"][0]["last_activity_at"])
+
+        # Student A answers both correctly (20,00) & submits -> immediately graded in monitor API
+        sub_a_resp = shared_client.post(
+            submit_url,
+            data=json.dumps({"answers": {str(q1.pk): "true", str(q2.pk): "false"}}),
+            content_type="application/json",
+        )
+        self.assertEqual(sub_a_resp.status_code, 200)
+        mon_after_a = self.client.get(monitor_url).json()
+        self.assertEqual(mon_after_a["counts"]["in_progress"], 0)
+        self.assertEqual(mon_after_a["counts"]["graded"], 1)
+
+        # Shared PC: Student C opens entry_url on the SAME browser/client right after Student A finished
+        entry_c = shared_client.get(entry_url)
+        self.assertEqual(entry_c.status_code, 200)
+        start_c = shared_client.post(entry_url, {"cedula": stu_c.id_number})
+        self.assertRedirects(start_c, take_url, fetch_redirect_response=False)
+        # Student C answers Q1 right (+10) and Q2 wrong (0) -> 10,00? Let's make Student C fail both (0,00)
+        sub_c_resp = shared_client.post(
+            submit_url,
+            data=json.dumps({"answers": {str(q1.pk): "false", str(q2.pk): "true"}}),
+            content_type="application/json",
+        )
+        self.assertEqual(sub_c_resp.status_code, 200)
+
+        # Student A trying to re-enter own cédula is still blocked by DB
+        retry_a = shared_client.post(entry_url, {"cedula": stu_a.id_number})
+        self.assertEqual(retry_a.status_code, 200)
+        self.assertContains(retry_a, "El examen ya ha sido entregado.")
+
+        # 2) Redesigned Estadísticas: cardless KPI strip, Ver informe completo at top,
+        #    no Entregas por estudiante, question-by-question breakdown, Spanish query params
+        classic_stats = self.client.get(f"{stats_url}?completo=1&examen={exam.pk}")
+        self.assertEqual(classic_stats.status_code, 200)
+        stats_html = classic_stats.content.decode("utf-8")
+        self.assertIn("<dl data-stats-kpi-strip", stats_html)
+        kpi_tag_match = re.search(r"<dl\s+data-stats-kpi-strip[^>]*>", stats_html)
+        self.assertIsNotNone(kpi_tag_match)
+        self.assertIn("border-y", kpi_tag_match.group(0))
+        self.assertNotIn("bg-white", kpi_tag_match.group(0))
+        self.assertNotIn("rounded-xl", kpi_tag_match.group(0))
+        self.assertNotIn("Entregas por estudiante", stats_html)
+        self.assertIn("Aprobados", stats_html)
+        self.assertIn("Reprobados", stats_html)
+        self.assertIn("Entregas", stats_html)
+        self.assertIn("Promedio de la nota del examen", stats_html)
+        self.assertIn("10,00", stats_html)
+        self.assertIn("data-stats-question-breakdown", stats_html)
+        self.assertIn("¿El agua hierve a 100 grados?", stats_html)
+        self.assertIn("Aprobaron (1)", stats_html)
+        self.assertIn("Reprobaron (1)", stats_html)
+        self.assertIn("Lucía Gómez", stats_html)
+        self.assertIn("Mateo Silva", stats_html)
+        # Legacy ?classic=1&exam=<pk> still works without 404
+        legacy_stats = self.client.get(f"{stats_url}?classic=1&exam={exam.pk}")
+        self.assertEqual(legacy_stats.status_code, 200)
+        # Legacy ?vista=stats and ?view=stats redirect cleanly to ?vista=estadisticas
+        legacy_vista_stats = self.client.get(f"{dash_url}?vista=stats&exam={exam.pk}")
+        self.assertEqual(legacy_vista_stats.status_code, 302)
+        self.assertIn("vista=estadisticas", legacy_vista_stats["Location"])
+        self.assertIn(f"examen={exam.pk}", legacy_vista_stats["Location"])
+        legacy_view_stats = self.client.get(f"{dash_url}?view=stats")
+        self.assertEqual(legacy_view_stats.status_code, 302)
+        self.assertIn("vista=estadisticas", legacy_view_stats["Location"])
+        # Legacy /docente/estadisticas/ redirects to ?vista=estadisticas
+        bare_stats_redirect = self.client.get(stats_url)
+        self.assertEqual(bare_stats_redirect.status_code, 302)
+        self.assertIn("vista=estadisticas", bare_stats_redirect["Location"])
+        # Dashboard Estadísticas view: cardless strip, Ver informe completo at top, no Entregas por estudiante
+        dash_resp = self.client.get(f"{dash_url}?vista=estadisticas&examen={exam.pk}")
+        self.assertEqual(dash_resp.status_code, 200)
+        dash_html = dash_resp.content.decode("utf-8")
+        self.assertIn("?vista=inicio", dash_html)
+        self.assertIn("?vista=evaluaciones", dash_html)
+        self.assertIn("?vista=estadisticas", dash_html)
+        self.assertNotIn("?view=evaluations", dash_html)
+        self.assertNotIn("?view=stats", dash_html)
+        self.assertNotIn("?classic=1", dash_html)
+        self.assertNotIn("Entregas por estudiante", dash_html)
+        stats_section_match = re.search(
+            r'<section id="view-stats"[^>]*>(.*?)</section>',
+            dash_html,
+            re.S,
+        )
+        self.assertIsNotNone(stats_section_match)
+        stats_section_html = stats_section_match.group(1)
+        self.assertIn("<dl data-stats-kpi-strip", stats_section_html)
+        dash_kpi_tag = re.search(r"<dl\s+data-stats-kpi-strip[^>]*>", stats_section_html)
+        self.assertIsNotNone(dash_kpi_tag)
+        self.assertIn("border-y", dash_kpi_tag.group(0))
+        self.assertNotIn("bg-white", dash_kpi_tag.group(0))
+        self.assertNotIn("rounded-xl", dash_kpi_tag.group(0))
+        self.assertIn("Ver informe completo", stats_section_html)
+        self.assertIn(f"?completo=1&amp;examen={exam.pk}", stats_section_html)
+        # Ver informe completo MUST appear BEFORE the KPI strip (in top header bar)
+        self.assertLess(
+            stats_section_html.index("Ver informe completo"),
+            stats_section_html.index("data-stats-kpi-strip"),
+        )
+        self.assertIn("data-stats-question-breakdown", stats_section_html)
+        self.assertIn("Lucía Gómez", stats_section_html)
+        self.assertIn("Mateo Silva", stats_section_html)
+
+        # 7) Strict 0,50 point enforcement & +/- stepper auto-snapping
+        self.assertTrue(is_valid_half_point(Decimal("0.50")))
+        self.assertTrue(is_valid_half_point(Decimal("2.50")))
+        self.assertFalse(is_valid_half_point(Decimal("1.67")))
+        self.assertFalse(is_valid_half_point(Decimal("1.85")))
+        self.assertEqual(snap_to_half_point(Decimal("1.67")), Decimal("1.50"))
+        self.assertEqual(snap_to_half_point(Decimal("1.85")), Decimal("2.00"))
+        builder_js = (Path(settings.BASE_DIR) / "static" / "js" / "creator_builder.js").read_text(encoding="utf-8")
+        self.assertIn("POINT_STEP_CENTS = 50", builder_js)
+        self.assertIn("snapCentsToHalfStep", builder_js)
+        self.assertIn("snappedCurrentCents", builder_js)
+        # Silence unused variable warning check
+        self.assertIsNotNone(stu_b)
+
 
 
 

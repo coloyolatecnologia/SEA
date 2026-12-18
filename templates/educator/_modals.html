@@ -127,7 +127,7 @@
 
         <div class="pt-3 border-t border-neutral-100 flex items-center justify-between gap-3 shrink-0">
             <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-600 hover:bg-neutral-100">Cerrar</button>
-            <button type="button" id="cal-modal-create-btn" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creator'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" class="px-4 py-2.5 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white flex items-center gap-2">
+            <button type="button" id="cal-modal-create-btn" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creador'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=creador'}" class="px-4 py-2.5 rounded-lg text-xs font-bold bg-loyola hover:bg-red-800 text-white flex items-center gap-2">
                 <i class="fa-solid fa-plus"></i> Crear Nueva Prueba
             </button>
         </div>
@@ -147,7 +147,7 @@
         </div>
         <div class="pt-3 border-t border-neutral-100 flex items-center justify-end gap-2">
             <button type="button" onclick="closeEducatorModal(this)" class="px-4 py-2 rounded-lg text-xs font-bold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 transition-colors">Cancelar</button>
-            <button type="button" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creator'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?view=creator'}" class="px-4 py-2 rounded-lg text-xs font-bold text-white bg-loyola hover:bg-red-800 transition-colors">Sí, crear prueba</button>
+            <button type="button" onclick="if(typeof openCreatorWithContext === 'function'){openCreatorWithContext(); closeEducatorModal(this);}else if(typeof switchTopView === 'function'){switchTopView('creador'); closeEducatorModal(this);}else{window.location.href='{% url 'assessments:educator_dashboard' %}?vista=creador'}" class="px-4 py-2 rounded-lg text-xs font-bold text-white bg-loyola hover:bg-red-800 transition-colors">Sí, crear prueba</button>
         </div>
     </div>
 </div>

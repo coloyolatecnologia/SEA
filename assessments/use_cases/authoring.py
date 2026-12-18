@@ -27,7 +27,13 @@ from assessments.models import (
     UserRole,
 )
 
-MIN_QUESTION_POINTS = Decimal("0.10")
+POINT_STEP = Decimal("0.50")
+POINT_STEP_CENTS = 50
+MIN_QUESTION_POINTS = Decimal("0.50")
+HALF_STEP_POINTS_ERROR = (
+    "La puntuación de cada pregunta solo admite enteros o incrementos de 0,50 "
+    "(ej. 0,50, 1,00, 1,50, 2,00)."
+)
 DEFAULT_MAX_SCORE = Decimal("20.00")
 MAX_EXAM_POINTS = DEFAULT_MAX_SCORE
 MAX_TARGET_SCORE = Decimal("20.00")
@@ -270,64 +276,95 @@ def _from_cents(cents):
     )
 
 
+def is_valid_half_point(value):
+    try:
+        dec = Decimal(str(value).strip().replace(",", ".")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+    if dec < Decimal("0.00"):
+        return False
+    cents = int((dec * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    return cents % POINT_STEP_CENTS == 0
+
+
+def snap_to_half_point(value, *, min_value=Decimal("0.00"), max_value=MAX_QUESTION_WEIGHT):
+    try:
+        dec = Decimal(str(value).strip().replace(",", "."))
+    except (InvalidOperation, TypeError, ValueError):
+        dec = Decimal(str(min_value))
+    min_cents = _to_cents(min_value)
+    max_cents = (_to_cents(max_value) // POINT_STEP_CENTS) * POINT_STEP_CENTS
+    if min_cents % POINT_STEP_CENTS != 0:
+        min_cents = ((min_cents + POINT_STEP_CENTS - 1) // POINT_STEP_CENTS) * POINT_STEP_CENTS
+    if max_cents < min_cents:
+        return _from_cents(max_cents)
+    raw_units = (dec * Decimal("2")).to_integral_value(rounding=ROUND_HALF_UP)
+    snapped_cents = max(min_cents, min(max_cents, int(raw_units) * POINT_STEP_CENTS))
+    return _from_cents(snapped_cents)
+
+
 def _allocate_cents_proportionally(weights_cents, target_cents, *, min_item_cents=0):
-    """Allocate integer cents proportionally with any 0.01 rounding remainder on the final item."""
+    """Allocate integer cents proportionally in strict 0,50 (50-cent) increments."""
     count = len(weights_cents)
     if count == 0:
         return []
     target_cents = max(0, int(target_cents))
+    target_units = target_cents // POINT_STEP_CENTS
     if count == 1:
-        return [target_cents]
+        return [target_units * POINT_STEP_CENTS]
 
     clean_weights = [max(0, int(w)) for w in weights_cents]
 
-    def _pure_proportional(w_list, total_target):
+    def _pure_proportional_units(w_list, total_units):
         n = len(w_list)
         if n == 0:
             return []
         if n == 1:
-            return [total_target]
+            return [total_units]
         total_w = sum(w_list)
         out = [0] * n
         running = 0
         for i in range(n - 1):
             if total_w > 0:
-                raw_share = (Decimal(total_target) * Decimal(w_list[i])) / Decimal(total_w)
+                raw_share = (Decimal(total_units) * Decimal(w_list[i])) / Decimal(total_w)
             else:
-                raw_share = Decimal(total_target) / Decimal(n)
+                raw_share = Decimal(total_units) / Decimal(n)
             share = int(raw_share.to_integral_value(rounding=ROUND_HALF_UP))
-            share = max(0, min(share, total_target - running))
+            share = max(0, min(share, total_units - running))
             out[i] = share
             running += share
-        out[-1] = max(0, total_target - running)
+        out[-1] = max(0, total_units - running)
         return out
 
-    allocated = _pure_proportional(clean_weights, target_cents)
+    allocated_units = _pure_proportional_units(clean_weights, target_units)
 
-    floor_cents = max(0, int(min_item_cents))
-    if floor_cents > 0 and floor_cents * count <= target_cents:
+    raw_floor = max(0, int(min_item_cents))
+    floor_units = (raw_floor + POINT_STEP_CENTS - 1) // POINT_STEP_CENTS if raw_floor > 0 else 0
+    if floor_units > 0 and floor_units * count <= target_units:
         pinned = {}
         while True:
-            below = [i for i, val in enumerate(allocated) if i not in pinned and val < floor_cents]
+            below = [i for i, val in enumerate(allocated_units) if i not in pinned and val < floor_units]
             if not below:
                 break
             for i in below:
-                pinned[i] = floor_cents
+                pinned[i] = floor_units
             free_indices = [i for i in range(count) if i not in pinned]
-            remaining = target_cents - sum(pinned.values())
+            remaining = target_units - sum(pinned.values())
             if not free_indices:
-                allocated = [pinned[i] for i in range(count)]
-                allocated[-1] += target_cents - sum(allocated)
+                allocated_units = [pinned[i] for i in range(count)]
+                allocated_units[-1] += target_units - sum(allocated_units)
                 break
-            free_alloc = _pure_proportional([clean_weights[i] for i in free_indices], remaining)
+            free_alloc = _pure_proportional_units([clean_weights[i] for i in free_indices], remaining)
             next_alloc = [0] * count
             for i, val in pinned.items():
                 next_alloc[i] = val
             for idx_pos, orig_i in enumerate(free_indices):
                 next_alloc[orig_i] = free_alloc[idx_pos]
-            allocated = next_alloc
+            allocated_units = next_alloc
 
-    return allocated
+    return [u * POINT_STEP_CENTS for u in allocated_units]
 
 
 def rebalance_points_to_threshold(
@@ -424,7 +461,7 @@ def _normalize_question(
             max_points = MIN_QUESTION_POINTS
         else:
             raise InvalidExam(
-                "Cada pregunta debe tener una puntuación mínima de 0,10 puntos."
+                "Cada pregunta debe tener una puntuación mínima de 0,50 puntos."
             )
     if max_points > upper_limit:
         if allow_incomplete:
@@ -433,6 +470,15 @@ def _normalize_question(
             raise InvalidExam(
                 f"La puntuación de cada pregunta no puede superar el máximo de la evaluación ({_fmt_points_es(upper_limit)} puntos)."
             )
+    if not is_valid_half_point(max_points):
+        if allow_incomplete:
+            max_points = snap_to_half_point(
+                max_points,
+                min_value=MIN_QUESTION_POINTS,
+                max_value=upper_limit,
+            )
+        else:
+            raise InvalidExam(HALF_STEP_POINTS_ERROR)
 
     payload = question_data.get("correct_answer_payload") or {}
     if not isinstance(payload, dict):
@@ -566,7 +612,7 @@ def create_exam(*, creator, title, subject="", grade="", section="", start_windo
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if not allow_empty_questions and total_points < MIN_QUESTION_POINTS:
             raise InvalidExam(
-                "La evaluación debe tener al menos 0,10 puntos en total."
+                "La evaluación debe tener al menos 0,50 puntos en total."
             )
         if (
             not allow_empty_questions
@@ -680,7 +726,7 @@ def update_exam(*, exam, educator, title, subject=None, grade=None, section=None
             ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if not allow_empty_questions and total_points < MIN_QUESTION_POINTS:
                 raise InvalidExam(
-                    "La evaluación debe tener al menos 0,10 puntos en total."
+                    "La evaluación debe tener al menos 0,50 puntos en total."
                 )
             if (
                 not allow_empty_questions
@@ -769,10 +815,12 @@ def get_exam_publish_blocker(exam):
         if not (question.prompt_content or "").strip():
             return f"La pregunta {idx} no tiene enunciado."
         if question.max_points is None or Decimal(str(question.max_points)) < MIN_QUESTION_POINTS:
-            return f"La pregunta {idx} debe tener una puntuación mínima de 0,10 puntos."
+            return f"La pregunta {idx} debe tener una puntuación mínima de 0,50 puntos."
         q_pts = Decimal(str(question.max_points)).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
+        if not is_valid_half_point(q_pts):
+            return f"La pregunta {idx} debe usar enteros o incrementos de 0,50 puntos."
         if q_pts > exam_max_dec:
             return (
                 f"La pregunta {idx} supera la nota máxima de la evaluación "

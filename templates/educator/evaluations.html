@@ -11,13 +11,13 @@
             <h2 class="text-2xl font-black text-neutral-900">Evaluaciones</h2>
             <p class="text-xs text-neutral-500 mt-0.5">{{ exam_count }} evaluaciones · {{ in_progress_count }} en curso · {{ submitted_count }} por calificar · {{ graded_count }} calificadas</p>
         </div>
-        <a href="{% url 'assessments:exam_create' %}?classic=1" class="text-xs font-bold px-4 py-2 rounded-lg bg-loyola hover:bg-red-800 text-white">Crear Nueva Prueba</a>
+        <a href="{% url 'assessments:exam_create' %}?completo=1" class="text-xs font-bold px-4 py-2 rounded-lg bg-loyola hover:bg-red-800 text-white">Crear Nueva Prueba</a>
     </div>
 
     <form method="get" class="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-wrap items-end gap-3">
         <div>
             <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Grado</label>
-            <select name="grade" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+            <select name="grado" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
                 <option value="">Todos</option>
                 {% for level, grades in grade_options %}
                     <optgroup label="{{ level }}">
@@ -28,7 +28,7 @@
         </div>
         <div>
             <label class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Sección</label>
-            <select name="section" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+            <select name="seccion" class="text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
                 <option value="">Todas</option>
                 {% for section in section_options %}<option value="{{ section }}" {% if section == section_filter %}selected{% endif %}>{{ section }}</option>{% endfor %}
             </select>
@@ -90,7 +90,7 @@
                                     {% endif %}
                                     <a href="{% url 'assessments:exam_detail' exam.pk %}" data-exam-detail-link="true" class="eval-action-btn eval-action-detail inline-flex items-center bg-charcoal text-white px-3 py-1.5 rounded-lg font-bold hover:bg-neutral-800 transition-colors">Monitorear</a>
                                 {% endif %}
-                                <a href="{% url 'assessments:educator_stats' %}?exam={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 transition-colors">Estadísticas</a>
+                                <a href="{% url 'assessments:educator_stats' %}?completo=1&#38;examen={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 transition-colors">Estadísticas</a>
                             </div>
                         </td>
                     </tr>

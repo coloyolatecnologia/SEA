@@ -283,7 +283,7 @@ class EducatorCrudTests(TestCase):
         )
         self.assertRedirects(
             response,
-            f"{reverse('assessments:educator_dashboard')}?view=evaluations&subview=monitor",
+            f"{reverse('assessments:educator_dashboard')}?vista=evaluaciones&subvista=monitoreo",
             fetch_redirect_response=False,
         )
         self.assertFalse(Exam.objects.active().filter(pk=self.exam.pk).exists())
@@ -964,16 +964,16 @@ class BuilderPopupAndHistoryIsolationTests(TestCase):
         self.assertEqual(dr_other.json()["counts"]["submitted"], 0)
         self.assertEqual(dr_other.json()["submissions"], [])
 
-        # Verify 30000 ms polling interval and lifecycle cleanup hooks in JS assets
+        # Verify live polling interval and lifecycle cleanup hooks in JS assets
         eval_js = (settings.BASE_DIR / "static" / "js" / "educator_evaluations.js").read_text(encoding="utf-8")
         portal_js = (settings.BASE_DIR / "static" / "js" / "educator_portal.js").read_text(encoding="utf-8")
-        self.assertIn("MONITOR_POLL_INTERVAL_MS = 30000", eval_js)
+        self.assertIn("MONITOR_POLL_INTERVAL_MS = 4000", eval_js)
         self.assertNotIn("setInterval(loadMonitor, 5000)", eval_js)
         self.assertIn("stopMonitorPolling", eval_js)
         self.assertIn("window.clearInterval", eval_js)
         self.assertIn("pagehide", eval_js)
         self.assertIn("beforeunload", eval_js)
-        self.assertIn("DASHBOARD_MONITOR_POLL_MS = 30000", portal_js)
+        self.assertIn("DASHBOARD_MONITOR_POLL_MS = 5000", portal_js)
         self.assertIn("stopDashboardMonitorPolling", portal_js)
         self.assertIn("window.clearInterval", portal_js)
         self.assertIn("pagehide", portal_js)

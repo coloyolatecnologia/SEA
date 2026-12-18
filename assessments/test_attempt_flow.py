@@ -366,13 +366,11 @@ class AttemptFlowTests(TestCase):
             data=json.dumps({"answers": {str(self.question.pk): "Respuesta 123"}}),
             content_type="application/json",
         )
-        # Re-opening exam link in the SAME session redirects straight to completion (blocks going back into exam)
+        # Re-opening exam link on a shared PC stays accessible (200) for subsequent students,
+        # while entry.html enforces the per-tab post-submit return guard (examCompletedTab).
         reopen_same = self.client.get(self.entry_url)
-        self.assertRedirects(
-            reopen_same,
-            self.complete_url,
-            fetch_redirect_response=False,
-        )
+        self.assertEqual(reopen_same.status_code, 200)
+        self.assertContains(reopen_same, "examCompletedTab:")
 
         # Re-entering already-submitted cédula in SAME session shows exact message
         dup_same = self.client.post(

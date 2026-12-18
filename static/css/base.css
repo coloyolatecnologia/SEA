@@ -2095,28 +2095,136 @@ html.dark-mode .exam-live-time-tracker.is-warning {
 
 .student-entry-shell {
     width: 100%;
-    min-height: 100%;
+    min-height: 100dvh;
+    height: 100%;
     margin: 0;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr;
     gap: 0;
     align-items: stretch;
 }
 
 .student-entry-shell .exam-intro {
     min-height: 100%;
-    padding: clamp(28px, 5vw, 64px);
+    padding: clamp(24px, 3.6vw, 48px);
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
+    gap: 1.1rem;
     text-align: center;
     border-radius: 0;
+    box-shadow: none;
+}
+
+.student-entry-shell .exam-intro .exam-meta-grid {
+    margin-top: 0;
+    width: min(440px, 100%);
 }
 
 .student-entry-shell .student-entry-card {
-    width: min(454px, calc(100% - 48px));
+    width: min(440px, 100%);
+    padding: 26px 28px;
+    background: #ffffff;
+    color: #18181b;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 16px;
+    text-align: left;
     justify-self: center;
     align-self: center;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32);
+}
+
+.student-entry-shell .student-entry-card .card-heading h2 {
+    color: #18181b;
+    text-align: center;
+}
+
+.student-entry-shell .student-entry-card label {
+    color: #27272a;
+}
+
+.student-entry-shell .student-entry-card .notice {
+    margin-top: 18px;
+    text-align: left;
+    color: #3f3f46;
+}
+
+.student-entry-shell .student-entry-card .notice strong {
+    color: #18181b;
+}
+
+.student-entry-backdrop {
+    position: relative;
+    min-height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    background-color: #18181b;
+    border-radius: 0;
+}
+
+.student-entry-backdrop-photo {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+}
+
+.student-entry-backdrop-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(15, 15, 16, 0.25) 0%, rgba(15, 15, 16, 0.55) 100%);
+}
+
+.student-entry-quote-card {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    text-align: center;
+    background: rgba(24, 24, 27, 0.72);
+    backdrop-filter: blur(6px);
+    padding: 1rem 1.75rem;
+    border-radius: 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.student-entry-quote-main {
+    font-size: clamp(1.5rem, 2.5vw, 2.2rem);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+    margin: 0;
+}
+
+.student-entry-quote-author {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #e4e4e7;
+    margin: 0;
+}
+
+.student-entry-overlay-footer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 1rem;
+    z-index: 1;
+    margin: 0;
+    padding: 0 1.25rem;
+    background: transparent;
+}
+
+.student-entry-overlay-footer .student-footer-quote {
+    color: rgba(255, 255, 255, 0.88);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
 
 .student-shell .receipt-row,
@@ -2131,6 +2239,13 @@ html.dark-mode .exam-live-time-tracker.is-warning {
     align-items: center;
     justify-content: center;
     justify-content: safe center;
+}
+
+#main-content:has(> .student-entry-shell) {
+    align-items: stretch;
+    justify-content: flex-start;
+    padding: 0;
+    background-color: #0f0f10;
 }
 
 [hidden] {
@@ -2157,12 +2272,18 @@ html.dark-mode .exam-live-time-tracker.is-warning {
     }
 
     .student-entry-shell {
-        min-height: 0;
+        min-height: 100dvh;
+        height: auto;
+        grid-template-rows: auto auto;
     }
 
     .student-entry-shell .exam-intro {
         min-height: 0;
-        border-radius: var(--radius);
+        border-radius: 0;
+    }
+
+    .student-entry-backdrop {
+        min-height: 240px;
     }
 
     .exam-sidebar,

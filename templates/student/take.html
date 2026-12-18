@@ -13,6 +13,9 @@
     data-submit-url="{{ submit_url }}"
     data-complete-url="{{ complete_url }}"
     data-exam-token="{{ test_exam_token|default:exam.link_token }}"
+    data-submission-id="{{ submission_id|default:'' }}"
+    data-student-cedula="{{ student_cedula|default:'' }}"
+    data-is-test-mode="{% if is_test_mode %}true{% else %}false{% endif %}"
     data-remaining-seconds="{{ remaining_seconds }}"
     data-deadline-iso="{{ deadline|date:'c' }}"
     data-server-now-iso="{{ server_now|date:'c' }}"
@@ -360,5 +363,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/student_exam.js' %}?v=20261217d" defer></script>
+<script src="{% static 'js/student_exam.js' %}?v=20261218e" defer></script>
 {% endblock %}

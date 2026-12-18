@@ -522,7 +522,7 @@ class PortalsIntegrationTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Portal Docente")
         self.assertContains(response, 'id="portal-nav-back"')
-        self.assertContains(response, 'data-fallback-url="/educator/"')
+        self.assertContains(response, 'data-fallback-url="/docente/"')
         self.assertNotContains(response, "Volver al panel")
         self.assertNotContains(response, 'href="/supervision/"')
         self.assertContains(response, "Seleccione un año")

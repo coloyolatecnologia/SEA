@@ -103,7 +103,7 @@
                                                 <a href="{% url 'assessments:exam_edit' exam.pk %}" data-draft-edit-link="true" class="eval-action-btn eval-draft-edit-btn inline-flex items-center gap-1.5 bg-charcoal text-white px-2.5 py-1.5 rounded-lg font-bold hover:bg-neutral-800 whitespace-nowrap transition-colors">
                                                     <i class="fa-solid fa-pen-to-square text-[10px]" aria-hidden="true"></i> Editar
                                                 </a>
-                                                <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
+                                                <a href="{% url 'assessments:educator_stats' %}?completo=1&#38;examen={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
                                             </div>
                                         {% elif exam.can_launch_test_mode and exam.question_count %}
                                             <div class="eval-actions-matrix eval-actions-matrix-3" data-eval-actions-matrix="3">
@@ -114,12 +114,12 @@
                                                         <i class="fa-solid fa-flask text-[10px] text-neutral-500" aria-hidden="true"></i> Probar
                                                     </button>
                                                 </form>
-                                                <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
+                                                <a href="{% url 'assessments:educator_stats' %}?completo=1&#38;examen={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
                                             </div>
                                         {% else %}
                                             <div class="eval-actions-matrix eval-actions-matrix-2" data-eval-actions-matrix="2">
                                                 <a href="{% url 'assessments:exam_detail' exam.pk %}" data-exam-detail-link="true" class="eval-action-btn eval-action-detail inline-flex items-center bg-charcoal text-white px-2.5 py-1.5 rounded-lg font-bold hover:bg-neutral-800 whitespace-nowrap transition-colors">Ver</a>
-                                                <a href="{% url 'assessments:educator_stats' %}?classic=1&#38;exam={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
+                                                <a href="{% url 'assessments:educator_stats' %}?completo=1&#38;examen={{ exam.pk }}" class="eval-action-btn eval-stats-link inline-flex items-center font-bold rounded-lg px-2.5 py-1.5 whitespace-nowrap transition-colors">Estadísticas</a>
                                             </div>
                                         {% endif %}
                                         <form method="post" action="{% url 'assessments:exam_delete' exam.pk %}" data-delete-exam-form="true" class="inline-flex shrink-0" data-confirm-title="Mover a la papelera" data-confirm-label="Mover a papelera" data-confirm-danger="true" data-confirm-icon="fa-solid fa-trash-can" data-confirm="«{{ exam.title }}» pasará a la Papelera durante {{ trash_retention_days|default:14 }} días para que puedas restaurarla. Luego se retirará de las vistas activas conservando su registro en auditoría.">

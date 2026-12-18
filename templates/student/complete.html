@@ -104,6 +104,7 @@
     const isTestMode = {{ is_test_mode|yesno:"true,false" }};
     const examToken = "{{ exam.link_token|escapejs }}";
     const submissionId = "{{ submission.pk|escapejs }}";
+    const studentCedula = "{{ student_cedula|default:''|escapejs }}";
     if (isTestMode) {
         try {
             if (submissionId) {
@@ -113,12 +114,26 @@
         return;
     }
     try {
+        // Never persist an exam-wide lock; scope strictly to exam + student cedula/attempt,
+        // and lock only this submitted tab from returning to the entry page.
         if (examToken) {
-            window.sessionStorage.setItem("examSubmitted:" + examToken, "1");
+            window.sessionStorage.removeItem("examSubmitted:" + examToken);
+            window.sessionStorage.setItem("examCompletedTab:" + examToken, window.location.href);
+        }
+        const attemptScope = [studentCedula, submissionId].filter(Boolean).join(":");
+        if (examToken && attemptScope) {
+            window.sessionStorage.setItem("examSubmitted:" + examToken + ":" + attemptScope, "1");
         }
         if (submissionId) {
             window.localStorage.removeItem("examDraft:" + submissionId);
             window.sessionStorage.setItem("examSubmitted:sub:" + submissionId, "1");
+        }
+    } catch (_) {}
+    try {
+        if (typeof BroadcastChannel === "function") {
+            const ch = new BroadcastChannel("loyola_exam_activity");
+            ch.postMessage({ type: "attempt_submitted", examToken, submissionId, ts: Date.now() });
+            ch.close();
         }
     } catch (_) {}
 

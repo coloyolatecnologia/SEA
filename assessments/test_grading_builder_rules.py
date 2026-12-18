@@ -986,7 +986,7 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(resp_zero_q.status_code, 400)
-        self.assertIn("0,1", resp_zero_q.json().get("error", ""))
+        self.assertIn("0,50", resp_zero_q.json().get("error", ""))
 
         # 0.05-point question rejected
         resp_below_min = self.client.post(
@@ -1038,12 +1038,12 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         self.assertEqual(resp_zero_total.status_code, 400)
         self.assertIn("0 puntos totales", resp_zero_total.json().get("error", ""))
 
-        # 0.1-point question succeeds when total equals a standardized threshold (0.10 + 4.90 = 5.00)
-        resp_min_ok = self.client.post(
+        # Non-0,50 decimals (0.10, 1.67, 1.85) are rejected; 0.50-step questions succeed (0.50 + 4.50 = 5.00)
+        resp_invalid_dec = self.client.post(
             save_url,
             data=json.dumps(
                 {
-                    "title": "Pregunta 0.1 pts",
+                    "title": "Pregunta 1.67 pts",
                     "subject": "Programación",
                     "grade": "4to Año",
                     "section": "A",
@@ -1054,8 +1054,35 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
                         {
                             "title": "General",
                             "questions": [
-                                {"type": "truefalse", "prompt": "Mínimo", "points": 0.1, "answer": True},
-                                {"type": "truefalse", "prompt": "Resto", "points": 4.9, "answer": False},
+                                {"type": "truefalse", "prompt": "P1", "points": 1.67, "answer": True},
+                                {"type": "truefalse", "prompt": "P2", "points": 3.33, "answer": False},
+                            ],
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_invalid_dec.status_code, 400)
+        self.assertIn("0,50", resp_invalid_dec.json().get("error", ""))
+
+        resp_min_ok = self.client.post(
+            save_url,
+            data=json.dumps(
+                {
+                    "title": "Pregunta 0.50 pts",
+                    "subject": "Programación",
+                    "grade": "4to Año",
+                    "section": "A",
+                    "date": today_iso,
+                    "duration": 30,
+                    "max_score": "5,00",
+                    "sections": [
+                        {
+                            "title": "General",
+                            "questions": [
+                                {"type": "truefalse", "prompt": "Mínimo", "points": 0.5, "answer": True},
+                                {"type": "truefalse", "prompt": "Resto", "points": 4.5, "answer": False},
                             ],
                         }
                     ],
@@ -1067,15 +1094,15 @@ class ExamBuilderLayoutMediaRosterAndMinPointsTests(TestCase):
         saved_exam = Exam.objects.get(pk=resp_min_ok.json()["exam_id"])
         self.assertEqual(
             saved_exam.questions.order_by("order_index").first().max_points,
-            Decimal("0.10"),
+            Decimal("0.50"),
         )
 
-        # QuestionForm enforces >= 0.10
+        # QuestionForm enforces >= 0.50 and strict 0.50 half-steps
         bad_form = QuestionForm(
             data={
                 "question_type": QuestionType.TRUE_FALSE,
                 "prompt_content": "Prueba",
-                "max_points": "0.05",
+                "max_points": "1.67",
                 "correct_answer": "Verdadero",
             }
         )

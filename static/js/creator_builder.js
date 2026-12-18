@@ -31,8 +31,11 @@
         matching: "Tema del Docente",
         multimedia: "Recursos y preguntas",
     };
-    const MIN_POINTS = 0.1;
-    const MIN_POINTS_CENTS = 10;
+    const POINT_STEP = 0.5;
+    const POINT_STEP_CENTS = 50;
+    const MIN_POINTS = 0.5;
+    const MIN_POINTS_CENTS = 50;
+    const HALF_STEP_ERROR_MSG = "Solo se permiten enteros o incrementos de 0,50 (0,50, 1,00, 1,50, 2,00...).";
     const ALLOWED_MAX_SCORES = [5, 10, 15, 20];
     const DEFAULT_MAX_SCORE = 20;
     const MAX_TARGET_SCORE = 20;
@@ -47,7 +50,7 @@
         "creatorReloadNotice",
     ];
     const CREATOR_ASSET_CACHE_KEY = "loyolaCreatorAssetCacheVersion";
-    const CREATOR_ASSET_CACHE_VERSION = "20261218c";
+    const CREATOR_ASSET_CACHE_VERSION = "20261218e";
     const TEMP_DRAFT_TITLE_PREFIX = "borrador_temporal_";
     const EXAM_TITLE_ALLOWED_RE = /^[\p{L}\p{Nd} _.]+$/u;
     const EXAM_TITLE_DISALLOWED_RE = /[^\p{L}\p{Nd} _.]/gu;
@@ -449,29 +452,50 @@
         return nearest;
     }
 
+    function isValidHalfStepCents(cents) {
+        if (!Number.isFinite(cents) || cents < 0) return false;
+        return Math.round(cents) % POINT_STEP_CENTS === 0;
+    }
+
+    function snapCentsToHalfStep(cents, options) {
+        const opts = options || {};
+        const allowZero = Boolean(opts.allowZero);
+        const minCents = allowZero ? 0 : MIN_POINTS_CENTS;
+        const rawMax = typeof opts.maxCents === "number" ? opts.maxCents : toCents(MAX_TARGET_SCORE);
+        const maxCents = Math.floor(Math.max(0, rawMax) / POINT_STEP_CENTS) * POINT_STEP_CENTS;
+        if (maxCents < minCents) {
+            return allowZero ? 0 : maxCents;
+        }
+        const raw = Math.max(0, Math.round(Number(cents) || 0));
+        let snapped = Math.round(raw / POINT_STEP_CENTS) * POINT_STEP_CENTS;
+        if (snapped < minCents) snapped = minCents;
+        if (snapped > maxCents) snapped = maxCents;
+        return snapped;
+    }
+
     function allocateCentsProportionally(weightsCents, targetCents) {
         const count = weightsCents.length;
         if (count === 0) return [];
-        const cleanTarget = Math.max(0, Math.round(Number(targetCents) || 0));
-        if (count === 1) return [cleanTarget];
+        const targetUnits = Math.floor(Math.max(0, Math.round(Number(targetCents) || 0)) / POINT_STEP_CENTS);
+        if (count === 1) return [targetUnits * POINT_STEP_CENTS];
 
         const cleanWeights = weightsCents.map(function (w) {
             return Math.max(0, Math.round(Number(w) || 0));
         });
         const totalWeight = cleanWeights.reduce(function (acc, w) { return acc + w; }, 0);
-        const allocated = new Array(count).fill(0);
+        const allocatedUnits = new Array(count).fill(0);
         let running = 0;
 
         for (let i = 0; i < count - 1; i += 1) {
             const rawShare = totalWeight > 0
-                ? (cleanTarget * cleanWeights[i]) / totalWeight
-                : (cleanTarget / count);
-            const share = Math.max(0, Math.min(Math.round(rawShare), cleanTarget - running));
-            allocated[i] = share;
+                ? (targetUnits * cleanWeights[i]) / totalWeight
+                : (targetUnits / count);
+            const share = Math.max(0, Math.min(Math.round(rawShare), targetUnits - running));
+            allocatedUnits[i] = share;
             running += share;
         }
-        allocated[count - 1] = Math.max(0, cleanTarget - running);
-        return allocated;
+        allocatedUnits[count - 1] = Math.max(0, targetUnits - running);
+        return allocatedUnits.map(function (u) { return u * POINT_STEP_CENTS; });
     }
 
     function syncThresholdSelectorUI(thresholdValue) {
@@ -502,6 +526,7 @@
     function sanitizeDecimalPointsInput(input, maxLimit, isBlur, options) {
         if (!input) return NaN;
         const allowZero = Boolean(options && options.allowZero);
+        const maxCents = Math.floor(Math.max(0, toCents(maxLimit)) / POINT_STEP_CENTS) * POINT_STEP_CENTS;
         const raw = String(input.value || "");
         let text = raw.replace(/\./g, ",").replace(/[^0-9,]/g, "");
         const firstComma = text.indexOf(",");
@@ -515,19 +540,35 @@
             nextVal = nextVal.slice(0, -1);
         }
         let parsed = parsePointsValue(nextVal);
-        if (!Number.isNaN(parsed) && maxLimit >= 0 && parsed > maxLimit) {
-            parsed = maxLimit;
-            nextVal = formatNumber(maxLimit);
+        const invalidDecimalTyping =
+            firstComma >= 0 &&
+            (
+                (decPart.length === 1 && decPart !== "0" && decPart !== "5") ||
+                (decPart.length === 2 && decPart !== "00" && decPart !== "50")
+            );
+        if (!Number.isNaN(parsed) && maxLimit >= 0 && toCents(parsed) > maxCents) {
+            parsed = fromCents(maxCents);
+            nextVal = formatCents(maxCents);
         } else if (isBlur) {
             if (!nextVal.trim() || Number.isNaN(parsed) || parsed < 0) {
-                parsed = 0;
-                nextVal = formatNumber(0);
+                const fallbackCents = allowZero ? 0 : Math.min(maxCents, MIN_POINTS_CENTS);
+                parsed = fromCents(fallbackCents);
+                nextVal = formatCents(fallbackCents);
             } else {
-                if (!allowZero && parsed < MIN_POINTS && parsed > 0) {
-                    parsed = MIN_POINTS;
-                }
-                nextVal = formatNumber(parsed);
+                const snappedCents = snapCentsToHalfStep(toCents(parsed), {
+                    allowZero: allowZero,
+                    maxCents: maxCents,
+                });
+                parsed = fromCents(snappedCents);
+                nextVal = formatCents(snappedCents);
             }
+        } else if (invalidDecimalTyping && !Number.isNaN(parsed)) {
+            const snappedTypingCents = snapCentsToHalfStep(toCents(parsed), {
+                allowZero: allowZero,
+                maxCents: maxCents,
+            });
+            parsed = fromCents(snappedTypingCents);
+            nextVal = formatCents(snappedTypingCents);
         }
         if (input.value !== nextVal) {
             input.value = nextVal;
@@ -592,24 +633,22 @@
     function distributeEvenCents(count, poolCents) {
         const n = Math.max(0, Math.floor(Number(count) || 0));
         if (n === 0) return [];
-        const cleanPool = Math.max(0, Math.round(Number(poolCents) || 0));
-        if (cleanPool < MIN_POINTS_CENTS) {
+        const totalUnits = Math.floor(Math.max(0, Math.round(Number(poolCents) || 0)) / POINT_STEP_CENTS);
+        if (totalUnits <= 0) {
             return new Array(n).fill(0);
         }
-        if (cleanPool < n * MIN_POINTS_CENTS) {
-            const fitCount = Math.floor(cleanPool / MIN_POINTS_CENTS);
+        if (totalUnits < n) {
             const result = new Array(n).fill(0);
-            const remainder = cleanPool - fitCount * MIN_POINTS_CENTS;
-            for (let i = 0; i < fitCount; i += 1) {
-                result[i] = MIN_POINTS_CENTS + (i === 0 ? remainder : 0);
+            for (let i = 0; i < totalUnits; i += 1) {
+                result[i] = POINT_STEP_CENTS;
             }
             return result;
         }
-        const base = Math.floor(cleanPool / n);
-        const rem = cleanPool - base * n;
+        const baseUnits = Math.floor(totalUnits / n);
+        const remUnits = totalUnits - baseUnits * n;
         const result = new Array(n);
         for (let i = 0; i < n; i += 1) {
-            result[i] = base + (i < rem ? 1 : 0);
+            result[i] = (baseUnits + (i < remUnits ? 1 : 0)) * POINT_STEP_CENTS;
         }
         return result;
     }
@@ -617,7 +656,7 @@
     function allocateWithMinFloor(weightsCents, targetCents) {
         const n = weightsCents.length;
         if (n === 0) return [];
-        const cleanTarget = Math.max(0, Math.round(Number(targetCents) || 0));
+        const cleanTarget = Math.floor(Math.max(0, Math.round(Number(targetCents) || 0)) / POINT_STEP_CENTS) * POINT_STEP_CENTS;
         if (cleanTarget < n * MIN_POINTS_CENTS) {
             return distributeEvenCents(n, cleanTarget);
         }
@@ -921,13 +960,11 @@
             return;
         }
 
-        // Blur / Change / +/- step: educator can NEVER manually leave 0,00
-        let finalCents = rawCents;
-        if (Number.isNaN(desiredValue) || finalCents < MIN_POINTS_CENTS) {
-            finalCents = Math.min(maxAllowedCents, MIN_POINTS_CENTS);
-        } else if (finalCents > maxAllowedCents) {
-            finalCents = maxAllowedCents;
-        }
+        // Blur / Change / +/- step: educator can NEVER manually leave 0,00 or non-0,50 decimals
+        const maxSnappedCents = Math.floor(maxAllowedCents / POINT_STEP_CENTS) * POINT_STEP_CENTS;
+        let finalCents = Number.isNaN(desiredValue)
+            ? Math.min(maxSnappedCents, MIN_POINTS_CENTS)
+            : snapCentsToHalfStep(rawCents, { allowZero: false, maxCents: maxSnappedCents });
         setCardPointsManual(editedCard, true);
         setCardPointsCents(editedCard, finalCents);
 
@@ -962,9 +999,12 @@
         const maxAllowedSecCents = Math.max(0, targetCents - otherManualTotal);
 
         const rawCents = Number.isNaN(desiredValue) ? 0 : toCents(desiredValue);
-        let clampedSecCents = Math.max(0, Math.min(maxAllowedSecCents, rawCents));
-        if (isBlur && maxAllowedSecCents >= MIN_POINTS_CENTS && clampedSecCents < MIN_POINTS_CENTS) {
-            clampedSecCents = Math.min(maxAllowedSecCents, editedCards.length * MIN_POINTS_CENTS);
+        const maxSnappedSecCents = Math.floor(maxAllowedSecCents / POINT_STEP_CENTS) * POINT_STEP_CENTS;
+        let clampedSecCents = isBlur
+            ? snapCentsToHalfStep(rawCents, { allowZero: true, maxCents: maxSnappedSecCents })
+            : Math.max(0, Math.min(maxSnappedSecCents, rawCents));
+        if (isBlur && maxSnappedSecCents >= MIN_POINTS_CENTS && clampedSecCents < MIN_POINTS_CENTS) {
+            clampedSecCents = Math.min(maxSnappedSecCents, editedCards.length * MIN_POINTS_CENTS);
         }
         if (secInput && (isBlur || rawCents > maxAllowedSecCents)) {
             secInput.value = formatCents(clampedSecCents);
@@ -1240,25 +1280,35 @@
 
     function getDashboardBasePath() {
         const initEl = document.getElementById("portal-init-data");
-        return (initEl && initEl.getAttribute("data-dashboard-url")) || "/educator/";
+        return (initEl && initEl.getAttribute("data-dashboard-url")) || "/docente/";
+    }
+
+    function isExamEditPath(pathname) {
+        const p = String(pathname || window.location.pathname || "");
+        return /^\/docente\/evaluaciones\/\d+\/editar\/?$/.test(p) || /^\/educator\/exams\/\d+\/edit\/?$/.test(p);
+    }
+
+    function matchExamEditPathId(pathname) {
+        const p = String(pathname || window.location.pathname || "");
+        return p.match(/^\/docente\/evaluaciones\/(\d+)\/editar\/?$/) || p.match(/^\/educator\/exams\/(\d+)\/edit\/?$/);
     }
 
     function getCurrentCreatorHref(explicitExamId) {
         const draftId = explicitExamId !== undefined ? explicitExamId : state.editingExamId;
-        const editPathMatch = String(window.location.pathname || "").match(/^\/educator\/exams\/(\d+)\/edit\/?$/);
+        const editPathMatch = matchExamEditPathId(window.location.pathname);
         if (editPathMatch && (!draftId || String(editPathMatch[1]) === String(draftId))) {
             return window.location.pathname;
         }
         const base = getDashboardBasePath();
         return draftId
-            ? (base + "?view=creator&edit=" + encodeURIComponent(String(draftId)))
-            : (base + "?view=creator");
+            ? (base + "?vista=creador&editar=" + encodeURIComponent(String(draftId)))
+            : (base + "?vista=creador");
     }
 
     function syncCreatorUrlWithDraftId(examId) {
         const draftId = examId || state.editingExamId;
         if (!draftId) return;
-        const onEditPath = /^\/educator\/exams\/\d+\/edit\/?$/.test(String(window.location.pathname || ""));
+        const onEditPath = isExamEditPath(window.location.pathname);
         if (!isCreatorViewVisible() && !onEditPath) return;
         if (!window.history || typeof window.history.replaceState !== "function") return;
         try {
@@ -2023,9 +2073,9 @@
             try {
                 const parsed = new URL(candidateUrl, window.location.origin);
                 const isSameCreator =
-                    /^\/educator\/exams\/\d+\/edit\/?$/.test(parsed.pathname) ||
-                    ((parsed.pathname === "/educator/" || parsed.pathname === "/educator") &&
-                        (parsed.searchParams.get("view") || "home") === "creator");
+                    isExamEditPath(parsed.pathname) ||
+                    ((parsed.pathname === "/docente/" || parsed.pathname === "/docente" || parsed.pathname === "/educator/" || parsed.pathname === "/educator") &&
+                        ((parsed.searchParams.get("vista") || parsed.searchParams.get("view") || "home") === "creator" || (parsed.searchParams.get("vista") || "") === "creador"));
                 if (!isSameCreator) {
                     return parsed.href;
                 }
@@ -2034,10 +2084,11 @@
         if (saveResult && saveResult.evaluations_url) {
             return saveResult.evaluations_url;
         }
+        const dashBase = getDashboardBasePath();
         if (saveResult && saveResult.exam_id) {
-            return "/educator/?view=evaluations&subview=monitor&draft=" + encodeURIComponent(saveResult.exam_id);
+            return dashBase + "?vista=evaluaciones&subvista=monitoreo&borrador=" + encodeURIComponent(saveResult.exam_id);
         }
-        return "/educator/?view=evaluations&subview=monitor";
+        return dashBase + "?vista=evaluaciones&subvista=monitoreo";
     }
 
     function handleCreatorPopstate() {
@@ -2341,15 +2392,16 @@
             }
         });
         root.addEventListener("beforeinput", function (event) {
-            if (!event.target || !event.target.matches || !event.target.matches("[data-points]")) {
+            if (!event.target || !event.target.matches || !event.target.matches("[data-points], [data-section-points]")) {
                 return;
             }
             if (event.inputType && (event.inputType.indexOf("delete") === 0 || event.inputType === "historyUndo" || event.inputType === "historyRedo")) {
                 return;
             }
             const input = event.target;
-            const qCard = input.closest("[data-question]");
-            if (!qCard) return;
+            const isSectionField = input.matches("[data-section-points]");
+            const qCard = isSectionField ? null : input.closest("[data-question]");
+            if (!isSectionField && !qCard) return;
             const incoming = typeof event.data === "string" ? event.data : "";
             if (incoming && !/^[0-9.,]+$/.test(incoming)) {
                 event.preventDefault();
@@ -2358,7 +2410,35 @@
             const start = input.selectionStart != null ? input.selectionStart : input.value.length;
             const end = input.selectionEnd != null ? input.selectionEnd : input.value.length;
             const proposed = (input.value.slice(0, start) + incoming + input.value.slice(end)).replace(/\./g, ",");
-            const maxAllowedCents = getMaxAllowedCentsForCard(qCard);
+            const commaIdx = proposed.indexOf(",");
+            if (commaIdx >= 0) {
+                if (proposed.indexOf(",", commaIdx + 1) >= 0) {
+                    event.preventDefault();
+                    return;
+                }
+                const decPart = proposed.slice(commaIdx + 1);
+                if (decPart.length > 2) {
+                    event.preventDefault();
+                    return;
+                }
+                if (decPart.length === 1 && decPart !== "0" && decPart !== "5") {
+                    event.preventDefault();
+                    return;
+                }
+                if (decPart.length === 2 && decPart !== "00" && decPart !== "50") {
+                    event.preventDefault();
+                    return;
+                }
+            }
+            if (isSectionField) {
+                const maxSecCents = toCents(getTargetMaxScore());
+                const parsedSec = parsePointsValue(proposed);
+                if (!Number.isNaN(parsedSec) && toCents(parsedSec) > maxSecCents) {
+                    event.preventDefault();
+                }
+                return;
+            }
+            const maxAllowedCents = Math.floor(getMaxAllowedCentsForCard(qCard) / POINT_STEP_CENTS) * POINT_STEP_CENTS;
             if (maxAllowedCents < MIN_POINTS_CENTS) {
                 event.preventDefault();
                 input.value = formatCents(0);
@@ -5163,7 +5243,8 @@
         if (!input) {
             return;
         }
-        const maxAllowedCents = getMaxAllowedCentsForCard(card);
+        const rawMaxAllowed = getMaxAllowedCentsForCard(card);
+        const maxAllowedCents = Math.floor(Math.max(0, rawMaxAllowed) / POINT_STEP_CENTS) * POINT_STEP_CENTS;
         if (maxAllowedCents < MIN_POINTS_CENTS) {
             input.value = formatCents(0);
             setCardPointsManual(card, false);
@@ -5172,8 +5253,10 @@
         }
         const parsed = parsePointsValue(input.value);
         const currentCents = Number.isNaN(parsed) ? 0 : toCents(parsed);
-        const deltaCents = Math.round(Number(delta || 0) * 100);
-        if (deltaCents < 0 && currentCents <= MIN_POINTS_CENTS) {
+        // Automatically snap/round any existing value to the nearest valid 0,50 half-point before applying the delta
+        const snappedCurrentCents = Math.round(currentCents / POINT_STEP_CENTS) * POINT_STEP_CENTS;
+        const deltaCents = Number(delta || 0) >= 0 ? POINT_STEP_CENTS : -POINT_STEP_CENTS;
+        if (deltaCents < 0 && snappedCurrentCents <= MIN_POINTS_CENTS) {
             if (currentCents === 0) {
                 return;
             }
@@ -5181,7 +5264,7 @@
             markDirtyAndPersist();
             return;
         }
-        const rawNextCents = currentCents + deltaCents;
+        const rawNextCents = snappedCurrentCents + deltaCents;
         const nextCents = Math.max(MIN_POINTS_CENTS, Math.min(maxAllowedCents, rawNextCents));
         rebalanceAfterQuestionEdit(card, fromCents(nextCents), true);
         markDirtyAndPersist();
@@ -5192,12 +5275,13 @@
         if (!input || input.disabled) {
             return;
         }
-        const targetMax = getTargetMaxScore();
+        const targetMaxCents = toCents(getTargetMaxScore());
         const parsed = parsePointsValue(input.value);
-        const current = Number.isNaN(parsed) ? 0 : parsed;
-        let next = roundHalfUp2(current + delta);
-        next = Math.max(0, Math.min(targetMax, next));
-        rebalanceAfterSectionEdit(section, next, true);
+        const currentCents = Number.isNaN(parsed) ? 0 : toCents(parsed);
+        const snappedCurrentCents = Math.round(currentCents / POINT_STEP_CENTS) * POINT_STEP_CENTS;
+        const deltaCents = Number(delta || 0) >= 0 ? POINT_STEP_CENTS : -POINT_STEP_CENTS;
+        const nextCents = Math.max(0, Math.min(targetMaxCents, snappedCurrentCents + deltaCents));
+        rebalanceAfterSectionEdit(section, fromCents(nextCents), true);
         markDirtyAndPersist();
     }
 
@@ -5324,6 +5408,12 @@
                         reason: "",
                     };
                 }
+                if (!isValidHalfStepCents(toCents(pts))) {
+                    return {
+                        ready: false,
+                        reason: HALF_STEP_ERROR_MSG,
+                    };
+                }
                 if (pts > targetMax) {
                     return {
                         ready: false,
@@ -5382,7 +5472,7 @@
         if (!totalQ || totalPts < MIN_POINTS) {
             return {
                 ready: false,
-                reason: "Total mínimo: 0,10 pts.",
+                reason: "Total mínimo: 0,50 pts.",
             };
         }
         if (toCents(totalPts) !== toCents(targetMax)) {
@@ -5447,7 +5537,12 @@
             const input = card.querySelector("[data-points]");
             const pill = card.querySelector("[data-points-pill]");
             const value = input ? parsePointsValue(input.value) : NaN;
-            const invalid = Number.isNaN(value) || value < MIN_POINTS || toCents(value) > targetCents;
+            const valueCents = Number.isNaN(value) ? NaN : toCents(value);
+            const invalid =
+                Number.isNaN(value) ||
+                valueCents < MIN_POINTS_CENTS ||
+                valueCents > targetCents ||
+                !isValidHalfStepCents(valueCents);
             if (pill) {
                 pill.classList.toggle("creator-points-invalid", invalid);
             }
@@ -5796,28 +5891,35 @@
         let totalPtsCents = 0;
         let hasLowPointQuestion = false;
         let hasHighPointQuestion = false;
+        let hasNonHalfStepQuestion = false;
         const targetCents = isAllowedThresholdScore(parsedTargetMax) ? toCents(parsedTargetMax) : toCents(DEFAULT_MAX_SCORE);
         (payload.sections || []).forEach(function (sec) {
             (sec.questions || []).forEach(function (q) {
                 questionCount += 1;
                 const pts = parsePointsValue(q.points);
-                if (Number.isNaN(pts) || pts < MIN_POINTS) {
+                const ptsCents = Number.isNaN(pts) ? NaN : toCents(pts);
+                if (Number.isNaN(pts) || ptsCents < MIN_POINTS_CENTS) {
                     hasLowPointQuestion = true;
-                } else if (toCents(pts) > targetCents) {
+                } else if (!isValidHalfStepCents(ptsCents)) {
+                    hasNonHalfStepQuestion = true;
+                } else if (ptsCents > targetCents) {
                     hasHighPointQuestion = true;
                 } else {
-                    totalPtsCents += toCents(pts);
+                    totalPtsCents += ptsCents;
                 }
             });
         });
         if (hasLowPointQuestion) {
-            errors.push("Cada pregunta debe tener una puntuación mínima de 0,10 puntos (no se permiten preguntas de 0 puntos).");
+            errors.push("Cada pregunta debe tener una puntuación mínima de 0,50 puntos (no se permiten preguntas de 0 puntos).");
+        }
+        if (hasNonHalfStepQuestion) {
+            errors.push(HALF_STEP_ERROR_MSG);
         }
         if (hasHighPointQuestion) {
             errors.push("La puntuación de cada pregunta no puede superar la nota máxima seleccionada (" + formatCents(targetCents) + " puntos).");
         }
-        if (questionCount === 0 || totalPtsCents < toCents(MIN_POINTS)) {
-            errors.push("No se puede guardar una evaluación con 0 puntos totales. Agrega al menos una pregunta con mínimo 0,10 puntos.");
+        if (questionCount === 0 || totalPtsCents < MIN_POINTS_CENTS) {
+            errors.push("No se puede guardar una evaluación con 0 puntos totales. Agrega al menos una pregunta con mínimo 0,50 puntos.");
         } else if (totalPtsCents !== targetCents) {
             errors.push("La suma de las preguntas (" + formatCents(totalPtsCents) + " pts) debe coincidir exactamente con la nota máxima seleccionada (" + formatCents(targetCents) + " pts).");
         }
@@ -6042,7 +6144,7 @@
                 root.dataset.detailUrl.replace("/0/", "/" + result.exam_id + "/");
             const fallbackDraftList =
                 result.evaluations_url ||
-                ("/educator/?view=evaluations&subview=monitor&draft=" + encodeURIComponent(result.exam_id));
+                (getDashboardBasePath() + "?vista=evaluaciones&subvista=monitoreo&borrador=" + encodeURIComponent(result.exam_id));
             const target =
                 result.redirect_url ||
                 (isPublished ? fallbackDetail : fallbackDraftList);

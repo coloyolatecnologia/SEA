@@ -1,81 +1,151 @@
-<section id="view-stats" class="view-section w-full min-w-0 box-border p-8 max-w-7xl mx-auto space-y-6">
-    <div class="flex flex-wrap justify-between items-end border-b border-neutral-200 pb-4 gap-4">
-        <div>
-            <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Estadísticas por Examen</p>
-            <h2 class="text-2xl font-black text-neutral-900 tracking-tight" id="stats-main-title">{% firstof stats_rows.0.exam_title active_exam.title "Estadísticas" %}</h2>
-            <p class="text-xs text-neutral-500 mt-0.5" id="stats-exam-meta">{% firstof stats_rows.0.exam_meta "" %}</p>
-            <blockquote class="loyola-detail-quote text-xs italic font-medium text-neutral-500 tracking-wide border-l-2 border-loyola/40 pl-3 py-0.5 mt-1.5">«Dios está en los detalles»</blockquote>
+<section id="view-stats" class="view-section w-full min-w-0 box-border p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    {% with current_stats=selected_stats_row %}
+    <div class="flex flex-wrap justify-between items-end border-b border-neutral-200 pb-4 gap-4" data-stats-top-bar>
+        <div class="min-w-0">
+            <p class="text-[10px] font-bold text-loyola uppercase tracking-widest mb-1">Estadísticas</p>
+            <h2 class="text-2xl font-black text-neutral-900 tracking-tight" id="stats-main-title">{% firstof current_stats.exam_title active_exam.title "Estadísticas" %}</h2>
+            <p class="text-xs text-neutral-500 mt-0.5" id="stats-exam-meta">{% firstof current_stats.exam_meta "" %}</p>
         </div>
-        <div class="w-full sm:w-80">
-            <label for="stats-exam-select" class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Seleccionar Examen</label>
-            <select id="stats-exam-select" onchange="updateStatsByExam()" class="w-full text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
-                {% for row in stats_rows %}
-                    <option value="{{ row.exam_id }}">{{ row.exam_title }}</option>
-                {% empty %}
-                    {% for exam in exams %}
-                        <option value="{{ exam.pk }}">{{ exam.title }}</option>
+        <div class="flex flex-wrap items-end gap-3 w-full sm:w-auto">
+            <div class="w-full sm:w-72">
+                <label for="stats-exam-select" class="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">Evaluación</label>
+                <select id="stats-exam-select" onchange="updateStatsByExam()" class="w-full text-xs font-bold border border-neutral-300 rounded-lg px-3 py-2 bg-white">
+                    {% for row in stats_rows %}
+                        <option value="{{ row.exam_id }}" {% if current_stats and row.exam_id == current_stats.exam_id %}selected{% endif %}>{{ row.exam_title }}</option>
+                    {% empty %}
+                        {% for exam in exams %}
+                            <option value="{{ exam.pk }}">{{ exam.title }}</option>
+                        {% endfor %}
                     {% endfor %}
-                {% endfor %}
-            </select>
+                </select>
+            </div>
+            <a id="stats-full-report-link" data-report-base="{% url 'assessments:educator_stats' %}?completo=1" href="{% url 'assessments:educator_stats' %}?completo=1{% if current_stats %}&amp;examen={{ current_stats.exam_id }}{% elif exams %}&amp;examen={{ exams.0.pk }}{% endif %}" class="inline-flex items-center gap-2 text-xs font-bold px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50 whitespace-nowrap transition-colors">
+                <i class="fa-solid fa-chart-simple text-loyola" aria-hidden="true"></i> Ver informe completo
+            </a>
         </div>
     </div>
 
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
-            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Promedio del Examen</p>
-            <p class="text-2xl font-black text-neutral-900 tabular-nums" id="stats-kpi-avg">{{ stats_rows.0.avg_es|default:"0,00" }} <span class="text-xs font-semibold text-neutral-400">/ {{ stats_rows.0.max_points_es|default:"20,00" }}</span></p>
-            <p class="text-[11px] text-neutral-500" id="stats-kpi-avg-sub">Nota mínima aprobatoria: {{ stats_rows.0.passing_threshold_es|default:"10,00" }} pts</p>
+    {# Cardless hairline-separated KPI strip (Aprobados, Reprobados, Entregas, Promedio de la nota del examen) #}
+    <dl data-stats-kpi-strip class="grid grid-cols-2 lg:grid-cols-4 border-y border-neutral-200 lg:divide-x divide-neutral-200">
+        <div class="py-3.5 pr-4 lg:pr-6">
+            <dt class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Aprobados</dt>
+            <dd class="mt-1 flex items-baseline gap-2" id="stats-kpi-pass">
+                <span class="text-2xl font-black text-[#14532d] tabular-nums">{{ current_stats.pass_count|default:0 }}</span>
+                {% if current_stats.pass_percent is not None %}
+                    <span class="text-xs font-semibold text-neutral-500 tabular-nums">{{ current_stats.pass_percent }}%</span>
+                {% endif %}
+            </dd>
         </div>
-
-        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
-            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregas</p>
-            <p class="text-2xl font-black text-neutral-900" id="stats-kpi-submitted">{{ stats_rows.0.submitted|default:0 }} / {{ student_count|default:0 }}</p>
-            <p class="text-[11px] text-neutral-500" id="stats-kpi-submitted-sub">Participación en el examen</p>
+        <div class="py-3.5 pl-4 lg:px-6">
+            <dt class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Reprobados</dt>
+            <dd class="mt-1 flex items-baseline gap-2" id="stats-kpi-fail">
+                <span class="text-2xl font-black text-[#7f1d1d] tabular-nums">{{ current_stats.fail_count|default:0 }}</span>
+                {% if current_stats.fail_percent is not None %}
+                    <span class="text-xs font-semibold text-neutral-500 tabular-nums">{{ current_stats.fail_percent }}%</span>
+                {% endif %}
+            </dd>
         </div>
-
-        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-1">
-            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Aprobados</p>
-            <p class="text-2xl font-black text-neutral-900" id="stats-kpi-pass">{{ stats_rows.0.passing|default:0 }}%</p>
-            <p class="text-[11px] text-neutral-500" id="stats-kpi-pass-sub">Porcentaje de aprobación</p>
+        <div class="py-3.5 pr-4 border-t border-neutral-200 lg:border-t-0 lg:px-6">
+            <dt class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Entregas</dt>
+            <dd class="mt-1 flex items-baseline gap-2" id="stats-kpi-submitted">
+                <span class="text-2xl font-black text-neutral-900 tabular-nums">{{ current_stats.submitted|default:0 }}</span>
+                {% if current_stats.roster_count %}
+                    <span class="text-xs font-semibold text-neutral-500 tabular-nums">/ {{ current_stats.roster_count }}</span>
+                {% endif %}
+            </dd>
         </div>
-
-        <div class="bg-white border border-neutral-200 rounded-2xl p-5 space-y-2">
-            <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Tiempo Promedio vs. Duración</p>
-            <p class="text-2xl font-black text-neutral-900" id="stats-kpi-time">{{ stats_rows.0.avg_minutes|default:0 }} min <span class="text-xs font-semibold text-neutral-400">/ {{ stats_rows.0.planned_minutes|default:0 }} min</span></p>
-            <p class="text-[11px] text-neutral-600 font-medium" id="stats-kpi-time-compare">Tiempo de uso frente a la duración prevista</p>
+        <div class="py-3.5 pl-4 border-t border-neutral-200 lg:border-t-0 lg:pl-6">
+            <dt class="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Promedio de la nota del examen</dt>
+            <dd class="mt-1 flex items-baseline gap-1.5 tabular-nums" id="stats-kpi-avg">
+                <span class="text-2xl font-black text-neutral-900">{% if current_stats.avg_es %}{{ current_stats.avg_es }}{% else %}—{% endif %}</span>
+                <span class="text-xs font-semibold text-neutral-500">/ {{ current_stats.max_points_es|default:"20,00" }}</span>
+            </dd>
         </div>
-    </div>
+    </dl>
 
-    <div class="loyola-roster-scroll pr-2">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4" id="stats-students-cards">
-            {% for student in stats_rows.0.students %}
-                <div class="bg-white border border-neutral-200 rounded-2xl p-5 flex flex-col justify-between gap-4">
-                    <div class="flex items-start justify-between gap-2">
-                        <div>
-                            <p class="text-sm font-black text-neutral-900">{{ student.name }}</p>
-                            <p class="text-[11px] text-neutral-500">{{ student.id }} · Tiempo: {{ student.time_used }}</p>
+    {# Question-by-question breakdown with expandable approved/failed student lists #}
+    <div data-stats-question-breakdown class="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+        <div class="px-5 py-3 border-b border-neutral-200 bg-neutral-50/70 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-black text-neutral-900 uppercase tracking-wider">Resultados por pregunta</h3>
+            <span class="text-[11px] font-semibold text-neutral-500 tabular-nums" id="stats-question-count">{{ current_stats.question_rows|length|default:0 }} preguntas</span>
+        </div>
+        <div id="stats-questions-list" class="divide-y divide-neutral-200">
+            {% for q in current_stats.question_rows %}
+                <details class="group" data-stats-question-item="{{ q.question_id }}">
+                    <summary class="list-none cursor-pointer px-5 py-3.5 hover:bg-neutral-50/80 transition-colors flex flex-wrap items-center justify-between gap-3">
+                        <div class="min-w-0 flex-1 flex items-start gap-3">
+                            <span class="text-[11px] font-black text-loyola tabular-nums shrink-0 mt-0.5">P{{ q.number }}</span>
+                            <div class="min-w-0">
+                                <p class="text-xs font-bold text-neutral-900 leading-snug">{{ q.prompt|default:"Sin enunciado" }}</p>
+                                <p class="text-[10px] text-neutral-500 mt-0.5">{{ q.type_label }} · {{ q.max_points_es }} pts</p>
+                            </div>
                         </div>
-                        <span class="text-[10px] font-bold {% if student.pending %}loyola-status-pill loyola-status-pill-pending bg-loyola text-white{% else %}bg-neutral-100 text-neutral-700 border border-neutral-200{% endif %} px-2.5 py-0.5 rounded-full whitespace-nowrap">{{ student.status }}</span>
-                    </div>
-                    <div class="flex items-end justify-between pt-3 border-t border-neutral-100">
-                        <div>
-                            <p class="text-[10px] font-bold text-neutral-400 uppercase">Calificación</p>
-                            <p class="text-xl font-black tabular-nums {% if student.pending %}text-neutral-500{% else %}text-neutral-900{% endif %}">{{ student.score_es|default:"0,00" }} <span class="text-xs font-semibold text-neutral-400">/ {{ stats_rows.0.max_points_es|default:"20,00" }}</span></p>
+                        <div class="flex items-center gap-4 shrink-0 text-xs tabular-nums">
+                            <span class="inline-flex items-center gap-1.5 font-bold text-[#14532d]">
+                                <span>{{ q.approved_count }}</span>
+                                <span class="text-[10px] font-semibold text-neutral-500">aprob.</span>
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 font-bold text-[#7f1d1d]">
+                                <span>{{ q.failed_count }}</span>
+                                <span class="text-[10px] font-semibold text-neutral-500">reprob.</span>
+                            </span>
+                            <span class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-600 group-open:text-loyola">
+                                <span>Estudiantes</span>
+                                <i class="fa-solid fa-chevron-down text-[9px] transition-transform duration-150 group-open:rotate-180" aria-hidden="true"></i>
+                            </span>
                         </div>
-                        <a href="{{ student.grade_url }}" data-direct-grade-link="true" class="{% if student.pending %}text-xs font-bold bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-1.5 rounded-lg{% else %}text-xs font-bold text-loyola hover:underline{% endif %}">{% if student.pending %}Revisar Examen{% else %}Ver Examen{% endif %}</a>
+                    </summary>
+                    <div data-stats-question-students class="px-5 py-4 bg-neutral-50/60 border-t border-neutral-100 grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-[#14532d] mb-2">Aprobaron ({{ q.approved_count }})</p>
+                            {% if q.approved_students %}
+                                <ul class="divide-y divide-neutral-200/70 border border-neutral-200 rounded-lg bg-white">
+                                    {% for stu in q.approved_students %}
+                                        <li class="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                            <div class="min-w-0">
+                                                <p class="font-semibold text-neutral-900 truncate">{{ stu.name }}</p>
+                                                <p class="text-[10px] text-neutral-500">{{ stu.id_number }}{% if stu.section %} · Sec. {{ stu.section }}{% endif %}</p>
+                                            </div>
+                                            <div class="flex items-center gap-2 shrink-0 tabular-nums">
+                                                <span class="text-[11px] font-bold text-[#14532d]">{{ stu.score_es }} / {{ stu.max_es }}</span>
+                                                <a href="{{ stu.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Ver</a>
+                                            </div>
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            {% else %}
+                                <p class="text-xs text-neutral-500">Ninguno</p>
+                            {% endif %}
+                        </div>
+                        <div>
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-[#7f1d1d] mb-2">Reprobaron ({{ q.failed_count }})</p>
+                            {% if q.failed_students %}
+                                <ul class="divide-y divide-neutral-200/70 border border-neutral-200 rounded-lg bg-white">
+                                    {% for stu in q.failed_students %}
+                                        <li class="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                            <div class="min-w-0">
+                                                <p class="font-semibold text-neutral-900 truncate">{{ stu.name }}</p>
+                                                <p class="text-[10px] text-neutral-500">{{ stu.id_number }}{% if stu.section %} · Sec. {{ stu.section }}{% endif %}</p>
+                                            </div>
+                                            <div class="flex items-center gap-2 shrink-0 tabular-nums">
+                                                <span class="text-[11px] font-bold text-[#7f1d1d]">{{ stu.score_es }} / {{ stu.max_es }}</span>
+                                                <a href="{{ stu.grade_url }}" class="text-[11px] font-bold text-loyola hover:underline">Ver</a>
+                                            </div>
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            {% else %}
+                                <p class="text-xs text-neutral-500">Ninguno</p>
+                            {% endif %}
+                        </div>
                     </div>
-                </div>
+                </details>
             {% empty %}
-                <div class="md:col-span-2 bg-white border border-neutral-200 rounded-2xl p-5 text-xs text-neutral-500">No hay resultados por estudiante para este examen.</div>
+                <p class="px-5 py-6 text-xs text-neutral-500 text-center">No hay preguntas registradas para esta evaluación.</p>
             {% endfor %}
         </div>
     </div>
-
-    <div class="flex justify-end">
-        <a id="stats-full-report-link" data-report-base="{% url 'assessments:educator_stats' %}?classic=1" href="{% url 'assessments:educator_stats' %}?classic=1{% if exams %}&#38;exam={{ exams.0.pk }}{% endif %}" class="inline-flex items-center gap-2 text-xs font-bold px-4 py-2.5 rounded-xl border border-neutral-200 text-neutral-800 hover:bg-neutral-50">
-            <i class="fa-solid fa-chart-simple"></i> Ver informe completo
-        </a>
-    </div>
+    {% endwith %}
 </section>
 
 {{ stats_rows|json_script:"stats-rows-data" }}

@@ -1,7 +1,7 @@
 (function () {
     "use strict";
 
-    const MONITOR_POLL_INTERVAL_MS = 30000;
+    const MONITOR_POLL_INTERVAL_MS = 4000;
     const ELAPSED_TICK_INTERVAL_MS = 1000;
 
     const monitorPanel = document.querySelector('[data-eval-panel="monitor"]');
@@ -129,6 +129,9 @@
             const currentAtIndex = body.children[index];
             if (currentAtIndex !== row) {
                 body.insertBefore(row, currentAtIndex || null);
+            }
+            if (typeof applyActiveRosterFilters === "function") {
+                applyActiveRosterFilters();
             }
         });
     }
@@ -408,16 +411,60 @@
     }
 
     function updateRosterCardsFromMonitor(submissions, payload) {
-        const cards = monitorPanel
-            ? Array.from(monitorPanel.querySelectorAll("[data-roster-card][data-student-id]"))
-            : [];
-        if (!cards.length) return;
+        if (!monitorPanel) return;
+        const grid = monitorPanel.querySelector("[data-roster-cards-grid]");
+        let cards = Array.from(monitorPanel.querySelectorAll("[data-roster-card][data-student-id]"));
         const subByStudentId = new Map();
         submissions.forEach((sub) => {
             if (sub && sub.student_id != null) {
                 subByStudentId.set(String(sub.student_id), sub);
             }
         });
+        if (grid) {
+            const existingIds = new Set(cards.map((c) => c.getAttribute("data-student-id")));
+            submissions.forEach((sub) => {
+                if (!sub || sub.student_id == null) return;
+                const sid = String(sub.student_id);
+                if (existingIds.has(sid)) return;
+                existingIds.add(sid);
+                const card = document.createElement("div");
+                card.setAttribute("data-roster-card", "");
+                card.setAttribute("data-student-id", sid);
+                card.setAttribute("data-roster-section", sub.section || "");
+                card.setAttribute("data-missing-id", "false");
+                card.setAttribute("data-entry-used", "true");
+                card.setAttribute(
+                    "data-search",
+                    ((sub.student || "") + " " + (sub.id_number || "")).toLowerCase()
+                );
+                card.className = "flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 hover:bg-white transition-colors px-3.5 py-3";
+                const left = document.createElement("div");
+                left.className = "flex items-center gap-2.5 min-w-0";
+                const idxSpan = document.createElement("span");
+                idxSpan.className = "text-[10px] font-black text-neutral-400 tabular-nums shrink-0";
+                idxSpan.textContent = "#" + String(cards.length + 1).padStart(2, "0");
+                const info = document.createElement("div");
+                info.className = "min-w-0";
+                const nameP = document.createElement("p");
+                nameP.className = "text-xs font-bold text-neutral-900 truncate";
+                nameP.textContent = sub.student || "";
+                const metaP = document.createElement("p");
+                metaP.className = "text-[10px] text-neutral-500 truncate";
+                metaP.textContent = [
+                    sub.id_number || "",
+                    [sub.grade || "", sub.section ? ("Sec. " + sub.section) : ""].filter(Boolean).join(" - "),
+                ].filter(Boolean).join(" · ");
+                info.append(nameP, metaP);
+                left.append(idxSpan, info);
+                const statusBox = document.createElement("div");
+                statusBox.className = "flex items-center gap-2 shrink-0";
+                statusBox.setAttribute("data-roster-status-box", "");
+                card.append(left, statusBox);
+                grid.appendChild(card);
+                cards.push(card);
+            });
+        }
+        if (!cards.length) return;
         const totalQuestions = Number((payload && payload.total_questions) || 0);
         const defaultMaxEs = (payload && payload.max_points_es) || "20,00";
 
@@ -426,6 +473,9 @@
             if (!box) return;
             const studentId = card.getAttribute("data-student-id");
             const sub = studentId ? subByStudentId.get(studentId) : null;
+            if (sub) {
+                card.setAttribute("data-entry-used", "true");
+            }
             const missingId = card.getAttribute("data-missing-id") === "true";
             const entryUsed = card.getAttribute("data-entry-used") === "true";
 
@@ -509,6 +559,9 @@
                 pill.className = "loyola-status-pill loyola-status-pill-pending rounded-full bg-loyola text-white px-2.5 py-0.5 text-[10px] font-bold";
                 pill.textContent = "Pendiente";
                 box.appendChild(pill);
+            }
+            if (typeof applyActiveRosterFilters === "function") {
+                applyActiveRosterFilters();
             }
         });
     }
@@ -659,6 +712,8 @@
         button.addEventListener("click", () => switchTab(button.dataset.evalTab));
     });
 
+    let applyActiveRosterFilters = null;
+
     if (monitorUrl) {
         document.addEventListener("visibilitychange", () => {
             if (document.hidden) {
@@ -667,6 +722,26 @@
                 startMonitorPolling();
             }
         });
+        window.addEventListener("focus", () => {
+            if (!document.hidden && activeTab === "monitor") {
+                loadMonitor();
+            }
+        });
+        try {
+            if (typeof BroadcastChannel === "function") {
+                const activityChannel = new BroadcastChannel("loyola_exam_activity");
+                activityChannel.addEventListener("message", () => {
+                    if (!document.hidden && activeTab === "monitor") {
+                        loadMonitor();
+                    }
+                });
+                window.addEventListener("pagehide", () => {
+                    try { activityChannel.close(); } catch (_) { /* noop */ }
+                });
+            }
+        } catch (_) {
+            /* noop */
+        }
         window.addEventListener("pagehide", stopMonitorPolling);
         window.addEventListener("beforeunload", stopMonitorPolling);
     }
@@ -758,59 +833,73 @@
     const rosterSecButtons = Array.from(document.querySelectorAll("[data-roster-sec-btn]"));
     const rosterExportBtn = document.querySelector("[data-roster-export-csv]");
     if (rosterSearch || rosterSecButtons.length || rosterExportBtn) {
-        const cards = Array.from(document.querySelectorAll("[data-roster-card]"));
         const emptyMsg = document.querySelector("[data-roster-search-empty]");
         const badge = document.querySelector("[data-roster-count-badge]");
-        const total = Number((badge && badge.dataset.total) || cards.length);
-        let activeRosterSec = "ALL";
+        const singleSectionOnly = rosterSecButtons.length === 1;
+        let activeRosterSec = singleSectionOnly ? (rosterSecButtons[0].dataset.rosterSecBtn || "") : "";
 
         const syncExportCsvHref = () => {
             if (!rosterExportBtn) return;
             const baseUrl = (rosterExportBtn.dataset.baseUrl || rosterExportBtn.getAttribute("href") || "").split("?")[0];
             if (!baseUrl) return;
             const nextHref = activeRosterSec && activeRosterSec !== "ALL"
-                ? (baseUrl + "?section=" + encodeURIComponent(activeRosterSec))
+                ? (baseUrl + "?seccion=" + encodeURIComponent(activeRosterSec))
                 : baseUrl;
             rosterExportBtn.setAttribute("href", nextHref);
             rosterExportBtn.dataset.activeSection = activeRosterSec || "ALL";
         };
 
+        const syncRosterSecButtonsUI = () => {
+            rosterSecButtons.forEach((btn) => {
+                const secVal = btn.dataset.rosterSecBtn || "";
+                const isAct = Boolean(activeRosterSec) && secVal === activeRosterSec;
+                btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+                btn.className = isAct
+                    ? "text-[10px] font-bold px-2.5 py-1 rounded-md bg-charcoal text-white"
+                    : "text-[10px] font-bold px-2.5 py-1 rounded-md text-neutral-700 hover:bg-white";
+            });
+        };
+
         const applyRosterFilters = () => {
+            const cards = Array.from(document.querySelectorAll("[data-roster-card]"));
+            const total = Number((badge && badge.dataset.total) || cards.length);
             const q = rosterSearch ? (rosterSearch.value || "").trim().toLowerCase() : "";
             let shown = 0;
             cards.forEach((card) => {
                 const hay = (card.dataset.search || "").toLowerCase();
                 const cardSec = (card.dataset.rosterSection || "").trim();
                 const matchText = !q || hay.includes(q);
-                const matchSec = activeRosterSec === "ALL" || cardSec === activeRosterSec;
+                const matchSec = !activeRosterSec || activeRosterSec === "ALL" || cardSec === activeRosterSec;
                 const match = matchText && matchSec;
                 card.classList.toggle("hidden", !match);
                 if (match) shown += 1;
             });
             if (emptyMsg) emptyMsg.classList.toggle("hidden", shown > 0);
             if (badge) {
-                badge.textContent = (q || activeRosterSec !== "ALL")
+                badge.textContent = (q || (activeRosterSec && activeRosterSec !== "ALL"))
                     ? (shown + " / " + total + " estudiantes")
                     : (total + " estudiantes");
             }
             syncExportCsvHref();
         };
+        applyActiveRosterFilters = applyRosterFilters;
 
         if (rosterSearch) {
             rosterSearch.addEventListener("input", applyRosterFilters);
         }
         rosterSecButtons.forEach((btn) => {
             btn.addEventListener("click", () => {
-                activeRosterSec = btn.dataset.rosterSecBtn || "ALL";
-                rosterSecButtons.forEach((other) => {
-                    const isAct = other === btn;
-                    other.className = isAct
-                        ? "text-[10px] font-bold px-2.5 py-1 rounded-md bg-charcoal text-white"
-                        : "text-[10px] font-bold px-2.5 py-1 rounded-md text-neutral-700 hover:bg-white";
-                });
+                const clickedSec = btn.dataset.rosterSecBtn || "";
+                if (singleSectionOnly) {
+                    activeRosterSec = clickedSec;
+                } else {
+                    activeRosterSec = activeRosterSec === clickedSec ? "" : clickedSec;
+                }
+                syncRosterSecButtonsUI();
                 applyRosterFilters();
             });
         });
-        syncExportCsvHref();
+        syncRosterSecButtonsUI();
+        applyRosterFilters();
     }
 })();

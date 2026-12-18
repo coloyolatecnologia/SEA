@@ -589,11 +589,11 @@ class QuestionForm(forms.Form):
         min_value=MIN_QUESTION_POINTS,
         max_value=MAX_QUESTION_WEIGHT,
         error_messages={
-            "min_value": "Cada pregunta debe tener una puntuación mínima de 0,10 puntos.",
+            "min_value": "Cada pregunta debe tener una puntuación mínima de 0,50 puntos.",
             "max_value": "La puntuación de cada pregunta no puede superar los 20,00 puntos.",
         },
         widget=forms.NumberInput(
-            attrs={"min": "0.10", "max": "20.00", "step": "0.50", "class": "no-number-spinner"}
+            attrs={"min": "0.50", "max": "20.00", "step": "0.50", "class": "no-number-spinner"}
         ),
     )
     options_text = forms.CharField(
@@ -706,6 +706,14 @@ class QuestionForm(forms.Form):
 
         cleaned_data["question_payload"] = self.question_payload
         return cleaned_data
+
+    def clean_max_points(self):
+        from assessments.use_cases.authoring import HALF_STEP_POINTS_ERROR, is_valid_half_point
+
+        value = self.cleaned_data.get("max_points")
+        if value is not None and not is_valid_half_point(value):
+            raise ValidationError(HALF_STEP_POINTS_ERROR)
+        return value
 
     def question_data(self):
         if self.errors:

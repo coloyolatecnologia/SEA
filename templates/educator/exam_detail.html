@@ -187,11 +187,15 @@
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 pb-3.5">
                 <h3 class="text-sm font-black text-neutral-900">Estudiantes</h3>
                 <div class="flex flex-wrap items-center gap-2">
-                    {% if exam_section_list|length > 1 %}
-                        <div class="inline-flex items-center gap-1 bg-neutral-100 border border-neutral-200 rounded-lg p-1" data-roster-section-filter role="group" aria-label="Filtrar nómina por sección">
-                            <button type="button" data-roster-sec-btn="ALL" class="text-[10px] font-bold px-2.5 py-1 rounded-md bg-charcoal text-white">Todas ({{ exam_sections_display }})</button>
+                    {% if exam_section_list %}
+                        <div class="inline-flex items-center gap-1 bg-neutral-100 border border-neutral-200 rounded-lg p-1" data-roster-section-filter role="group" aria-label="Filtrar estudiantes por sección">
                             {% for sec in exam_section_list %}
-                                <button type="button" data-roster-sec-btn="{{ sec }}" class="text-[10px] font-bold px-2.5 py-1 rounded-md text-neutral-700 hover:bg-white">Sec. {{ sec }}</button>
+                                <button
+                                    type="button"
+                                    data-roster-sec-btn="{{ sec }}"
+                                    aria-pressed="{% if exam_section_list|length == 1 %}true{% else %}false{% endif %}"
+                                    class="text-[10px] font-bold px-2.5 py-1 rounded-md {% if exam_section_list|length == 1 %}bg-charcoal text-white{% else %}text-neutral-700 hover:bg-white{% endif %}"
+                                >Sección {{ sec }}</button>
                             {% endfor %}
                         </div>
                     {% endif %}
@@ -486,5 +490,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/educator_evaluations.js' %}?v=20261218d" defer></script>
+<script src="{% static 'js/educator_evaluations.js' %}?v=20261218e" defer></script>
 {% endblock %}

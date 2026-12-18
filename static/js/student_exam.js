@@ -190,33 +190,70 @@
     const submitUrl = app.dataset.submitUrl;
     const completeUrl = app.dataset.completeUrl;
     const examToken = app.dataset.examToken || "";
-    const submittedKey = examToken
-        ? `examSubmitted:${examToken}`
-        : (storageKey ? `${storageKey}:submitted` : "");
+    const submissionId = app.dataset.submissionId || "";
+    const studentCedula = app.dataset.studentCedula || "";
+    const isTestMode = app.dataset.isTestMode === "true";
+    // Scope anti-duplicate / submitted tokens strictly to exam + student cedula/attempt
+    // (never browser/device-wide) so subsequent students on the same PC are never blocked.
+    const attemptScope = [studentCedula, submissionId].filter(Boolean).join(":");
+    const submittedKey = (examToken && attemptScope)
+        ? `examSubmitted:${examToken}:${attemptScope}`
+        : (submissionId ? `examSubmitted:sub:${submissionId}` : (storageKey ? `${storageKey}:submitted` : ""));
+    const submittedSubKey = submissionId ? `examSubmitted:sub:${submissionId}` : "";
+    const completedTabKey = (!isTestMode && examToken) ? `examCompletedTab:${examToken}` : "";
     const questionCount = Number.parseInt(app.dataset.questionCount || "0", 10);
 
-    const markSubmittedFlag = () => {
-        if (!submittedKey) return;
+    try {
+        if (examToken) {
+            window.sessionStorage.removeItem(`examSubmitted:${examToken}`);
+        }
+    } catch (_) {}
+
+    const notifyEducatorActivity = (kind) => {
+        if (isTestMode || typeof BroadcastChannel !== "function") return;
         try {
-            window.sessionStorage.setItem(submittedKey, "1");
+            const ch = new BroadcastChannel("loyola_exam_activity");
+            ch.postMessage({ type: kind, examToken, submissionId, ts: Date.now() });
+            ch.close();
+        } catch (_) {}
+    };
+
+    const markSubmittedFlag = (targetUrl) => {
+        try {
+            if (submittedKey) {
+                window.sessionStorage.setItem(submittedKey, "1");
+            }
+            if (submittedSubKey) {
+                window.sessionStorage.setItem(submittedSubKey, "1");
+            }
+            if (completedTabKey && targetUrl) {
+                window.sessionStorage.setItem(completedTabKey, targetUrl);
+            }
         } catch (_) {
             // ignore storage errors
         }
     };
 
     const isMarkedSubmitted = () => {
-        if (!submittedKey) return false;
         try {
-            return window.sessionStorage.getItem(submittedKey) === "1";
+            if (submittedKey && window.sessionStorage.getItem(submittedKey) === "1") {
+                return true;
+            }
+            if (submittedSubKey && window.sessionStorage.getItem(submittedSubKey) === "1") {
+                return true;
+            }
         } catch (_) {
             return false;
         }
+        return false;
     };
 
     if (isMarkedSubmitted() && completeUrl) {
         window.location.replace(completeUrl);
         return;
     }
+
+    notifyEducatorActivity("attempt_started");
 
     const initialDeadlineMs = Date.parse(app.dataset.deadlineIso || "");
     const initialServerNowMs = Date.parse(app.dataset.serverNowIso || "");
@@ -380,9 +417,11 @@
 
     const redirectToComplete = (data) => {
         submitted = true;
+        const targetUrl = (data && data.redirect) || completeUrl;
         clearLocalDraft();
-        markSubmittedFlag();
-        window.location.replace((data && data.redirect) || completeUrl);
+        markSubmittedFlag(targetUrl);
+        notifyEducatorActivity("attempt_submitted");
+        window.location.replace(targetUrl);
     };
 
     const save = async (quiet = false) => {

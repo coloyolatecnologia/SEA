@@ -9,7 +9,7 @@
         stats: "Estadísticas"
     };
     var SUBTABS = ["monitor", "trash"];
-    var DASHBOARD_MONITOR_POLL_MS = 30000;
+    var DASHBOARD_MONITOR_POLL_MS = 5000;
     var NOTIFICATION_AUTO_DISMISS_MS = 5000;
     var gradingState = { subPage: 1, selected: -1, qPage: 1, perPage: 15 };
     var historyState = { grade: "ALL", section: "ALL" };
@@ -27,20 +27,38 @@
 
     function normalizeEvalSubtab(raw) {
         var cleaned = String(raw || "").trim().toLowerCase();
-        if (!cleaned || cleaned === "list" || cleaned === "history" || cleaned === "sections" || cleaned === "grading") {
+        if (cleaned === "papelera") {
+            return "trash";
+        }
+        if (!cleaned || cleaned === "monitoreo" || cleaned === "list" || cleaned === "history" || cleaned === "sections" || cleaned === "grading" || cleaned === "calificar") {
             return "monitor";
         }
         return SUBTABS.indexOf(cleaned) >= 0 ? cleaned : "monitor";
     }
 
+    function toSpanishTopView(view) {
+        var resolved = normalizeTopViewName(view);
+        var map = {
+            home: "inicio",
+            evaluations: "evaluaciones",
+            stats: "estadisticas",
+            creator: "creador"
+        };
+        return map[resolved] || "inicio";
+    }
+
+    function toSpanishEvalSubtab(subtab) {
+        return normalizeEvalSubtab(subtab) === "trash" ? "papelera" : "monitoreo";
+    }
+
     function getDirectGradingHref(grade, section) {
         var link = byId("subtab-btn-grading");
-        var base = (link && link.getAttribute("data-educator-direct-grade-base")) || "/educator/grading/direct/";
+        var base = (link && link.getAttribute("data-educator-direct-grade-base")) || "/docente/calificar/";
         var g = grade !== undefined ? grade : historyState.grade;
         var s = section !== undefined ? section : historyState.section;
         var params = new URLSearchParams();
-        if (g && g !== "ALL") params.set("grade", String(g).trim());
-        if (s && s !== "ALL") params.set("section", String(s).trim());
+        if (g && g !== "ALL") params.set("grado", String(g).trim());
+        if (s && s !== "ALL") params.set("seccion", String(s).trim());
         var qs = params.toString();
         if (qs) return base + "?" + qs;
         return (link && link.getAttribute("href")) || base;
@@ -49,13 +67,13 @@
     function syncDirectGradingLink(grade, section) {
         var link = byId("subtab-btn-grading");
         if (!link) return;
-        var base = link.getAttribute("data-educator-direct-grade-base") || "/educator/grading/direct/";
+        var base = link.getAttribute("data-educator-direct-grade-base") || "/docente/calificar/";
         if (!link.dataset.defaultDirectHref) {
             link.dataset.defaultDirectHref = link.getAttribute("href") || base;
         }
         var params = new URLSearchParams();
-        if (grade && grade !== "ALL") params.set("grade", String(grade).trim());
-        if (section && section !== "ALL") params.set("section", String(section).trim());
+        if (grade && grade !== "ALL") params.set("grado", String(grade).trim());
+        if (section && section !== "ALL") params.set("seccion", String(section).trim());
         var qs = params.toString();
         link.setAttribute("href", qs ? (base + "?" + qs) : link.dataset.defaultDirectHref);
     }
@@ -83,27 +101,45 @@
 
     function getDashboardBasePath() {
         var initEl = byId("portal-init-data");
-        return (initEl && initEl.getAttribute("data-dashboard-url")) || "/educator/";
+        return (initEl && initEl.getAttribute("data-dashboard-url")) || "/docente/";
+    }
+
+    function isEducatorDashboardPath(pathname) {
+        var p = String(pathname || window.location.pathname || "");
+        return p === "/docente/" || p === "/docente" || p === "/educator/" || p === "/educator";
     }
 
     function buildEvaluationsUrl(subtab, grade, section) {
         var dashboardBase = getDashboardBasePath();
         var params = new URLSearchParams();
-        params.set("view", "evaluations");
-        params.set("subview", normalizeEvalSubtab(subtab));
+        params.set("vista", "evaluaciones");
+        params.set("subvista", toSpanishEvalSubtab(subtab));
         var g = grade !== undefined ? grade : historyState.grade;
         var s = section !== undefined ? section : historyState.section;
-        if (g && g !== "ALL") params.set("grade", String(g).trim());
-        if (s && s !== "ALL") params.set("section", String(s).trim());
+        if (g && g !== "ALL") params.set("grado", String(g).trim());
+        if (s && s !== "ALL") params.set("seccion", String(s).trim());
         return dashboardBase + "?" + params.toString();
     }
 
     function isExamEditPathname(pathname) {
-        return /^\/educator\/exams\/\d+\/edit\/?$/.test(String(pathname || window.location.pathname || ""));
+        var p = String(pathname || window.location.pathname || "");
+        return /^\/docente\/evaluaciones\/\d+\/editar\/?$/.test(p) || /^\/educator\/exams\/\d+\/edit\/?$/.test(p);
+    }
+
+    function normalizeTopViewName(raw) {
+        var clean = String(raw || "").trim().toLowerCase();
+        var map = {
+            inicio: "home",
+            evaluaciones: "evaluations",
+            estadisticas: "stats",
+            creador: "creator"
+        };
+        var resolved = map[clean] || clean;
+        return VIEWS.indexOf(resolved) >= 0 ? resolved : "home";
     }
 
     function switchTopView(name, skipHistoryPush, forceBypassGuard) {
-        var view = VIEWS.indexOf(name) >= 0 ? name : "home";
+        var view = normalizeTopViewName(name);
         var dashboardBase = getDashboardBasePath();
         if (
             !forceBypassGuard &&
@@ -116,13 +152,11 @@
         ) {
             window.creatorGuardNavigation(function (saveResult) {
                 var nextParams = new URLSearchParams();
-                if (view !== "home") {
-                    nextParams.set("view", view);
-                }
+                nextParams.set("vista", toSpanishTopView(view));
                 if (view === "evaluations") {
-                    nextParams.set("subview", "monitor");
+                    nextParams.set("subvista", "monitoreo");
                     if (saveResult && saveResult.exam_id) {
-                        nextParams.set("draft", String(saveResult.exam_id));
+                        nextParams.set("borrador", String(saveResult.exam_id));
                     }
                 }
                 var nextQs = nextParams.toString();
@@ -138,11 +172,18 @@
         document.querySelectorAll('aside nav [id^="nav-"]').forEach(function (item) {
             var id = item.id || "";
             if (VIEWS.indexOf(id.slice(4)) < 0) return;
-            var isActive = id === "nav-" + view;
+            var isActive = id === "nav-" + view || (view === "creator" && id === "nav-evaluations");
             item.classList.toggle("bg-neutral-800", isActive);
             item.classList.toggle("text-white", isActive);
             item.classList.toggle("border-loyola", isActive);
             item.classList.toggle("border-transparent", !isActive);
+            item.classList.toggle("hover:bg-neutral-800/60", !isActive);
+            item.classList.toggle("hover:text-white", !isActive);
+            if (isActive) {
+                item.setAttribute("aria-current", "page");
+            } else {
+                item.removeAttribute("aria-current");
+            }
             var icon = item.querySelector("i");
             if (icon) {
                 icon.classList.toggle("text-loyola", isActive);
@@ -153,25 +194,28 @@
         if (breadcrumb) breadcrumb.textContent = LABELS[view];
         if (!skipHistoryPush && window._educatorInitDone && window.history && typeof window.history.pushState === "function") {
             var curParams = new URLSearchParams(window.location.search);
-            var curView = isExamEditPathname() ? "creator" : (curParams.get("view") || "home");
-            if (curView !== view) {
+            var curView = isExamEditPathname()
+                ? "creator"
+                : normalizeTopViewName(curParams.get("vista") || curParams.get("view") || "home");
+            var desiredSpanishView = toSpanishTopView(view);
+            if (curView !== view || curParams.get("vista") !== desiredSpanishView || curParams.has("view")) {
                 var nextUrlParams = new URLSearchParams();
-                if (view !== "home") {
-                    nextUrlParams.set("view", view);
-                }
+                nextUrlParams.set("vista", desiredSpanishView);
                 if (view === "creator") {
                     var activeDraftId = (typeof window.creatorGetEditingExamId === "function" && window.creatorGetEditingExamId()) ||
+                        curParams.get("editar") ||
                         curParams.get("edit") ||
+                        curParams.get("examen") ||
                         curParams.get("exam") ||
                         "";
                     if (activeDraftId) {
-                        nextUrlParams.set("edit", String(activeDraftId));
+                        nextUrlParams.set("editar", String(activeDraftId));
                     }
                 }
                 if (view === "evaluations") {
-                    nextUrlParams.set("subview", "monitor");
-                    if (historyState.grade && historyState.grade !== "ALL") nextUrlParams.set("grade", historyState.grade);
-                    if (historyState.section && historyState.section !== "ALL") nextUrlParams.set("section", historyState.section);
+                    nextUrlParams.set("subvista", "monitoreo");
+                    if (historyState.grade && historyState.grade !== "ALL") nextUrlParams.set("grado", historyState.grade);
+                    if (historyState.section && historyState.section !== "ALL") nextUrlParams.set("seccion", historyState.section);
                 }
                 var qs = nextUrlParams.toString();
                 var nextHref = dashboardBase + (qs ? ("?" + qs) : "");
@@ -199,15 +243,21 @@
 
     function applyEducatorUrlState(targetUrlObj) {
         var params = targetUrlObj.searchParams;
-        var nextView = params.get("view") || "home";
-        var view = VIEWS.indexOf(nextView) >= 0 ? nextView : "home";
+        var view = normalizeTopViewName(params.get("vista") || params.get("view") || "home");
         switchTopView(view, true, true);
         if (view === "evaluations") {
-            var g = params.get("grade") || "ALL";
-            var s = params.get("section") || "ALL";
+            var g = params.get("grado") || params.get("grade") || "ALL";
+            var s = params.get("seccion") || params.get("section") || "ALL";
             applyEvaluationsScope(g, s, false);
-            var rawSub = params.get("subview") || "monitor";
+            var rawSub = params.get("subvista") || params.get("subview") || "monitoreo";
             switchEvalSubtab(normalizeEvalSubtab(rawSub), { skipHistoryPush: true });
+        } else if (view === "stats") {
+            var targetExam = params.get("examen") || params.get("exam") || "";
+            var select = byId("stats-exam-select");
+            if (select && targetExam) {
+                select.value = String(targetExam);
+                updateStatsByExam();
+            }
         }
     }
 
@@ -216,9 +266,10 @@
             var parsed = new URL(targetHref, window.location.origin);
             if (parsed.origin !== window.location.origin) return false;
             if (parsed.pathname !== window.location.pathname) return false;
-            if (parsed.pathname !== "/educator/" && parsed.pathname !== "/educator") return false;
-            if (parsed.searchParams.get("edit") || parsed.searchParams.get("exam")) return false;
-            var targetView = parsed.searchParams.get("view") || "home";
+            if (!isEducatorDashboardPath(parsed.pathname)) return false;
+            var targetView = normalizeTopViewName(parsed.searchParams.get("vista") || parsed.searchParams.get("view") || "home");
+            if (parsed.searchParams.get("editar") || parsed.searchParams.get("edit")) return false;
+            if (targetView !== "stats" && (parsed.searchParams.get("examen") || parsed.searchParams.get("exam"))) return false;
             if (
                 currentTopView === "creator" &&
                 targetView !== "creator" &&
@@ -232,7 +283,7 @@
                 return true;
             }
             var targetSubview = targetView === "evaluations"
-                ? normalizeEvalSubtab(parsed.searchParams.get("subview") || "monitor")
+                ? normalizeEvalSubtab(parsed.searchParams.get("subvista") || parsed.searchParams.get("subview") || "monitoreo")
                 : undefined;
             window.history.replaceState(
                 { educatorView: targetView, educatorSubview: targetSubview },
@@ -550,7 +601,7 @@
         }
         if (window.history && typeof window.history.replaceState === "function") {
             try {
-                var cleanHref = getDashboardBasePath() + "?view=creator";
+                var cleanHref = getDashboardBasePath() + "?vista=creador";
                 window.history.replaceState({ educatorView: "creator" }, "", cleanHref);
             } catch (_) {}
         }
@@ -920,8 +971,8 @@
         if (!baseUrl || dashboardMonitorLoading || !isDashboardMonitorActive()) return;
 
         var params = new URLSearchParams();
-        if (historyState.grade && historyState.grade !== "ALL") params.set("grade", historyState.grade);
-        if (historyState.section && historyState.section !== "ALL") params.set("section", historyState.section);
+        if (historyState.grade && historyState.grade !== "ALL") params.set("grado", historyState.grade);
+        if (historyState.section && historyState.section !== "ALL") params.set("seccion", historyState.section);
         var url = baseUrl + (params.toString() ? ("?" + params.toString()) : "");
 
         dashboardMonitorLoading = true;
@@ -984,9 +1035,10 @@
             var initS = (evalRoot.getAttribute("data-initial-section") || "").trim() || "ALL";
             if (normGrade !== initG || normSection !== initS) {
                 var nextParams = new URLSearchParams();
-                nextParams.set("view", "evaluations");
-                if (normGrade !== "ALL") nextParams.set("grade", normGrade);
-                if (normSection !== "ALL") nextParams.set("section", normSection);
+                nextParams.set("vista", "evaluaciones");
+                nextParams.set("subvista", toSpanishEvalSubtab(currentEvalSubtab || "monitor"));
+                if (normGrade !== "ALL") nextParams.set("grado", normGrade);
+                if (normSection !== "ALL") nextParams.set("seccion", normSection);
                 window.location.assign(window.location.pathname + "?" + nextParams.toString());
                 return;
             }
@@ -1036,12 +1088,16 @@
 
         if (syncUrl && window.history && typeof window.history.replaceState === "function") {
             var urlParams = new URLSearchParams(window.location.search);
-            urlParams.set("view", "evaluations");
-            urlParams.set("subview", currentEvalSubtab || "monitor");
-            if (normGrade !== "ALL") urlParams.set("grade", normGrade);
-            else urlParams.delete("grade");
-            if (historyState.section !== "ALL") urlParams.set("section", historyState.section);
-            else urlParams.delete("section");
+            urlParams.delete("view");
+            urlParams.delete("subview");
+            urlParams.delete("grade");
+            urlParams.delete("section");
+            urlParams.set("vista", "evaluaciones");
+            urlParams.set("subvista", toSpanishEvalSubtab(currentEvalSubtab || "monitor"));
+            if (normGrade !== "ALL") urlParams.set("grado", normGrade);
+            else urlParams.delete("grado");
+            if (historyState.section !== "ALL") urlParams.set("seccion", historyState.section);
+            else urlParams.delete("seccion");
             var targetHref = window.location.pathname + "?" + urlParams.toString();
             var prevState = (window.history.state && typeof window.history.state === "object")
                 ? Object.assign({}, window.history.state)
@@ -1161,8 +1217,8 @@
         ) {
             var targetHref = buildEvaluationsUrl(active, historyState.grade, historyState.section);
             var curParams = new URLSearchParams(window.location.search);
-            var curView = (curParams.get("view") || "home").toLowerCase();
-            var curSub = normalizeEvalSubtab(curParams.get("subview") || "monitor");
+            var curView = normalizeTopViewName(curParams.get("vista") || curParams.get("view") || "home");
+            var curSub = normalizeEvalSubtab(curParams.get("subvista") || curParams.get("subview") || "monitoreo");
             if (curView !== "evaluations" || curSub !== active || prevSubtab !== active) {
                 if (replaceHistory && typeof window.history.replaceState === "function") {
                     window.history.replaceState(
@@ -1275,7 +1331,7 @@
                     if (examObj && examObj.id) {
                         var isDraft = examObj.state === "draft";
                         var actionLink = document.createElement("a");
-                        actionLink.href = isDraft ? ("?view=creator&exam=" + examObj.id) : (examObj.detail_url || ("/educator/exams/" + examObj.id + "/"));
+                        actionLink.href = isDraft ? ("?vista=creador&editar=" + examObj.id) : (examObj.detail_url || ("/docente/evaluaciones/" + examObj.id + "/"));
                         actionLink.className = isDraft
                             ? "shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-neutral-900 text-white hover:bg-neutral-800"
                             : "shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-loyola text-white hover:bg-red-800";
@@ -1331,7 +1387,7 @@
                     if (examObj.id) {
                         var isDraft = examObj.state === "draft";
                         var actionLink = document.createElement("a");
-                        actionLink.href = isDraft ? ("?view=creator&exam=" + examObj.id) : (examObj.detail_url || ("/educator/exams/" + examObj.id + "/"));
+                        actionLink.href = isDraft ? ("?vista=creador&editar=" + examObj.id) : (examObj.detail_url || ("/docente/evaluaciones/" + examObj.id + "/"));
                         actionLink.className = isDraft
                             ? "shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-neutral-900 text-white hover:bg-neutral-800"
                             : "shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-loyola text-white hover:bg-red-800";
@@ -2357,6 +2413,37 @@
         window.location.assign(getDirectGradingHref("ALL", "ALL"));
     }
 
+    function buildStatsStudentOutcomeList(items, toneClass) {
+        if (!Array.isArray(items) || !items.length) {
+            return textNode("p", "text-xs text-neutral-500", "Ninguno");
+        }
+        var list = document.createElement("ul");
+        list.className = "divide-y divide-neutral-200/70 border border-neutral-200 rounded-lg bg-white";
+        items.forEach(function (stu) {
+            var li = document.createElement("li");
+            li.className = "px-3 py-2 flex items-center justify-between gap-2 text-xs";
+            var left = document.createElement("div");
+            left.className = "min-w-0";
+            left.appendChild(textNode("p", "font-semibold text-neutral-900 truncate", stu.name || ""));
+            var metaParts = [];
+            if (stu.id_number) metaParts.push(stu.id_number);
+            if (stu.section) metaParts.push("Sec. " + stu.section);
+            left.appendChild(textNode("p", "text-[10px] text-neutral-500", metaParts.join(" · ")));
+            var right = document.createElement("div");
+            right.className = "flex items-center gap-2 shrink-0 tabular-nums";
+            right.appendChild(textNode("span", "text-[11px] font-bold " + toneClass, (stu.score_es || "0,00") + " / " + (stu.max_es || "0,00")));
+            if (stu.grade_url) {
+                var link = textNode("a", "text-[11px] font-bold text-loyola hover:underline", "Ver");
+                link.href = stu.grade_url;
+                right.appendChild(link);
+            }
+            li.appendChild(left);
+            li.appendChild(right);
+            list.appendChild(li);
+        });
+        return list;
+    }
+
     function updateStatsByExam() {
         var select = byId("stats-exam-select");
         if (!select) return;
@@ -2367,70 +2454,115 @@
         if (!row) return;
         var reportLink = byId("stats-full-report-link");
         if (reportLink && reportLink.dataset.reportBase) {
-            reportLink.href = reportLink.dataset.reportBase + "&exam=" + encodeURIComponent(select.value);
+            reportLink.href = reportLink.dataset.reportBase + "&examen=" + encodeURIComponent(select.value);
         }
-        var avg = Number(row.avg || 0);
-        var planned = Number(row.planned_minutes || 0);
-        var used = Number(row.avg_minutes || 0);
         var title = byId("stats-main-title");
         if (title) title.textContent = row.exam_title || "Estadísticas";
         var meta = byId("stats-exam-meta");
         if (meta) meta.textContent = row.exam_meta || "";
-        function setHtml(id, html) {
-            var el = byId(id);
-            if (el) el.innerHTML = html;
-        }
-        var maxLabel = row.max_points_es || "20,00";
-        var passLabel = row.passing_threshold_es || "10,00";
-        var avgLabel = row.avg_es || formatSpanishScore(avg);
-        setHtml("stats-kpi-avg", avgLabel + ' <span class="text-xs font-semibold text-neutral-400">/ ' + maxLabel + "</span>");
-        var avgSub = byId("stats-kpi-avg-sub");
-        if (avgSub) avgSub.textContent = "Nota mínima aprobatoria: " + passLabel + " pts";
-        var submitted = byId("stats-kpi-submitted");
-        if (submitted) submitted.textContent = (row.submitted || 0) + " entregas";
-        var submittedSub = byId("stats-kpi-submitted-sub");
-        if (submittedSub) submittedSub.textContent = "Participación en el examen";
-        var passing = byId("stats-kpi-pass");
-        if (passing) passing.textContent = (row.passing || 0) + "%";
-        var passingSub = byId("stats-kpi-pass-sub");
-        if (passingSub) passingSub.textContent = "Porcentaje de aprobación";
-        setHtml("stats-kpi-time", used + ' min <span class="text-xs font-semibold text-neutral-400">/ ' + planned + " min</span>");
-        var compare = byId("stats-kpi-time-compare");
-        if (compare) compare.textContent = Math.max(0, planned - used) + " min antes de la duración prevista del examen";
 
-        var container = byId("stats-students-cards");
-        if (!container) return;
-        container.innerHTML = "";
-        var students = Array.isArray(row.students) ? row.students : [];
-        if (!students.length) {
-            container.appendChild(textNode("div", "bg-white border border-neutral-200 rounded-2xl p-5 text-xs text-neutral-500", "No hay resultados por estudiante para este examen."));
-            return;
+        var maxLabel = row.max_points_es || "20,00";
+        var passEl = byId("stats-kpi-pass");
+        if (passEl) {
+            passEl.innerHTML = "";
+            passEl.appendChild(textNode("span", "text-2xl font-black text-[#14532d] tabular-nums", String(row.pass_count || 0)));
+            if (row.pass_percent !== null && row.pass_percent !== undefined) {
+                passEl.appendChild(textNode("span", "text-xs font-semibold text-neutral-500 tabular-nums", row.pass_percent + "%"));
+            }
         }
-        students.forEach(function (student) {
-            var pending = Boolean(student.pending);
-            var card = textNode("div", "bg-white border border-neutral-200 rounded-2xl p-5 flex flex-col justify-between gap-4");
-            var head = textNode("div", "flex items-start justify-between gap-2");
-            var info = textNode("div");
-            info.appendChild(textNode("p", "text-sm font-black text-neutral-900", student.name));
-            info.appendChild(textNode("p", "text-[11px] text-neutral-500", (student.id || "") + " · Tiempo: " + (student.time_used || "")));
-            head.appendChild(info);
-            head.appendChild(textNode("span", "text-[10px] font-bold " + (pending ? "loyola-status-pill loyola-status-pill-pending bg-loyola text-white" : "bg-neutral-100 text-neutral-700 border border-neutral-200") + " px-2.5 py-0.5 rounded-full", student.status));
-            card.appendChild(head);
-            var foot = textNode("div", "flex items-end justify-between pt-3 border-t border-neutral-100");
-            var scoreWrap = textNode("div");
-            scoreWrap.appendChild(textNode("p", "text-[10px] font-bold text-neutral-400 uppercase", "Calificación"));
-            var scoreLine = textNode("p", "text-xl font-black tabular-nums " + (pending ? "text-neutral-500" : "text-neutral-900"));
-            scoreLine.appendChild(document.createTextNode((student.score_es || formatSpanishScore(student.score || 0)) + " "));
-            scoreLine.appendChild(textNode("span", "text-xs font-semibold text-neutral-400", "/ " + maxLabel));
-            scoreWrap.appendChild(scoreLine);
-            foot.appendChild(scoreWrap);
-            var link = textNode("a", "text-xs font-bold " + (pending ? "bg-charcoal hover:bg-neutral-800 text-white px-3.5 py-1.5 rounded-lg" : "text-loyola hover:underline"), pending ? "Revisar Examen" : "Ver Examen");
-            link.href = student.grade_url || getDirectGradingHref("ALL", "ALL");
-            link.setAttribute("data-direct-grade-link", "true");
-            foot.appendChild(link);
-            card.appendChild(foot);
-            container.appendChild(card);
-        });
+        var failEl = byId("stats-kpi-fail");
+        if (failEl) {
+            failEl.innerHTML = "";
+            failEl.appendChild(textNode("span", "text-2xl font-black text-[#7f1d1d] tabular-nums", String(row.fail_count || 0)));
+            if (row.fail_percent !== null && row.fail_percent !== undefined) {
+                failEl.appendChild(textNode("span", "text-xs font-semibold text-neutral-500 tabular-nums", row.fail_percent + "%"));
+            }
+        }
+        var subEl = byId("stats-kpi-submitted");
+        if (subEl) {
+            subEl.innerHTML = "";
+            subEl.appendChild(textNode("span", "text-2xl font-black text-neutral-900 tabular-nums", String(row.submitted || 0)));
+            if (row.roster_count) {
+                subEl.appendChild(textNode("span", "text-xs font-semibold text-neutral-500 tabular-nums", "/ " + row.roster_count));
+            }
+        }
+        var avgEl = byId("stats-kpi-avg");
+        if (avgEl) {
+            avgEl.innerHTML = "";
+            avgEl.appendChild(textNode("span", "text-2xl font-black text-neutral-900", row.avg_es || "—"));
+            avgEl.appendChild(textNode("span", "text-xs font-semibold text-neutral-500", "/ " + maxLabel));
+        }
+
+        var qList = byId("stats-questions-list");
+        var qRows = Array.isArray(row.question_rows) ? row.question_rows : [];
+        var qCountEl = byId("stats-question-count");
+        if (qCountEl) qCountEl.textContent = qRows.length + (qRows.length === 1 ? " pregunta" : " preguntas");
+        if (qList) {
+            qList.innerHTML = "";
+            if (!qRows.length) {
+                qList.appendChild(textNode("p", "px-5 py-6 text-xs text-neutral-500 text-center", "No hay preguntas registradas para esta evaluación."));
+            } else {
+                qRows.forEach(function (q) {
+                    var details = document.createElement("details");
+                    details.className = "group";
+                    details.setAttribute("data-stats-question-item", String(q.question_id || q.number || ""));
+
+                    var summary = document.createElement("summary");
+                    summary.className = "list-none cursor-pointer px-5 py-3.5 hover:bg-neutral-50/80 transition-colors flex flex-wrap items-center justify-between gap-3";
+
+                    var leftWrap = document.createElement("div");
+                    leftWrap.className = "min-w-0 flex-1 flex items-start gap-3";
+                    leftWrap.appendChild(textNode("span", "text-[11px] font-black text-loyola tabular-nums shrink-0 mt-0.5", "P" + q.number));
+                    var promptWrap = document.createElement("div");
+                    promptWrap.className = "min-w-0";
+                    promptWrap.appendChild(textNode("p", "text-xs font-bold text-neutral-900 leading-snug", q.prompt || "Sin enunciado"));
+                    promptWrap.appendChild(textNode("p", "text-[10px] text-neutral-500 mt-0.5", (q.type_label || "") + " · " + (q.max_points_es || "0,00") + " pts"));
+                    leftWrap.appendChild(promptWrap);
+
+                    var rightWrap = document.createElement("div");
+                    rightWrap.className = "flex items-center gap-4 shrink-0 text-xs tabular-nums";
+                    var okSpan = document.createElement("span");
+                    okSpan.className = "inline-flex items-center gap-1.5 font-bold text-[#14532d]";
+                    okSpan.appendChild(textNode("span", "", String(q.approved_count || 0)));
+                    okSpan.appendChild(textNode("span", "text-[10px] font-semibold text-neutral-500", "aprob."));
+                    var failSpan = document.createElement("span");
+                    failSpan.className = "inline-flex items-center gap-1.5 font-bold text-[#7f1d1d]";
+                    failSpan.appendChild(textNode("span", "", String(q.failed_count || 0)));
+                    failSpan.appendChild(textNode("span", "text-[10px] font-semibold text-neutral-500", "reprob."));
+                    var toggleSpan = document.createElement("span");
+                    toggleSpan.className = "inline-flex items-center gap-1 text-[11px] font-bold text-neutral-600 group-open:text-loyola";
+                    toggleSpan.appendChild(textNode("span", "", "Estudiantes"));
+                    var chev = document.createElement("i");
+                    chev.className = "fa-solid fa-chevron-down text-[9px] transition-transform duration-150 group-open:rotate-180";
+                    chev.setAttribute("aria-hidden", "true");
+                    toggleSpan.appendChild(chev);
+                    rightWrap.appendChild(okSpan);
+                    rightWrap.appendChild(failSpan);
+                    rightWrap.appendChild(toggleSpan);
+
+                    summary.appendChild(leftWrap);
+                    summary.appendChild(rightWrap);
+                    details.appendChild(summary);
+
+                    var drawer = document.createElement("div");
+                    drawer.setAttribute("data-stats-question-students", "");
+                    drawer.className = "px-5 py-4 bg-neutral-50/60 border-t border-neutral-100 grid grid-cols-1 md:grid-cols-2 gap-4";
+
+                    var okCol = document.createElement("div");
+                    okCol.appendChild(textNode("p", "text-[10px] font-bold uppercase tracking-wider text-[#14532d] mb-2", "Aprobaron (" + (q.approved_count || 0) + ")"));
+                    okCol.appendChild(buildStatsStudentOutcomeList(q.approved_students, "text-[#14532d]"));
+
+                    var failCol = document.createElement("div");
+                    failCol.appendChild(textNode("p", "text-[10px] font-bold uppercase tracking-wider text-[#7f1d1d] mb-2", "Reprobaron (" + (q.failed_count || 0) + ")"));
+                    failCol.appendChild(buildStatsStudentOutcomeList(q.failed_students, "text-[#7f1d1d]"));
+
+                    drawer.appendChild(okCol);
+                    drawer.appendChild(failCol);
+                    details.appendChild(drawer);
+                    qList.appendChild(details);
+                });
+            }
+        }
     }
 
     function openStatsInGrading(gradeUrl) {
@@ -2449,16 +2581,19 @@
                 link.getAttribute("href") || window.location.href,
                 window.location.origin
             );
-            url.searchParams.set("classic", "1");
+            url.searchParams.delete("classic");
+            url.searchParams.delete("grade");
+            url.searchParams.delete("section");
+            url.searchParams.set("completo", "1");
             if (gradeSelect && gradeSelect.value) {
-                url.searchParams.set("grade", gradeSelect.value);
+                url.searchParams.set("grado", gradeSelect.value);
             } else {
-                url.searchParams.delete("grade");
+                url.searchParams.delete("grado");
             }
             if (sectionSelect && sectionSelect.value) {
-                url.searchParams.set("section", sectionSelect.value);
+                url.searchParams.set("seccion", sectionSelect.value);
             } else {
-                url.searchParams.delete("section");
+                url.searchParams.delete("seccion");
             }
             link.setAttribute("href", url.pathname + "?" + url.searchParams.toString());
         });
@@ -2690,7 +2825,7 @@
         actions.className = "flex items-center gap-2 shrink-0";
         if (parsed.examId && currentTopView !== "evaluations") {
             var openLink = document.createElement("a");
-            openLink.href = "/educator/?view=evaluations&subview=monitor&draft=" + encodeURIComponent(String(parsed.examId));
+            openLink.href = getDashboardBasePath() + "?vista=evaluaciones&subvista=monitoreo&borrador=" + encodeURIComponent(String(parsed.examId));
             openLink.className = "text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-950 hover:bg-amber-100 transition-colors";
             openLink.textContent = "Ver en Evaluaciones";
             actions.appendChild(openLink);
@@ -2719,22 +2854,29 @@
         bindInlineGradingListeners();
         var initEl = byId("portal-init-data");
         var params = new URLSearchParams(window.location.search);
-        var view = params.get("view") || (initEl && initEl.getAttribute("data-active-view")) || "home";
+        var rawView = params.get("vista") || params.get("view") || (initEl && initEl.getAttribute("data-active-view")) || "home";
+        var view = normalizeTopViewName(rawView);
         switchTopView(view);
-        var rawSubview = params.get("subview") || (initEl && initEl.getAttribute("data-active-subview")) || "monitor";
+        var rawSubview = params.get("subvista") || params.get("subview") || (initEl && initEl.getAttribute("data-active-subview")) || "monitoreo";
         switchEvalSubtab(normalizeEvalSubtab(rawSubview), { skipHistoryPush: true });
         applySummaryFilter(null);
+        var initialStatsExam = params.get("examen") || params.get("exam") || "";
+        var statsSelect = byId("stats-exam-select");
+        if (statsSelect && initialStatsExam) {
+            setFilterValue("stats-exam-select", initialStatsExam);
+        }
         try { updateStatsByExam(); } catch (err) { console.error(err); }
         try { initCreatorSelectors(); } catch (err) { console.error(err); }
         try { initCalendarInteractions(); } catch (err) { console.error(err); }
         try { initHomeGreeting(); } catch (err) { console.error(err); }
-        var urlGrade = params.get("grade") || "";
-        var urlSection = params.get("section") || "";
-        var urlDate = params.get("date") || "";
-        var urlSubject = params.get("subject") || "";
+        var urlGrade = params.get("grado") || params.get("grade") || "";
+        var urlSection = params.get("seccion") || params.get("section") || "";
+        var urlDate = params.get("fecha") || params.get("date") || "";
+        var urlSubject = params.get("materia") || params.get("subject") || "";
         var isEditingUrl = Boolean(
+            params.get("editar") ||
             params.get("edit") ||
-            params.get("exam") ||
+            (view !== "stats" && (params.get("examen") || params.get("exam"))) ||
             byId("creator-edit-exam-data") ||
             isExamEditPathname()
         );
@@ -2742,6 +2884,34 @@
             applyEvaluationsScope(urlGrade || "ALL", urlSection || "ALL", false);
         } else {
             applyEvaluationsScope("ALL", "ALL", false);
+        }
+        if (
+            isEducatorDashboardPath(window.location.pathname) &&
+            window.history &&
+            typeof window.history.replaceState === "function" &&
+            (params.has("view") || params.has("subview") || params.has("grade") || params.has("section") || params.has("draft") || params.has("edit") || params.has("exam"))
+        ) {
+            var normalizedParams = new URLSearchParams();
+            normalizedParams.set("vista", toSpanishTopView(view));
+            if (view === "evaluations") {
+                normalizedParams.set("subvista", toSpanishEvalSubtab(currentEvalSubtab));
+                if (urlGrade && urlGrade !== "ALL") normalizedParams.set("grado", urlGrade);
+                if (urlSection && urlSection !== "ALL") normalizedParams.set("seccion", urlSection);
+                var draftParam = params.get("borrador") || params.get("draft") || "";
+                if (draftParam) normalizedParams.set("borrador", draftParam);
+            } else if (view === "stats") {
+                if (initialStatsExam) normalizedParams.set("examen", initialStatsExam);
+            } else if (view === "creator") {
+                var editParam = params.get("editar") || params.get("edit") || params.get("examen") || params.get("exam") || "";
+                if (editParam) normalizedParams.set("editar", editParam);
+            }
+            try {
+                window.history.replaceState(
+                    window.history.state || { educatorView: view },
+                    "",
+                    getDashboardBasePath() + "?" + normalizedParams.toString()
+                );
+            } catch (_) {}
         }
         if (
             view === "evaluations" &&
@@ -2796,8 +2966,8 @@
                 switchTopView("creator", true);
                 if (window.history && typeof window.history.replaceState === "function") {
                     try {
-                        var recHref = getDashboardBasePath() + "?view=creator" +
-                            (storedSnap && storedSnap.editingExamId ? ("&edit=" + encodeURIComponent(String(storedSnap.editingExamId))) : "");
+                        var recHref = getDashboardBasePath() + "?vista=creador" +
+                            (storedSnap && storedSnap.editingExamId ? ("&editar=" + encodeURIComponent(String(storedSnap.editingExamId))) : "");
                         window.history.replaceState({ educatorView: "creator" }, "", recHref);
                     } catch (_) {}
                 }
@@ -2821,9 +2991,9 @@
         }
         try {
             var nowUrl = new URL(window.location.href);
-            if (nowUrl.pathname === "/educator/" || nowUrl.pathname === "/educator") {
-                var targetView = (nowUrl.searchParams.get("view") || "home").toLowerCase();
-                var targetSub = normalizeEvalSubtab(nowUrl.searchParams.get("subview") || "monitor");
+            if (isEducatorDashboardPath(nowUrl.pathname)) {
+                var targetView = normalizeTopViewName(nowUrl.searchParams.get("vista") || nowUrl.searchParams.get("view") || "home");
+                var targetSub = normalizeEvalSubtab(nowUrl.searchParams.get("subvista") || nowUrl.searchParams.get("subview") || "monitoreo");
                 if (
                     currentTopView === "evaluations" &&
                     currentEvalSubtab === "trash" &&
@@ -2854,7 +3024,7 @@
         if (!event || !event.persisted || !window._educatorInitDone) return;
         try {
             var nowUrl = new URL(window.location.href);
-            if (nowUrl.pathname === "/educator/" || nowUrl.pathname === "/educator") {
+            if (isEducatorDashboardPath(nowUrl.pathname)) {
                 applyEducatorUrlState(nowUrl);
             }
         } catch (_) {}
@@ -2873,6 +3043,24 @@
     }
 
     document.addEventListener("visibilitychange", syncDashboardMonitorLifecycle);
+    window.addEventListener("focus", function () {
+        if (isDashboardMonitorActive()) {
+            fetchDashboardMonitor();
+        }
+    });
+    try {
+        if (typeof BroadcastChannel === "function") {
+            var dashboardActivityChannel = new BroadcastChannel("loyola_exam_activity");
+            dashboardActivityChannel.addEventListener("message", function () {
+                if (isDashboardMonitorActive()) {
+                    fetchDashboardMonitor();
+                }
+            });
+            window.addEventListener("pagehide", function () {
+                try { dashboardActivityChannel.close(); } catch (_) {}
+            });
+        }
+    } catch (_) {}
     window.addEventListener("pagehide", cleanupEducatorTimers);
     window.addEventListener("beforeunload", cleanupEducatorTimers);
 

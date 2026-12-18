@@ -134,28 +134,46 @@
             sessionStorage.removeItem("portalNavIndex");
         } catch (_) { /* ignore */ }
 
+        const isEducatorDashboardPath = (p) => (
+            p === "/docente/" || p === "/docente" || p === "/educator/" || p === "/educator"
+        );
+        const getCanonicalEducatorBase = () => {
+            const initEl = document.getElementById("portal-init-data");
+            return (initEl && initEl.getAttribute("data-dashboard-url")) || "/docente/";
+        };
         const isPermittedPortalUrl = (rawHref) => {
             if (!rawHref) return false;
             try {
                 const parsed = new URL(rawHref, window.location.origin);
                 if (parsed.origin !== window.location.origin) return false;
                 const p = parsed.pathname || "/";
-                if (p.indexOf("/login") === 0 || p.indexOf("/logout") === 0) return false;
+                if (
+                    p.indexOf("/login") === 0 ||
+                    p.indexOf("/logout") === 0 ||
+                    p.indexOf("/iniciar-sesion") === 0 ||
+                    p.indexOf("/cerrar-sesion") === 0
+                ) return false;
                 if (role === "educator") {
                     if (p.indexOf("/supervision") === 0) return false;
                     return (
                         p === "/" ||
+                        p === "/docente" ||
+                        p.indexOf("/docente/") === 0 ||
                         p === "/educator" ||
                         p.indexOf("/educator/") === 0 ||
+                        p === "/nomina" ||
+                        p.indexOf("/nomina/") === 0 ||
                         p === "/roster" ||
                         p.indexOf("/roster/") === 0
                     );
                 }
-                if (p.indexOf("/educator") === 0) return false;
+                if (p.indexOf("/educator") === 0 || p.indexOf("/docente") === 0) return false;
                 return (
                     p === "/" ||
                     p === "/supervision" ||
                     p.indexOf("/supervision/") === 0 ||
+                    p === "/nomina" ||
+                    p.indexOf("/nomina/") === 0 ||
                     p === "/roster" ||
                     p.indexOf("/roster/") === 0
                 );
@@ -204,10 +222,10 @@
             try {
                 const parsed = new URL(rawHref, window.location.origin);
                 if (parsed.origin !== window.location.origin) return false;
-                if (parsed.pathname !== "/educator/" && parsed.pathname !== "/educator") return false;
-                const view = (parsed.searchParams.get("view") || "").toLowerCase();
-                const subview = (parsed.searchParams.get("subview") || "").toLowerCase();
-                return view === "evaluations" && subview === "trash";
+                if (!isEducatorDashboardPath(parsed.pathname)) return false;
+                const view = (parsed.searchParams.get("vista") || parsed.searchParams.get("view") || "").toLowerCase();
+                const subview = (parsed.searchParams.get("subvista") || parsed.searchParams.get("subview") || "").toLowerCase();
+                return (view === "evaluations" || view === "evaluaciones") && (subview === "trash" || subview === "papelera");
             } catch (_) {
                 return false;
             }
@@ -218,10 +236,10 @@
             try {
                 const parsed = new URL(rawHref, window.location.origin);
                 if (parsed.origin !== window.location.origin) return false;
-                if (parsed.pathname !== "/educator/" && parsed.pathname !== "/educator") return false;
-                const view = (parsed.searchParams.get("view") || "").toLowerCase();
-                const subview = (parsed.searchParams.get("subview") || "monitor").toLowerCase();
-                return view === "evaluations" && subview !== "trash";
+                if (!isEducatorDashboardPath(parsed.pathname)) return false;
+                const view = (parsed.searchParams.get("vista") || parsed.searchParams.get("view") || "").toLowerCase();
+                const subview = (parsed.searchParams.get("subvista") || parsed.searchParams.get("subview") || "monitor").toLowerCase();
+                return (view === "evaluations" || view === "evaluaciones") && subview !== "trash" && subview !== "papelera";
             } catch (_) {
                 return false;
             }
@@ -229,13 +247,13 @@
 
         const buildEvaluationsMonitorHref = (rawHref) => {
             const parsed = new URL(rawHref || window.location.href, window.location.origin);
-            const next = new URL("/educator/", window.location.origin);
-            next.searchParams.set("view", "evaluations");
-            next.searchParams.set("subview", "monitor");
-            const grade = (parsed.searchParams.get("grade") || "").trim();
-            const section = (parsed.searchParams.get("section") || "").trim();
-            if (grade && grade.toUpperCase() !== "ALL") next.searchParams.set("grade", grade);
-            if (section && section.toUpperCase() !== "ALL") next.searchParams.set("section", section);
+            const next = new URL(getCanonicalEducatorBase(), window.location.origin);
+            next.searchParams.set("vista", "evaluaciones");
+            next.searchParams.set("subvista", "monitoreo");
+            const grade = (parsed.searchParams.get("grado") || parsed.searchParams.get("grade") || "").trim();
+            const section = (parsed.searchParams.get("seccion") || parsed.searchParams.get("section") || "").trim();
+            if (grade && grade.toUpperCase() !== "ALL") next.searchParams.set("grado", grade);
+            if (section && section.toUpperCase() !== "ALL") next.searchParams.set("seccion", section);
             return next.href;
         };
 
@@ -274,13 +292,14 @@
 
         const resolveFallbackParentHref = () => {
             const path = window.location.pathname;
-            if (path === "/educator/" || path === "/educator") {
+            if (isEducatorDashboardPath(path)) {
                 if (isEvaluationsTrashHref(window.location.href)) {
                     return buildEvaluationsMonitorHref(window.location.href);
                 }
-                const view = (new URLSearchParams(window.location.search).get("view") || "home").toLowerCase();
-                if (view && view !== "home") {
-                    return new URL("/educator/", window.location.origin).href;
+                const params = new URLSearchParams(window.location.search);
+                const view = (params.get("vista") || params.get("view") || "home").toLowerCase();
+                if (view && view !== "home" && view !== "inicio") {
+                    return new URL(getCanonicalEducatorBase(), window.location.origin).href;
                 }
                 return "";
             }
@@ -304,7 +323,7 @@
 
         const navigateToStackHref = (targetHref) => {
             if (!isPermittedPortalUrl(targetHref)) {
-                const safeFallback = role === "admin" ? "/supervision/" : "/educator/";
+                const safeFallback = role === "admin" ? "/supervision/" : getCanonicalEducatorBase();
                 window.location.href = safeFallback;
                 return;
             }
@@ -454,7 +473,7 @@
         document.addEventListener("submit", function (event) {
             const form = event.target;
             if (!form || !form.action) return;
-            if (form.action.indexOf("/logout") >= 0) {
+            if (form.action.indexOf("/logout") >= 0 || form.action.indexOf("/cerrar-sesion") >= 0) {
                 try {
                     sessionStorage.removeItem(key);
                     sessionStorage.removeItem(stateKey);
@@ -463,10 +482,18 @@
             }
             try {
                 const actionPath = new URL(form.action, window.location.origin).pathname;
-                const examDelMatch = actionPath.match(/^\/educator\/exams\/(\d+)\/delete\/?$/);
-                const emptyTrashMatch = /^\/educator\/exams\/trash\/empty\/?$/.test(actionPath);
-                const purgeTrashMatch = /^\/educator\/exams\/(\d+)\/purge\/?$/.test(actionPath);
+                const examDelMatch =
+                    actionPath.match(/^\/docente\/evaluaciones\/(\d+)\/eliminar\/?$/) ||
+                    actionPath.match(/^\/educator\/exams\/(\d+)\/delete\/?$/);
+                const emptyTrashMatch =
+                    /^\/docente\/evaluaciones\/papelera\/vaciar\/?$/.test(actionPath) ||
+                    /^\/educator\/exams\/trash\/empty\/?$/.test(actionPath);
+                const purgeTrashMatch =
+                    actionPath.match(/^\/docente\/evaluaciones\/(\d+)\/depurar\/?$/) ||
+                    actionPath.match(/^\/educator\/exams\/(\d+)\/purge\/?$/);
                 const restoreTrashMatch =
+                    /^\/docente\/evaluaciones\/\d+\/restaurar\/?$/.test(actionPath) ||
+                    /^\/docente\/evaluaciones\/papelera\/restaurar-todo\/?$/.test(actionPath) ||
                     /^\/educator\/exams\/\d+\/restore\/?$/.test(actionPath) ||
                     /^\/educator\/exams\/trash\/restore-all\/?$/.test(actionPath);
                 if (restoreTrashMatch || purgeTrashMatch) {
@@ -507,10 +534,14 @@
                         window.creatorCancelPendingSavesForExam(examDelMatch ? examDelMatch[1] : null);
                     }
                     if (examDelMatch) {
-                        const delExamPrefix = "/educator/exams/" + examDelMatch[1] + "/";
+                        const delExamPrefixes = [
+                            "/docente/evaluaciones/" + examDelMatch[1] + "/",
+                            "/educator/exams/" + examDelMatch[1] + "/",
+                        ];
                         pruneNavStack((href) => {
                             try {
-                                return new URL(href, window.location.origin).pathname.indexOf(delExamPrefix) === 0;
+                                const p = new URL(href, window.location.origin).pathname;
+                                return delExamPrefixes.some((pref) => p.indexOf(pref) === 0);
                             } catch (_) {
                                 return false;
                             }
@@ -518,14 +549,20 @@
                     }
                     return;
                 }
-                const testDelMatch = actionPath.match(/^\/educator\/exams\/(\d+)\/test\/(\d+)\/delete\/?$/);
+                const testDelMatch =
+                    actionPath.match(/^\/docente\/evaluaciones\/(\d+)\/prueba\/(\d+)\/eliminar\/?$/) ||
+                    actionPath.match(/^\/educator\/exams\/(\d+)\/test\/(\d+)\/delete\/?$/);
                 if (testDelMatch) {
-                    const delSubPath = "/educator/exams/" + testDelMatch[1] + "/submissions/" + testDelMatch[2] + "/grade";
-                    const delTestPrefix = "/educator/exams/" + testDelMatch[1] + "/test/";
+                    const delPrefixes = [
+                        "/docente/evaluaciones/" + testDelMatch[1] + "/entregas/" + testDelMatch[2] + "/calificar",
+                        "/docente/evaluaciones/" + testDelMatch[1] + "/prueba/",
+                        "/educator/exams/" + testDelMatch[1] + "/submissions/" + testDelMatch[2] + "/grade",
+                        "/educator/exams/" + testDelMatch[1] + "/test/",
+                    ];
                     pruneNavStack((href) => {
                         try {
                             const p = new URL(href, window.location.origin).pathname;
-                            return p.indexOf(delSubPath) === 0 || p.indexOf(delTestPrefix) === 0;
+                            return delPrefixes.some((pref) => p.indexOf(pref) === 0);
                         } catch (_) {
                             return false;
                         }
